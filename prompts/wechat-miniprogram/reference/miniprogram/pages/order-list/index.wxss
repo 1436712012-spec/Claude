@@ -1,0 +1,48 @@
+/* 路径: miniprogram/pages/order-list/index.wxss */
+page {
+  --color-bg: #f5f6f7;
+  --color-card: #ffffff;
+  --color-text: #1f2329;
+  --color-sub: #8f959e;
+  --color-accent: #e8590c;
+  background: var(--color-bg);
+}
+
+.card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 88rpx;
+  margin: 24rpx 32rpx 0;
+  padding: 32rpx;
+  box-sizing: border-box;
+  background: var(--color-card);
+  border-radius: 16rpx;
+}
+.card--active { opacity: 0.7; }
+.card__title { font-size: 30rpx; color: var(--color-text); }
+.card__amount { font-size: 32rpx; font-weight: 600; color: var(--color-accent); }
+
+.footer {
+  padding: 32rpx 0 calc(32rpx + env(safe-area-inset-bottom));
+  text-align: center;
+  font-size: 24rpx;
+  color: var(--color-sub);
+}
+
+.state { display: flex; flex-direction: column; align-items: center; padding-top: 240rpx; }
+.state__text { font-size: 28rpx; color: var(--color-sub); }
+.state__btn { margin-top: 32rpx; }
+
+.skeleton__card {
+  height: 152rpx;
+  margin: 24rpx 32rpx 0;
+  border-radius: 16rpx;
+  background: linear-gradient(90deg, #eceef0 25%, #f6f7f8 37%, #eceef0 63%);
+  background-size: 400% 100%;
+  animation: shimmer 1.4s ease infinite;
+}
+@keyframes shimmer {
+  0% { background-position: 100% 50%; }
+  100% { background-position: 0 50%; }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "wechat-miniprogram-prompt-reference",
+  "private": true,
+  "description": "提示词「标准件」源码与验证：类型检查、运行时测试、提示词内嵌代码一致性检查",
+  "scripts": {
+    "sync": "node scripts/sync-prompt.js --write",
+    "verify": "tsc -p tsconfig.json && node --test test/*.test.js && node scripts/sync-prompt.js --check"
+  },
+  "devDependencies": {
+    "miniprogram-api-typings": "5.3.1",
+    "typescript": "5.6.3"
+  }
+}

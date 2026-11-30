@@ -1,0 +1,34 @@
+<!-- 路径: miniprogram/pages/order-list/index.wxml -->
+<wxs module="fmt">
+module.exports.yuan = function (fen) {
+  return (fen / 100).toFixed(2);
+};
+</wxs>
+
+<view wx:if="{{status === 'loading'}}" class="skeleton">
+  <view wx:for="{{[1, 2, 3, 4]}}" wx:key="*this" class="skeleton__card"></view>
+</view>
+
+<view wx:elif="{{status === 'error'}}" class="state">
+  <text class="state__text">加载失败，请检查网络</text>
+  <button class="state__btn" size="mini" bindtap="onRetry">重新加载</button>
+</view>
+
+<view wx:elif="{{status === 'empty'}}" class="state">
+  <text class="state__text">还没有订单</text>
+</view>
+
+<block wx:else>
+  <view
+    wx:for="{{list}}"
+    wx:key="id"
+    class="card"
+    hover-class="card--active"
+    data-id="{{item.id}}"
+    bindtap="onTapItem"
+  >
+    <text class="card__title">{{item.title}}</text>
+    <text class="card__amount">¥{{fmt.yuan(item.amount)}}</text>
+  </view>
+  <view class="footer">{{hasMore ? '加载中…' : '没有更多了'}}</view>
+</block>
