@@ -1,0 +1,50 @@
+/* 路径: miniprogram/components/nav-bar/index.wxss */
+.nav {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 100;
+}
+
+.nav__bar { display: flex; align-items: center; }
+.nav__side { display: flex; align-items: center; flex-shrink: 0; height: 100%; }
+
+.nav__title {
+  flex: 1;
+  overflow: hidden;
+  font-size: 34rpx;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* 可点击区域 88rpx × 88rpx */
+.nav__back {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 88rpx;
+  height: 88rpx;
+  margin-left: 8rpx;
+}
+.nav__back--active { opacity: 0.5; }
+
+.icon-back {
+  width: 20rpx;
+  height: 20rpx;
+  margin-left: 8rpx;
+  border-left: 4rpx solid;
+  border-bottom: 4rpx solid;
+  transform: rotate(45deg);
+}
+
+.icon-home {
+  width: 26rpx;
+  height: 22rpx;
+  margin-top: 8rpx;
+  border: 4rpx solid;
+  border-top-width: 0;
+  border-radius: 0 0 4rpx 4rpx;
+}

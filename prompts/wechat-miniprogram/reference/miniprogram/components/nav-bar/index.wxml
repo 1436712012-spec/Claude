@@ -1,0 +1,14 @@
+<!-- 路径: miniprogram/components/nav-bar/index.wxml -->
+<view class="nav" style="padding-top: {{statusBarHeight}}px; background: {{background}}; color: {{color}};">
+  <view class="nav__bar" style="height: {{navHeight}}px;">
+    <view class="nav__side" style="width: {{sideWidth}}px;">
+      <view wx:if="{{showBack}}" class="nav__back" hover-class="nav__back--active" bindtap="onBack">
+        <view wx:if="{{canGoBack}}" class="icon-back" style="border-color: {{color}};"></view>
+        <view wx:else class="icon-home" style="border-color: {{color}};"></view>
+      </view>
+    </view>
+    <view class="nav__title">{{title}}</view>
+    <view class="nav__side" style="width: {{sideWidth}}px;"></view>
+  </view>
+</view>
+<view wx:if="{{placeholder}}" style="height: {{totalHeight}}px;"></view>
