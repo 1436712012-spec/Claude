@@ -1,0 +1,38 @@
+/* 路径: miniprogram/components/privacy-popup/index.wxss */
+.mask {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 999;
+  display: flex;
+  align-items: flex-end;
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.panel {
+  width: 100%;
+  padding: 48rpx 40rpx calc(32rpx + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  background: #ffffff;
+  border-radius: 32rpx 32rpx 0 0;
+}
+.panel__title { font-size: 34rpx; font-weight: 600; color: #1f2329; text-align: center; }
+.panel__desc { margin-top: 32rpx; font-size: 28rpx; line-height: 1.7; color: #4e5969; }
+.panel__link { color: #1677ff; }
+.panel__actions { display: flex; margin-top: 48rpx; }
+
+.btn {
+  flex: 1;
+  width: auto;
+  height: 88rpx;
+  margin: 0;
+  padding: 0;
+  line-height: 88rpx;
+  font-size: 30rpx;
+  border-radius: 44rpx;
+}
+.btn::after { border: none; }
+.btn--ghost { color: #4e5969; background: #f2f3f5; }
+.btn--primary { margin-left: 24rpx; color: #ffffff; background: #07c160; }

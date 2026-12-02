@@ -1,0 +1,18 @@
+<!-- 路径: miniprogram/components/privacy-popup/index.wxml -->
+<view wx:if="{{visible}}" class="mask" catchtouchmove="noop">
+  <view class="panel">
+    <view class="panel__title">{{title}}</view>
+    <view class="panel__desc">
+      {{desc}}<text class="panel__link" bindtap="onOpenContract">{{contractName}}</text>。如你同意，请点击「同意并继续」。
+    </view>
+    <view class="panel__actions">
+      <button class="btn btn--ghost" bindtap="onDisagree">拒绝</button>
+      <button
+        id="agree-btn"
+        class="btn btn--primary"
+        open-type="agreePrivacyAuthorization"
+        bindagreeprivacyauthorization="onAgree"
+      >同意并继续</button>
+    </view>
+  </view>
+</view>
