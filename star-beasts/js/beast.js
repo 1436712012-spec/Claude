@@ -209,7 +209,7 @@ function hydrate(r) {
   return r;
 }
 function storeRec(r) {
-  return { id: r.id, nodes: r.nodes, edges: r.edges, mansion: r.mansion, level: r.level, wins: r.wins || 0, born: r.born, origin: r.origin, skySeed: r.skySeed, starIds: r.starIds };
+  return { id: r.id, nodes: r.nodes, edges: r.edges, mansion: r.mansion, level: r.level, wins: r.wins || 0, born: r.born, origin: r.origin, skySeed: r.skySeed, starIds: r.starIds, parents: r.parents };
 }
 
 /* ---------- Body: a constellation with a spring skeleton ---------- */

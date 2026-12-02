@@ -409,6 +409,7 @@ function updateRadars(dt) {
 let toastTimer = 0;
 function toast(msg, ms = 2600) {
   el.toast.textContent = msg; el.toast.classList.add('show'); clearTimeout(toastTimer);
+  el.toast.classList.toggle('top', !el.card.hidden);
   if (ms > 0) toastTimer = setTimeout(() => el.toast.classList.remove('show'), ms);
 }
 
@@ -545,13 +546,13 @@ function showCard(rec, mode) {
   S.cardMode = mode; S.cardRec = rec;
   const g = rec.g, E = ELEMENTS[g.element], F = FORMS[g.form], Rr = RARITY[g.rarity], lm = levelMult(rec.level);
   el.card.classList.toggle('center', mode !== 'new');
-  $('#c-title').textContent = rec.title + (rec.origin === 'far' ? ' · 远方星图' : '');
+  $('#c-title').textContent = rec.title + (rec.origin === 'far' ? ' · 远方星图' : rec.origin === 'fusion' ? ' · 合宿所生' : '');
   $('#c-lv').textContent = mode === 'new' ? '新生' : `Lv.${rec.level}${rec.wins ? ' · 胜 ' + rec.wins : ''}`;
   const nm = $('#c-name'); nm.textContent = rec.name; nm.style.color = E.color;
   nm.classList.remove('ink'); void nm.offsetWidth; nm.classList.add('ink');
   const rs = $('#c-rar'); rs.textContent = Rr.ch; rs.style.background = Rr.seal;
   $('#c-tags').innerHTML = tagHTML(rec, g, rec.mansion);
-  $('#c-lore').textContent = rec.lore;
+  $('#c-lore').textContent = rec.lore + (rec.parents ? `由「${rec.parents[0]}」与「${rec.parents[1]}」合宿而生。` : '');
   $('#c-stats').innerHTML = STAT_KEYS.map(([k, l]) => `<dt>${l}</dt><dd>${Math.round(g.stats[k] * (k === 'spd' ? 1 : lm))}</dd>`).join('') + `<dt>战力</dt><dd class="pw">${rec.power}</dd>`;
   S.radarC.tgt = normStats(g.stats); S.radarC.col = E.color; S.radarC.cur = [0, 0, 0, 0, 0];
   $('#c-skills').innerHTML = `<div class="c-skill"><span class="k">${F.passive}</span><span><b>天赋</b>${F.d}</span></div><div class="c-skill"><span class="k" style="color:${E.color}">${E.skill}</span><span><b>星技</b>${E.skillD}</span></div>`;
@@ -633,11 +634,15 @@ function buildAtlas() {
     const card = document.createElement('article');
     card.className = 'bcard frame' + (team ? ' team' : ''); card.tabIndex = 0; card.setAttribute('role', 'button');
     card.innerHTML = `<canvas></canvas><div class="b-row"><span class="nm" style="color:${E.color}">${rec.name}</span><span class="seal xs" style="background:${Rr.seal}">${Rr.ch}</span></div>` +
-      `<div class="meta"><span>${E.ch} · ${F.ch} · Lv.${rec.level}</span><span>${MANSIONS[rec.mansion]}宿${inZenith(rec.mansion) ? ' · <em>当空</em>' : ''}${rec.origin === 'far' ? ' · 远方' : ''}</span></div>` +
+      `<div class="meta"><span>${E.ch} · ${F.ch} · Lv.${rec.level}</span><span>${MANSIONS[rec.mansion]}宿${inZenith(rec.mansion) ? ' · <em>当空</em>' : ''}${rec.origin === 'far' ? ' · 远方' : rec.origin === 'fusion' ? ' · 合宿' : ''}</span></div>` +
       `<div class="b-foot"><span class="pw">战力 ${rec.power}</span><button class="btn xs team-btn${team ? ' on' : ''}" type="button">${team ? '出战中' : '设为出战'}</button></div>`;
     grid.appendChild(card);
     S.thumbs.push({ cvs: card.querySelector('canvas'), body: new Body(rec, { facing: 1, ambient: false }), w: 0 });
-    card.addEventListener('click', ev => { if (ev.target.closest('.team-btn')) { toggleTeam(rec.id); buildAtlas(); return; } showCard(rec, 'detail'); });
+    card.addEventListener('click', ev => {
+      if (typeof FU !== 'undefined' && FU.picking) { fusePick(rec, card); return; }
+      if (ev.target.closest('.team-btn')) { toggleTeam(rec.id); buildAtlas(); return; }
+      showCard(rec, 'detail');
+    });
     card.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target === card) showCard(rec, 'detail'); });
   }
 }
@@ -1144,6 +1149,7 @@ function endBattle(next) {
 /* ---------- navigation ---------- */
 function showDrawUI(on) { el.oracle.hidden = !on; el.dock.hidden = !on; }
 function closeOverlays() {
+  if (typeof FU !== 'undefined') { if (FU.picking) fuseTogglePicking(false); if (FU.open && !FU.anim) closeFuse(); }
   el.atlas.hidden = true; el.prep.hidden = true; hideCard(); S.overlay = null; S.thumbs = [];
 }
 function setTab(tab) {
@@ -1244,6 +1250,7 @@ function frame(now) {
     if (S.cardBody && !el.card.hidden) updateCardView(dt);
     updateRadars(dt);
     render();
+    if (typeof fuseFrame === 'function') fuseFrame(dt);
   } catch (err) { console.error(err); }
   JUICE.shake = Math.max(0, JUICE.shake - dt * 45); JUICE.flash = Math.max(0, JUICE.flash - dt * 1.8);
   requestAnimationFrame(frame);

@@ -91,6 +91,7 @@ em{font-style:normal;color:var(--gold)}
 #b-awaken{font:400 22px/1 var(--f-brush);letter-spacing:.3em;padding:11px 20px 11px 27px}
 #toast{left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 86px);transform:translate(-50%,8px);max-width:min(560px,calc(100vw - 32px));width:max-content;padding:10px 18px;font-size:13.5px;line-height:1.6;letter-spacing:.06em;text-align:center;opacity:0;pointer-events:none;transition:opacity .35s,transform .35s;z-index:20}
 #toast.show{opacity:1;transform:translate(-50%,0)}
+#toast.top{bottom:auto;top:calc(env(safe-area-inset-top,0px) + 66px)}
 
 /* Beast card */
 #card{--base:translateY(-50%);z-index:14;top:50%;right:max(5vw,16px);transform:var(--base);width:min(440px,calc(100vw - 32px));max-height:calc(100% - 96px);overflow:auto;padding:24px 26px 22px;display:flex;flex-direction:column;gap:13px;-webkit-user-select:text;user-select:text}
@@ -188,6 +189,27 @@ em{font-style:normal;color:var(--gold)}
 .t-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:4px}
 .t-hint{margin:0;font-size:12.5px;color:var(--mist-2);letter-spacing:.08em}
 
+/* Fusion chamber */
+#fuse{z-index:13;inset:0;background:radial-gradient(ellipse at 40% 50%,#0e1030,#03040b 75%)}
+#f-cv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#f-cv:active{cursor:grabbing}
+.f-head{position:absolute;top:calc(env(safe-area-inset-top,0px) + 22px);left:max(22px,env(safe-area-inset-left,0px));max-width:min(440px,calc(100% - 340px));pointer-events:none;display:grid;gap:6px}
+.f-head h2{margin:0;font:400 34px/1.15 var(--f-brush);letter-spacing:.04em}
+.f-head h2 i{font-style:normal;color:var(--gold);font-size:.7em;margin:0 .2em}
+.f-help{margin:0;font-size:12.5px;line-height:1.75;color:var(--mist)}
+.f-panel{position:absolute;top:calc(env(safe-area-inset-top,0px) + 22px);right:max(18px,env(safe-area-inset-right,0px));width:290px;padding:16px;display:flex;flex-direction:column;gap:10px;max-height:calc(100% - 44px);overflow:auto}
+#f-name{font:400 34px/1.1 var(--f-brush);letter-spacing:.06em;color:var(--mist-2);transition:color .4s}
+#f-radar{width:100%;height:140px;display:block}
+.f-panel .c-geo em{font-style:normal;color:var(--jade)}
+.f-warn{margin:0;font-size:12.5px;line-height:1.6;color:var(--gold)}
+.f-warn.bad{color:var(--danger)}
+.f-rot{display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:center;font-size:12px;letter-spacing:.2em;color:var(--mist)}
+.f-rot input{width:100%;accent-color:var(--gold)}
+#f-mir.on{color:var(--gold);border-color:var(--gold)}
+#atlas.picking .bcard{opacity:.75}
+#atlas.picking .bcard.picked{opacity:1;border-color:var(--gold);box-shadow:0 0 0 1px var(--gold),0 0 34px rgba(232,198,122,.35)}
+#atlas.picking .team-btn{visibility:hidden}
+
 @media (min-width:721px) and (max-width:1000px){ #toast{bottom:calc(env(safe-area-inset-bottom,0px) + 86px);left:calc(50% - 150px)} }
 @media (max-width:720px){
   .brand b{font-size:19px}
@@ -225,6 +247,12 @@ em{font-style:normal;color:var(--gold)}
   .t-rules{text-align:left}
   .a-head h2{font-size:34px}
   .r-list li{grid-template-columns:5.5em 1fr auto}
+  .f-head{max-width:calc(100% - 44px);top:calc(env(safe-area-inset-top,0px) + 14px)}
+  .f-head h2{font-size:26px}
+  .f-help{display:none}
+  .f-panel{top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);left:max(12px,env(safe-area-inset-left,0px));right:max(12px,env(safe-area-inset-right,0px));width:auto;padding:12px 14px;gap:8px;max-height:46%}
+  #f-radar{display:none}
+  #f-name{font-size:26px}
 }
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
@@ -289,6 +317,7 @@ em{font-style:normal;color:var(--gold)}
     <div><p class="eyebrow">星图兽图鉴</p><h2>已收 <span id="a-n">0</span> 只</h2></div>
     <div class="a-tools">
       <span class="chip" id="a-team">出战 0 / 3</span>
+      <button class="btn sm btn-primary" id="a-fuse" type="button">合宿</button>
       <form class="a-import" id="a-import"><input id="a-code" placeholder="粘贴朋友的星图码 xt…" autocomplete="off" aria-label="星图码"><button class="btn sm" type="submit">导入</button></form>
     </div>
   </div>
@@ -309,6 +338,26 @@ em{font-style:normal;color:var(--gold)}
     <p class="cycle" id="p-cycle"></p>
     <div class="p-actions"><button class="btn" id="p-edit" type="button">调整阵容</button><button class="btn btn-primary" id="p-go" type="button">迎战</button></div>
   </div>
+</section>
+
+<section id="fuse" class="ui" hidden aria-label="合宿">
+  <canvas id="f-cv" aria-label="合宿星盘：拖动移动后一座星宿，滚轮或 Q/E 旋转"></canvas>
+  <div class="f-head">
+    <p class="eyebrow">合宿 · 二兽同宿</p>
+    <h2 id="f-title"></h2>
+    <p class="f-help">拖动星盘移动后一座星宿，滚轮、滑杆或 Q / E 旋转。落在一处的星会合而为一，生出新的闭环与对称。</p>
+  </div>
+  <aside class="f-panel frame">
+    <p class="eyebrow">合宿推演</p>
+    <div class="o-name"><span id="f-name">未能成形</span><span class="seal" id="f-rar" hidden>凡</span></div>
+    <div class="tags" id="f-tags"></div>
+    <canvas id="f-radar"></canvas>
+    <p class="c-geo" id="f-geo"></p>
+    <p class="f-warn" id="f-warn"></p>
+    <label class="f-rot" for="f-rot"><span>旋转</span><input type="range" id="f-rot" min="0" max="359" value="0"></label>
+    <div class="c-actions"><button class="btn sm" id="f-mir" type="button">镜像</button><button class="btn sm" id="f-reset" type="button">归位</button></div>
+    <div class="c-actions"><button class="btn btn-primary" id="f-go" type="button">合 宿</button><button class="btn" id="f-cancel" type="button">取消</button></div>
+  </aside>
 </section>
 
 <div id="bhud" class="ui" hidden><button class="btn sm" id="bh-speed" type="button">×1</button><button class="btn sm" id="bh-quit" type="button">撤退</button></div>
@@ -347,3 +396,4 @@ em{font-style:normal;color:var(--gold)}
 <script src="js/engine.js"></script>
 <script src="js/beast.js"></script>
 <script src="js/game.js"></script>
+<script src="js/fusion.js"></script>
