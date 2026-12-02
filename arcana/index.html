@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!--ARCANA:HEAD-->
+<title>Arcana 咒文法阵</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="把递归程序编译成会运转的魔法阵：语法树排成法阵，每次调用召唤一个新的圆，整场执行长成一幅曼荼罗。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+SC:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=ZCOOL+XiaoWei&display=swap">
+<!--/ARCANA:HEAD-->
+<link rel="stylesheet" href="src/styles.css">
+</head>
+<body>
+<!--ARCANA:BODY-->
+<div class="app" id="app">
+  <canvas id="stage" class="stage" aria-label="魔法阵舞台：拖动平移，滚轮缩放，点击某个法阵跳到它被召唤的时刻"></canvas>
+
+  <aside class="grimoire" id="grimoire" aria-label="咒典">
+    <header class="brand">
+      <h1 class="wordmark">Arcana</h1>
+      <p class="tagline">咒文法阵 · 把递归程序编译成会运转的魔法阵</p>
+    </header>
+
+    <div class="field">
+      <label for="example" class="eyebrow">咒典 · 选一段咒文</label>
+      <select id="example"></select>
+      <p class="blurb" id="blurb"></p>
+    </div>
+
+    <div class="editor" id="editorBox">
+      <pre class="hl" id="hl" aria-hidden="true"></pre>
+      <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="咒文代码"></textarea>
+    </div>
+
+    <div class="cast-row">
+      <button class="cast" id="cast" type="button">施放<span class="kbd">Ctrl ↵</span></button>
+      <p class="status" id="status" role="status" aria-live="polite"></p>
+    </div>
+
+    <section class="shelf" aria-label="印记">
+      <div class="eyebrow">印记 · 每个咒语都有自己的法阵</div>
+      <div class="sigils" id="sigils"></div>
+    </section>
+
+    <details class="legend" id="legend">
+      <summary>如何解读一张法阵</summary>
+      <dl>
+        <dt>外环符文</dt><dd>咒语自己的源码，顺时针写成一圈符文。</dd>
+        <dt>星芒</dt><dd>角数由咒语的名字决定，每个咒语各不相同。</dd>
+        <dt>印章</dt><dd>每个参数一枚。召唤时，实参会显示在印章旁。</dd>
+        <dt>虚线通道</dt><dd>参数从印章流向用到它的变量。</dd>
+        <dt>外圈节点</dt><dd>计算的输入：数字（用西多会修士数字书写）与变量。</dd>
+        <dt>内圈节点</dt><dd>运算，一圈代表语法树的一层；◇ 是 if，□ 是 let，双圈是召唤。</dd>
+        <dt>阵心</dt><dd>整个表达式，它的值就是咒语的返回值。</dd>
+        <dt>衔尾蛇</dt><dd>标记咒语召唤了自己，也就是递归。</dd>
+      </dl>
+      <p>能量从外环流向阵心，顺序就是求值顺序。if 只点亮选中的分支，and / or 短路时右侧保持黯淡。</p>
+    </details>
+  </aside>
+
+  <button class="panel-toggle" id="panelToggle" type="button" aria-controls="grimoire" aria-expanded="true">咒典</button>
+
+  <div class="hud" id="hud" aria-live="off">
+    <p class="hud-step" id="hudStep">按「施放」开始</p>
+    <div class="chips">
+      <span class="chip" id="chipCalls"></span>
+      <span class="chip" id="chipDepth"></span>
+      <span class="chip" id="chipStep"></span>
+    </div>
+    <div class="result" id="result" hidden></div>
+  </div>
+
+  <div class="dock" id="dock">
+    <div class="controls" role="toolbar" aria-label="播放控制">
+      <button class="icon" id="btnRestart" type="button" title="从头开始 (Home)" aria-label="从头开始">
+        <svg viewBox="0 0 24 24"><path d="M6 5v14M19 5l-10 7 10 7z"/></svg>
+      </button>
+      <button class="icon" id="btnBack" type="button" title="上一步 (←)" aria-label="上一步">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-8 7 8 7"/></svg>
+      </button>
+      <button class="icon play" id="btnPlay" type="button" title="播放 / 暂停 (空格)" aria-label="播放">
+        <svg viewBox="0 0 24 24" class="i-play"><path d="M8 5l11 7-11 7z"/></svg>
+        <svg viewBox="0 0 24 24" class="i-pause"><path d="M8 5v14M16 5v14"/></svg>
+      </button>
+      <button class="icon" id="btnFwd" type="button" title="下一步 (→)" aria-label="下一步">
+        <svg viewBox="0 0 24 24"><path d="M9 5l8 7-8 7"/></svg>
+      </button>
+      <label class="speed" for="speed" title="施法速度">
+        <span>速度</span>
+        <select id="speed">
+          <option value="auto">自动</option>
+          <option value="0.5">0.5×</option>
+          <option value="1">1×</option>
+          <option value="2">2×</option>
+          <option value="4">4×</option>
+          <option value="8">8×</option>
+          <option value="16">16×</option>
+          <option value="32">32×</option>
+          <option value="64">64×</option>
+        </select>
+      </label>
+      <span class="clock" id="clock">0 / 0</span>
+      <span class="spacer"></span>
+      <button class="toggle" id="tgFollow" type="button" aria-pressed="true" title="镜头跟随正在工作的法阵 (F)">跟随</button>
+      <button class="toggle" id="tgRotate" type="button" aria-pressed="true" title="镜头随法阵旋转">旋转</button>
+      <button class="toggle" id="btnOverview" type="button" aria-pressed="false" title="俯瞰整幅曼荼罗 (O)">全景</button>
+      <button class="toggle" id="tgLabels" type="button" aria-pressed="false" title="显示每个节点的原文 (L)">原文</button>
+      <button class="toggle" id="tgSound" type="button" aria-pressed="true" title="声音 (M)">声音</button>
+      <button class="toggle" id="btnTheme" type="button" title="切换星夜 / 符纸">符纸</button>
+    </div>
+    <canvas id="timeline" class="timeline" tabindex="0" aria-label="时间轴：山脊高度是递归深度，颜色是当前的咒语。点击或拖动跳转。"></canvas>
+  </div>
+
+  <div class="tip" id="tip" hidden></div>
+
+  <dialog class="codex" id="codex" aria-labelledby="codexTitle">
+    <div class="codex-head">
+      <h2 id="codexTitle">印记</h2>
+      <button class="icon" id="codexClose" type="button" aria-label="关闭">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <canvas id="codexCanvas" class="codex-canvas" width="720" height="720"></canvas>
+    <pre class="codex-src" id="codexSrc"></pre>
+    <div class="codex-actions">
+      <button class="ghost" id="codexCopy" type="button">复制 SVG</button>
+      <button class="ghost" id="codexDownload" type="button">下载 SVG</button>
+      <span class="codex-note" id="codexNote"></span>
+    </div>
+  </dialog>
+</div>
+<!--/ARCANA:BODY-->
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

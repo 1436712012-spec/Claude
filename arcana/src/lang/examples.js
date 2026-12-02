@@ -153,7 +153,8 @@ cast newton(2, 1, 6)`,
     shape: '运行时错误',
     blurb: '倒数到 0 时会除以零，看看法阵在哪里裂开。',
     code: `# 倒数到 0 时会除以零，法阵会在出错的节点裂开
-spell countdown(n) = 10 / n + countdown(n - 1)
+spell countdown(n) =
+  10 / n + countdown(n - 1)
 
 cast countdown(4)`,
   },

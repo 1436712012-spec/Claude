@@ -14,7 +14,7 @@
 const TAU = Math.PI * 2;
 export const ROOT_R = 1000;
 
-export function layoutMandala(frames, { alpha = 0.42, beta = 0.78 } = {}) {
+export function layoutMandala(frames, { alpha = 0.3, beta = 0.78 } = {}) {
   const W = frames[0]?.weight || 1;
   const out = new Array(frames.length);
   out[0] = { x: 0, y: 0, r: ROOT_R, rho: 0, theta: -Math.PI / 2, a0: -Math.PI * 1.5, a1: Math.PI * 0.5, rot: 0, link: null };
