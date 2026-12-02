@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 让 prompt-full.md 中「标准件」代码块与 reference/miniprogram 下验证过的源码保持一致。
+ * 让 prompt-full.md 中「标准件」代码块与 reference/miniprogram、reference/server 下验证过的源码保持一致。
  *   --write  用源码覆盖提示词中的对应代码块
  *   --check  只比对，不一致时退出码为 1
  * 代码块对应的文件路径来自：代码块首行的「路径: xxx」注释，或代码块上一行的 `miniprogram/...`。
@@ -48,7 +48,9 @@ const next = prompt.replace(BLOCK, (whole, lang, body, offset) => {
   return '```' + lang + '\n' + source + '```';
 });
 
-const notEmbedded = listSourceFiles(path.join(REF_ROOT, 'miniprogram'))
+const notEmbedded = ['miniprogram', 'server']
+  .filter((dir) => fs.existsSync(path.join(REF_ROOT, dir)))
+  .flatMap((dir) => listSourceFiles(path.join(REF_ROOT, dir)))
   .map((p) => p.split(path.sep).join('/'))
   .filter((p) => !embedded.has(p));
 

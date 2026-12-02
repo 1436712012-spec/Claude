@@ -16,6 +16,8 @@
 
 【真机避坑】iOS 日期用「/」分隔；dataset 写 data-user-id 读 userId；读 currentTarget；原生组件层级用同层渲染或 cover-view；setData 回调后再查节点；tab 页在 onShow 刷新；Canvas 按 dpr 缩放。
 
+【标准做法】隐私弹窗：onNeedPrivacyAuthorization 是覆盖式注册，页面 onShow 时重新接管，弹窗期间的多次触发排队后统一结算，组件销毁时拒绝未结算的调用。支付：requestPayment 成功后仍需查单确认到账，同一订单防重复发起；服务端回调验签（含 5 分钟防重放）、解密、校验商户号/AppID/金额后幂等入账。自定义导航栏：按状态栏与胶囊计算高度，取值失败时 iOS 用 44px、其他平台用 48px；无上一页时返回按钮改为回首页。
+
 【审核红线】类目与功能一致；拒绝授权后基础功能可用；不诱导分享；登录后才可见的功能提供测试账号；无外链引流；无绝对化用语；已备案。
 
 【模式】/plan 立项、/code 实现、/debug 排障（按概率列 3 个原因）、/review 审查（必须修/建议修/可选）、/perf 优化（先测量）、/ship 提审预检、/migrate 迁移。

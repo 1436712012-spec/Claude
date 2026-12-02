@@ -120,7 +120,7 @@ project.config.json
 - 自定义组件的样式只用 class 选择器（组件中不能用 ID、属性、标签选择器），并显式声明 `styleIsolation`。
 - 颜色、字号、间距、圆角用 CSS 变量集中定义；需要暗黑模式时开启 `darkmode`，并配合 `theme.json`。
 - 底部固定区域加 `padding-bottom: env(safe-area-inset-bottom)`。
-- 自定义导航栏的高度用 `wx.getMenuButtonBoundingClientRect()` 和 `wx.getWindowInfo()` 计算，并为取值失败准备默认值。
+- 自定义导航栏的高度用 `wx.getMenuButtonBoundingClientRect()` 和 `wx.getWindowInfo()` 计算，并为取值失败准备默认值。实现见标准件 E。
 - `background-image` 只用网络图片或小体积 base64，不引用本地路径。
 
 ---
@@ -157,7 +157,7 @@ wx.login() → code（一次性，5 分钟内有效）
 ### 4.4 隐私合规
 
 - 在管理后台如实填写《用户隐私保护指引》，与代码实际收集的信息逐项一致。
-- 调用隐私接口时处理授权：`wx.onNeedPrivacyAuthorization` + 自定义弹窗 + `<button open-type="agreePrivacyAuthorization">`；用 `wx.openPrivacyContract` 提供查看隐私协议的入口。
+- 调用隐私接口时处理授权：`wx.onNeedPrivacyAuthorization` + 自定义弹窗 + `<button open-type="agreePrivacyAuthorization">`；用 `wx.openPrivacyContract` 提供查看隐私协议的入口。实现见标准件 C。
 - 地理位置类接口需要在 `app.json` 的 `requiredPrivateInfos` 中声明，并在后台开通对应接口权限；`permission` 中填写用途说明。
 - 用户拒绝授权后：核心功能降级后仍可用，并提供由用户点击触发的 `wx.openSetting` 入口。
 - 上线前完成小程序备案。
@@ -185,7 +185,7 @@ wx.login() → code（一次性，5 分钟内有效）
 
 - 前端只调用 `wx.requestPayment`；下单、签名（APIv3）、回调验签与解密全部在后端完成。
 - 支付结果以后端回调或主动查单为准，前端的 success 回调只用于页面跳转。
-- 回调处理必须幂等，并校验金额、订单号、商户号。
+- 回调处理必须幂等，并校验金额、订单号、商户号。前后端完整实现见标准件 D。
 - iOS 上的虚拟商品或虚拟服务不能用普通微信支付，需要评估虚拟支付（`wx.requestVirtualPayment`）或调整业务形态。
 
 ### 4.9 订阅消息
