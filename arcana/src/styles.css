@@ -388,6 +388,10 @@ select {
   .result .r-value { font-size: 24px; }
   .clock { display: none; }
   .wordmark { font-size: 30px; }
+  .editor { height: 160px; }
+  .brand { padding-bottom: 8px; }
+  .result { padding: 6px 12px 8px; }
+  .chip#chipStep { display: none; }
 }
 @media (max-width: 520px) {
   .controls .toggle { padding: 4px 7px; }
