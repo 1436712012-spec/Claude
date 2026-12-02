@@ -133,6 +133,7 @@ class UI {
     this.refresh();
   }
   askNewSheet(type) {
+    if (this.s.mode !== 'live') this.s.finishReplayFast();
     if (!this.s.log.length) { this.newSheet(type); this.toast(PAPERS[type].label + '已铺好'); return; }
     this._pending = type;
     $('confirmText').textContent = `换一张${PAPERS[type].label}会清空当前画面。想留下这幅，先点「存图」。`;
@@ -191,7 +192,7 @@ class UI {
     $('moist').oninput = e => { s.moisture = e.target.value / 100; this.refresh(); };
     $('tTip').onclick = () => { s.tipped = !s.tipped; this.refresh(); };
     $('tDip').onclick = () => { s.autoDip = !s.autoDip; if (s.autoDip) { s.load = 1; this.setLoad(1); } this.refresh(); };
-    $('bUndo').onclick = () => { if (s.undo()) this.toast('已撤回一笔'); };
+    $('bUndo').onclick = () => { this.emitDemoStop && this.emitDemoStop(); if (s.undo()) this.toast('已撤回一笔'); };
     $('bReplay').onclick = () => this.replay(false);
     $('bVideo').onclick = () => this.replay(true);
     $('bReplayEnd').onclick = () => s.finishReplayFast();

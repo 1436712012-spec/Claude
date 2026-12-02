@@ -10,7 +10,9 @@ class Demo {
     const rng = mulberry32(seed), A = [];
     const asp = this.s.paper.aspect;
     const P = (u, v) => [u, v];
-    const set = (o) => A.push({ k: 'set', o });
+    // brush sizes were composed for a ~900px sheet; scale them to this one
+    const sc = clamp(this.s.cv.getBoundingClientRect().width / 900, 0.4, 1.3);
+    const set = (o) => A.push({ k: 'set', o: o.size ? { ...o, size: o.size * sc } : o });
     const line = (pts, ms, gap = 120, o) => A.push({ k: 'line', pts, ms, gap, o });
     // 1 · mist: pale broad washes behind everything
     set({ tool: 'brush', hue: 0, shade: 4, size: 34, moisture: 1, tipped: false });
@@ -99,8 +101,9 @@ class Demo {
     await Promise.all([ensureFont(FONTS.xing.css, '疏影横斜水清浅'), ensureFont(SEAL_FONT, '墨池', 900)]);
     this.saved = { tool: s.tool, hue: s.hue, shade: s.shade, size: s.size, moisture: s.moisture, tipped: s.tipped, textOpt: { ...s.textOpt }, sealOpt: { ...s.sealOpt } };
     this.q = this.plan(seed); this.cur = null; this.on = true; this.next = performance.now() + 400;
-    s.textOpt = { text: '疏影横斜水清浅', font: 'xing', size: 36, vertical: true };
-    s.sealOpt = { text: '墨池', style: 'bai', shape: 'square', size: 40 };
+    const sc = clamp(s.cv.getBoundingClientRect().width / 900, 0.5, 1.3);
+    s.textOpt = { text: '疏影横斜水清浅', font: 'xing', size: Math.round(36 * sc), vertical: true };
+    s.sealOpt = { text: '墨池', style: 'bai', shape: 'square', size: Math.round(40 * sc) };
   }
   stop() {
     if (!this.on) return;
@@ -136,7 +139,7 @@ class Demo {
         this.cur = { pts: a.pts, ms: a.ms, gap: a.gap, t0: now };
         return;
       }
-      if (a.k === 'dot') { s.size = 1.8; s.down(this.ev(a.p[0], a.p[1], now), true); s.up({ pointerId: 99 }); s.size = 1.3; continue; }
+      if (a.k === 'dot') { s.size = Math.max(1, 1.8 * clamp(s.cv.getBoundingClientRect().width / 900, 0.4, 1.3)); s.down(this.ev(a.p[0], a.p[1], now), true); s.up({ pointerId: 99 }); continue; }
       if (a.k === 'wait') { this.next = now + a.ms; return; }
       if (a.k === 'text') {
         const [x, y] = s.toCells(...Object.values(this.ev(a.p[0], a.p[1], now)).slice(0, 2));

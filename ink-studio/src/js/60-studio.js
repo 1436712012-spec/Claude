@@ -166,11 +166,12 @@ class Studio {
       for (let i = 0; i < 3; i++) { const a = this.rng() * TAU; d.push(...sprayDrops(this.rng, x, y, Math.cos(a), Math.sin(a), 1.2, R, sh.water, sh.conc * 1.3)); }
       this.push({ t: 'segs', d: new Float32Array(d) });
     } else if (tool === 'text') {
-      if (this.effects.length) { this.emit('toast', '上一行字还在写，稍等片刻'); return; }
-      this.placeText(x, y);
+      if (this.effects.length || this._textBusy) { this.emit('toast', '上一行字还在写，稍等片刻'); return; }
+      this._textBusy = true;
+      ensureFont(FONTS[this.textOpt.font].css, this.textOpt.text).then(() => { this._textBusy = false; if (this.mode === 'live') this.placeText(x, y); });
       return;
     } else if (tool === 'seal') {
-      this.placeSeal(u, v);
+      ensureFont(SEAL_FONT, this.sealOpt.text, 900).then(() => { if (this.mode === 'live') this.placeSeal(u, v); });
       return;
     }
     this.ptr = p;

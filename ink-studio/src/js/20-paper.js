@@ -21,7 +21,7 @@ const PAPERS = {
   },
   sajin: {
     label: '洒金', note: '朱红洒金笺：半熟纸底，金箔随灯光闪烁',
-    base: [168, 38, 31], fibers: 0.45, fiberLen: [20, 90], fiberAlpha: 0.3, cloud: 0.05, flecks: 0, gold: true,
+    base: [158, 36, 30], fibers: 0.45, fiberLen: [20, 90], fiberAlpha: 0.3, cloud: 0.05, flecks: 0, gold: true,
     phys: { theta: 0.6, dep: 0.006, evap: 0.0005, evapEdge: 0.004, lift: 0.0001, stain: 0.0012, block: 0.22, fric: 0.07, tau: 0.78 },
   },
   fanggu: {
@@ -93,12 +93,12 @@ function goldFlakes(w, h, rng) {
   g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
   g2.fillStyle = 'rgb(128,128,0)'; g2.fillRect(0, 0, w, h);
   const S = Math.max(w, h) / 2048;
-  const n = 900;
+  const n = 560;
   for (let i = 0; i < n; i++) {
     // clustered scatter: flakes like blown leaf
     const cl = rng() < 0.6;
     const x = rng() * w, y = rng() * h;
-    const size = (cl ? 2 + Math.pow(rng(), 2.5) * 34 : 1 + rng() * 4) * S;
+    const size = (cl ? 1.5 + Math.pow(rng(), 3) * 20 : 0.8 + rng() * 3) * S;
     const verts = 4 + ((rng() * 4) | 0), rot = rng() * TAU;
     g.beginPath(); g2.beginPath();
     for (let k = 0; k < verts; k++) {

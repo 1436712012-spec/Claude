@@ -725,7 +725,7 @@ const PAPERS = {
   },
   sajin: {
     label: '洒金', note: '朱红洒金笺：半熟纸底，金箔随灯光闪烁',
-    base: [168, 38, 31], fibers: 0.45, fiberLen: [20, 90], fiberAlpha: 0.3, cloud: 0.05, flecks: 0, gold: true,
+    base: [158, 36, 30], fibers: 0.45, fiberLen: [20, 90], fiberAlpha: 0.3, cloud: 0.05, flecks: 0, gold: true,
     phys: { theta: 0.6, dep: 0.006, evap: 0.0005, evapEdge: 0.004, lift: 0.0001, stain: 0.0012, block: 0.22, fric: 0.07, tau: 0.78 },
   },
   fanggu: {
@@ -797,12 +797,12 @@ function goldFlakes(w, h, rng) {
   g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
   g2.fillStyle = 'rgb(128,128,0)'; g2.fillRect(0, 0, w, h);
   const S = Math.max(w, h) / 2048;
-  const n = 900;
+  const n = 560;
   for (let i = 0; i < n; i++) {
     // clustered scatter: flakes like blown leaf
     const cl = rng() < 0.6;
     const x = rng() * w, y = rng() * h;
-    const size = (cl ? 2 + Math.pow(rng(), 2.5) * 34 : 1 + rng() * 4) * S;
+    const size = (cl ? 1.5 + Math.pow(rng(), 3) * 20 : 0.8 + rng() * 3) * S;
     const verts = 4 + ((rng() * 4) | 0), rot = rng() * TAU;
     g.beginPath(); g2.beginPath();
     for (let k = 0; k < verts; k++) {
@@ -902,7 +902,7 @@ function generatePaper(type, seed, dw, dh, sw, sh) {
 /* ---------- 30 · the ink simulation on the GPU ---------- */
 const SEG_FLOATS = 12;          // p0.xy p1.xy | r0 r1 dry0 dry1 | w0 w1 c0 c1
 const MAXSEG = 24;
-const SNAP_SLOTS = 8;
+const SNAP_SLOTS = 7;
 
 class InkSim {
   constructor(gl, caps) {
@@ -1559,11 +1559,12 @@ class Studio {
       for (let i = 0; i < 3; i++) { const a = this.rng() * TAU; d.push(...sprayDrops(this.rng, x, y, Math.cos(a), Math.sin(a), 1.2, R, sh.water, sh.conc * 1.3)); }
       this.push({ t: 'segs', d: new Float32Array(d) });
     } else if (tool === 'text') {
-      if (this.effects.length) { this.emit('toast', '上一行字还在写，稍等片刻'); return; }
-      this.placeText(x, y);
+      if (this.effects.length || this._textBusy) { this.emit('toast', '上一行字还在写，稍等片刻'); return; }
+      this._textBusy = true;
+      ensureFont(FONTS[this.textOpt.font].css, this.textOpt.text).then(() => { this._textBusy = false; if (this.mode === 'live') this.placeText(x, y); });
       return;
     } else if (tool === 'seal') {
-      this.placeSeal(u, v);
+      ensureFont(SEAL_FONT, this.sealOpt.text, 900).then(() => { if (this.mode === 'live') this.placeSeal(u, v); });
       return;
     }
     this.ptr = p;
@@ -1877,6 +1878,7 @@ class UI {
     this.refresh();
   }
   askNewSheet(type) {
+    if (this.s.mode !== 'live') this.s.finishReplayFast();
     if (!this.s.log.length) { this.newSheet(type); this.toast(PAPERS[type].label + '已铺好'); return; }
     this._pending = type;
     $('confirmText').textContent = `换一张${PAPERS[type].label}会清空当前画面。想留下这幅，先点「存图」。`;
@@ -1935,7 +1937,7 @@ class UI {
     $('moist').oninput = e => { s.moisture = e.target.value / 100; this.refresh(); };
     $('tTip').onclick = () => { s.tipped = !s.tipped; this.refresh(); };
     $('tDip').onclick = () => { s.autoDip = !s.autoDip; if (s.autoDip) { s.load = 1; this.setLoad(1); } this.refresh(); };
-    $('bUndo').onclick = () => { if (s.undo()) this.toast('已撤回一笔'); };
+    $('bUndo').onclick = () => { this.emitDemoStop && this.emitDemoStop(); if (s.undo()) this.toast('已撤回一笔'); };
     $('bReplay').onclick = () => this.replay(false);
     $('bVideo').onclick = () => this.replay(true);
     $('bReplayEnd').onclick = () => s.finishReplayFast();
@@ -2014,7 +2016,9 @@ class Demo {
     const rng = mulberry32(seed), A = [];
     const asp = this.s.paper.aspect;
     const P = (u, v) => [u, v];
-    const set = (o) => A.push({ k: 'set', o });
+    // brush sizes were composed for a ~900px sheet; scale them to this one
+    const sc = clamp(this.s.cv.getBoundingClientRect().width / 900, 0.4, 1.3);
+    const set = (o) => A.push({ k: 'set', o: o.size ? { ...o, size: o.size * sc } : o });
     const line = (pts, ms, gap = 120, o) => A.push({ k: 'line', pts, ms, gap, o });
     // 1 · mist: pale broad washes behind everything
     set({ tool: 'brush', hue: 0, shade: 4, size: 34, moisture: 1, tipped: false });
@@ -2103,8 +2107,9 @@ class Demo {
     await Promise.all([ensureFont(FONTS.xing.css, '疏影横斜水清浅'), ensureFont(SEAL_FONT, '墨池', 900)]);
     this.saved = { tool: s.tool, hue: s.hue, shade: s.shade, size: s.size, moisture: s.moisture, tipped: s.tipped, textOpt: { ...s.textOpt }, sealOpt: { ...s.sealOpt } };
     this.q = this.plan(seed); this.cur = null; this.on = true; this.next = performance.now() + 400;
-    s.textOpt = { text: '疏影横斜水清浅', font: 'xing', size: 36, vertical: true };
-    s.sealOpt = { text: '墨池', style: 'bai', shape: 'square', size: 40 };
+    const sc = clamp(s.cv.getBoundingClientRect().width / 900, 0.5, 1.3);
+    s.textOpt = { text: '疏影横斜水清浅', font: 'xing', size: Math.round(36 * sc), vertical: true };
+    s.sealOpt = { text: '墨池', style: 'bai', shape: 'square', size: Math.round(40 * sc) };
   }
   stop() {
     if (!this.on) return;
@@ -2140,7 +2145,7 @@ class Demo {
         this.cur = { pts: a.pts, ms: a.ms, gap: a.gap, t0: now };
         return;
       }
-      if (a.k === 'dot') { s.size = 1.8; s.down(this.ev(a.p[0], a.p[1], now), true); s.up({ pointerId: 99 }); s.size = 1.3; continue; }
+      if (a.k === 'dot') { s.size = Math.max(1, 1.8 * clamp(s.cv.getBoundingClientRect().width / 900, 0.4, 1.3)); s.down(this.ev(a.p[0], a.p[1], now), true); s.up({ pointerId: 99 }); continue; }
       if (a.k === 'wait') { this.next = now + a.ms; return; }
       if (a.k === 'text') {
         const [x, y] = s.toCells(...Object.values(this.ev(a.p[0], a.p[1], now)).slice(0, 2));

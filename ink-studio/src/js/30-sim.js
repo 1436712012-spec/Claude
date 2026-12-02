@@ -1,7 +1,7 @@
 /* ---------- 30 · the ink simulation on the GPU ---------- */
 const SEG_FLOATS = 12;          // p0.xy p1.xy | r0 r1 dry0 dry1 | w0 w1 c0 c1
 const MAXSEG = 24;
-const SNAP_SLOTS = 8;
+const SNAP_SLOTS = 7;
 
 class InkSim {
   constructor(gl, caps) {
