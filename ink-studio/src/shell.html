@@ -1,0 +1,83 @@
+<title>墨池</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="实时水墨物理画室：GPU 格子玻尔兹曼流体模拟墨在宣纸纤维中的洇染、积墨与飞白。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Liu+Jian+Mao+Cao&family=Ma+Shan+Zheng&family=Noto+Serif+SC:wght@400;600;900&family=Zhi+Mang+Xing&display=swap">
+<style>
+/*{{CSS}}*/
+</style>
+<div class="app" id="app">
+  <header class="bar">
+    <div class="brand">
+      <canvas id="logo" width="256" height="256" aria-hidden="true"></canvas>
+      <div class="brand-text"><h1>墨池</h1><p>水墨物理画室</p></div>
+    </div>
+    <div class="papers" id="papers" role="radiogroup" aria-label="纸张"></div>
+    <div class="actions">
+      <button id="bUndo" class="act" title="撤销 (Ctrl+Z)" disabled>撤销</button>
+      <button id="bReplay" class="act" title="从第一笔开始重演整幅画 (R)">回放</button>
+      <button id="bSave" class="act" title="保存为 PNG">存图</button>
+      <button id="bVideo" class="act" title="回放并录制延时视频">录像</button>
+      <button id="bNew" class="act act-strong" title="换一张新纸 (N)">新纸</button>
+      <button id="bHelp" class="act act-round" aria-label="快捷键与说明" title="快捷键与说明">?</button>
+    </div>
+  </header>
+  <main class="stage">
+    <nav class="tools" id="tools" role="toolbar" aria-label="工具"></nav>
+    <section class="desk" id="desk">
+      <div class="sheet" id="sheet"><canvas id="cv" aria-label="宣纸画布"></canvas></div>
+      <p class="hint" id="hint"></p>
+      <div class="panel" id="panel" hidden></div>
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+      <div class="replaybar" id="replaybar" hidden>
+        <span id="replayLabel">回放</span>
+        <div class="track"><i id="replayFill"></i></div>
+        <button id="bReplayEnd" class="act">跳到结尾</button>
+      </div>
+      <div class="sheetnote" id="confirm" hidden>
+        <p id="confirmText">换纸会清空当前画面。</p>
+        <div class="row"><button id="bConfirmYes" class="act act-strong">换纸</button><button id="bConfirmNo" class="act">保留</button></div>
+      </div>
+      <div class="sheetnote help" id="help" hidden>
+        <h2>笔法与快捷键</h2>
+        <dl>
+          <dt>1–6</dt><dd>毛笔 · 清水 · 吹墨 · 弹墨 · 题字 · 印章</dd>
+          <dt>Q W E R T</dt><dd>墨分五色：焦 浓 重 淡 清</dd>
+          <dt>[ ]</dt><dd>笔径缩放</dd>
+          <dt>方向键</dt><dd>按住倾斜纸面，未干的墨顺势流下</dd>
+          <dt>Ctrl+Z</dt><dd>撤销上一笔</dd>
+          <dt>P</dt><dd>回放（延时重演整幅画）</dd>
+        </dl>
+        <p>运笔慢则笔压重、墨饱；运笔快则笔压轻、出现飞白与出锋。笔肚含墨会随行笔耗尽，关掉「自动蘸墨」可连写数笔见墨色由浓到枯。开启「笔尖蘸浓」后，笔的一侧更浓，适合撇叶、花瓣。</p>
+        <p class="fine">纸面是一张实时流体网格：水按格子玻尔兹曼方法流动，干湿边界被纸纤维钉住，墨随水迁移、蒸发时积在边缘，干后定在纤维里。</p>
+        <div class="row"><button id="bHelpClose" class="act act-strong">知道了</button></div>
+      </div>
+      <div class="sheetnote" id="fail" hidden>
+        <h2>这台设备暂时无法运行墨池</h2>
+        <p>墨池需要支持 WebGL2 浮点渲染的浏览器（近年的 Chrome、Edge、Firefox 或 Safari 均可）。请换用桌面浏览器或开启硬件加速后再打开。</p>
+      </div>
+    </section>
+  </main>
+  <footer class="inkstone" id="inkstone">
+    <div class="wells" id="hues" role="radiogroup" aria-label="颜料"></div>
+    <div class="shades" id="shades" role="radiogroup" aria-label="墨分五色"></div>
+    <div class="sliders">
+      <label for="size"><span>笔径</span><input type="range" id="size" min="2" max="60" step="1" value="10"><output id="sizeOut">10</output></label>
+      <label for="moist"><span>水分</span><input type="range" id="moist" min="0" max="100" step="1" value="50"><output id="moistOut">中</output></label>
+    </div>
+    <div class="toggles">
+      <button id="tTip" class="chip" aria-pressed="false" title="笔尖蘸浓墨：笔锋一侧更浓">笔尖蘸浓</button>
+      <button id="tDip" class="chip" aria-pressed="true" title="每一笔重新蘸墨">自动蘸墨</button>
+      <div class="meter" title="笔中含墨量" aria-label="笔中含墨量"><i id="loadFill"></i></div>
+    </div>
+    <div class="tilt">
+      <div class="dial" id="dial" role="slider" tabindex="0" aria-label="倾纸：拖动让未干的墨顺势流动，双击复位" aria-valuetext="平放"><i id="knob"></i></div>
+      <span>倾纸</span>
+    </div>
+    <div class="status" id="status"><span id="wetOut">纸面已干</span><span id="stepOut"></span></div>
+  </footer>
+</div>
+<script>
+/*{{JS}}*/
+</script>

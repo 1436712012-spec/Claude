@@ -1,0 +1,2206 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body>
+<title>墨池</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="实时水墨物理画室：GPU 格子玻尔兹曼流体模拟墨在宣纸纤维中的洇染、积墨与飞白。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Liu+Jian+Mao+Cao&family=Ma+Shan+Zheng&family=Noto+Serif+SC:wght@400;600;900&family=Zhi+Mang+Xing&display=swap">
+<style>
+/* Layout: a writing desk — sheet floats on the tabletop, tools hang on the left like brushes on a rack,
+   the inkstone runs along the front edge. Light = celadon tabletop, dark = Duan inkstone slate. */
+:root {
+  --desk: #c3cac0; --desk-hi: #d5dbd1; --desk-lo: #b3bab0;
+  --ui: #1c221f; --ui-soft: #535d57; --ui-faint: rgba(28, 34, 31, .5);
+  --panel: rgba(244, 246, 241, .86); --line: rgba(28, 34, 31, .16);
+  --accent: #a3302a; --accent-ink: #fbf4ec; --focus: #a3302a;
+  --stone: #262427; --stone-hi: #353237; --stone-line: rgba(232, 226, 216, .14);
+  --stone-text: #e8e2d8; --stone-soft: #a49c95;
+  --sheet-shadow: rgba(36, 44, 38, .38);
+  --font-brush: "Ma Shan Zheng", "Kaiti SC", "STKaiti", "KaiTi", serif;
+  --font-ui: "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
+  --r: 6px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --desk: #241f23; --desk-hi: #2f292e; --desk-lo: #1b171a;
+    --ui: #ebe4da; --ui-soft: #a69d95; --ui-faint: rgba(235, 228, 218, .45);
+    --panel: rgba(38, 33, 37, .9); --line: rgba(235, 228, 218, .13);
+    --accent: #cf4b3c; --accent-ink: #fff6ee; --focus: #e0705f;
+    --stone: #131113; --stone-hi: #221f22; --stone-line: rgba(232, 226, 216, .12);
+    --sheet-shadow: rgba(0, 0, 0, .62);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --desk: #241f23; --desk-hi: #2f292e; --desk-lo: #1b171a;
+  --ui: #ebe4da; --ui-soft: #a69d95; --ui-faint: rgba(235, 228, 218, .45);
+  --panel: rgba(38, 33, 37, .9); --line: rgba(235, 228, 218, .13);
+  --accent: #cf4b3c; --accent-ink: #fff6ee; --focus: #e0705f;
+  --stone: #131113; --stone-hi: #221f22; --stone-line: rgba(232, 226, 216, .12);
+  --sheet-shadow: rgba(0, 0, 0, .62);
+  color-scheme: dark;
+}
+html { height: 100%; box-sizing: border-box; }
+[hidden] { display: none !important; }
+*, *::before, *::after { box-sizing: inherit; }
+body { height: 100%; margin: 0; background: var(--desk); color: var(--ui); font-family: var(--font-ui); overflow: hidden; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.app { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+  background: radial-gradient(120% 90% at 50% 40%, var(--desk-hi), var(--desk) 55%, var(--desk-lo)); }
+
+/* ---- top bar ---- */
+.bar { display: flex; align-items: center; gap: 14px 22px; flex-wrap: wrap;
+  padding-block: 10px 6px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.brand canvas { width: 38px; height: 38px; }
+.brand h1 { margin: 0; font: 400 28px/1 var(--font-brush); letter-spacing: .04em; }
+.brand p { margin: 3px 0 0; font-size: 11px; letter-spacing: .32em; color: var(--ui-soft); }
+.papers { display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); }
+.papers button { border: 0; background: none; padding: 5px 12px; border-radius: 999px; font-size: 13px; letter-spacing: .08em; color: var(--ui-soft); }
+.papers button[aria-checked="true"] { background: var(--ui); color: var(--desk); }
+.papers button i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 0; box-shadow: inset 0 0 0 1px rgba(0,0,0,.18); }
+.actions { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+.act { border: 1px solid var(--line); background: var(--panel); border-radius: var(--r); padding: 5px 12px; font-size: 13px; letter-spacing: .1em; }
+.act:hover:not(:disabled) { border-color: var(--ui-faint); }
+.act:disabled { opacity: .4; cursor: default; }
+.act-strong { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.act-round { width: 32px; padding: 5px 0; border-radius: 50%; letter-spacing: 0; }
+
+/* ---- stage ---- */
+.stage { min-height: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.tools { display: flex; flex-direction: column; gap: 6px; align-self: center; }
+.tool { position: relative; width: 60px; padding: 7px 0 6px; border: 1px solid transparent; border-radius: var(--r); background: none;
+  display: grid; justify-items: center; gap: 2px; color: var(--ui-soft); }
+.tool b { font: 400 27px/1 var(--font-brush); color: var(--ui); }
+.tool span { font-size: 11px; letter-spacing: .2em; padding-left: .2em; }
+.tool:hover { background: var(--panel); }
+.tool[aria-pressed="true"] { background: var(--panel); border-color: var(--line); }
+.tool[aria-pressed="true"] b { color: var(--accent); }
+.tool[aria-pressed="true"]::after { content: ""; position: absolute; left: -7px; top: 50%; width: 3px; height: 26px; margin-top: -13px; border-radius: 2px; background: var(--accent); }
+.tool kbd { position: absolute; top: 4px; right: 6px; font: 10px var(--font-ui); color: var(--ui-faint); }
+
+.desk { position: relative; min-width: 0; min-height: 0; display: grid; place-items: center; }
+.sheet { position: relative; box-shadow: 0 1px 1px rgba(0,0,0,.12), 0 14px 34px -8px var(--sheet-shadow), 0 2px 8px -2px var(--sheet-shadow); }
+.sheet canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+.sheet::after { content: ""; position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 0 1px rgba(80, 60, 30, .12); }
+.hint { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); margin: 0; max-width: min(92%, 640px); text-align: center;
+  font-size: 12px; letter-spacing: .06em; color: var(--ui-soft); pointer-events: none; text-wrap: balance; }
+
+.panel { position: absolute; top: 28px; right: 6px; width: 236px; padding: 12px 14px; border-radius: 10px; background: var(--panel);
+  border: 1px solid var(--line); backdrop-filter: blur(8px); display: grid; gap: 10px; font-size: 13px; z-index: 3; }
+.panel h3 { margin: 0; font: 400 20px/1 var(--font-brush); }
+.panel label { display: grid; gap: 4px; color: var(--ui-soft); font-size: 12px; letter-spacing: .1em; }
+.panel input[type="text"] { width: 100%; border: 1px solid var(--line); border-radius: var(--r); padding: 6px 8px; background: transparent; color: var(--ui); font-size: 15px; letter-spacing: .1em; }
+.seg { display: flex; gap: 2px; padding: 2px; border-radius: var(--r); border: 1px solid var(--line); }
+.seg button { flex: 1; border: 0; border-radius: 4px; background: none; padding: 4px 0; font-size: 13px; color: var(--ui-soft); }
+.seg button[aria-pressed="true"] { background: var(--ui); color: var(--desk); }
+.seg.brushy button { font: 400 18px/1.2 var(--font-brush); }
+.sealpreview { display: flex; align-items: center; gap: 12px; }
+.sealpreview canvas { width: 64px; height: 64px; }
+.sealpreview p { margin: 0; font-size: 11px; color: var(--ui-soft); line-height: 1.6; }
+
+.toast { position: absolute; bottom: 10px; left: 50%; transform: translate(-50%, 8px); padding: 6px 14px; border-radius: 999px;
+  background: var(--ui); color: var(--desk); font-size: 13px; letter-spacing: .08em; opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none; z-index: 5; }
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+.replaybar { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px;
+  padding: 6px 8px 6px 16px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); font-size: 13px; z-index: 4; width: min(460px, 92%); }
+.replaybar .track { flex: 1; height: 3px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.replaybar .track i { display: block; height: 100%; width: 0; background: var(--accent); }
+.sheetnote { position: absolute; z-index: 6; max-width: min(440px, 92%); padding: 18px 20px; border-radius: 12px; background: var(--panel);
+  border: 1px solid var(--line); backdrop-filter: blur(10px); box-shadow: 0 20px 40px -20px var(--sheet-shadow); font-size: 13px; line-height: 1.75; }
+.sheetnote h2 { margin: 0 0 8px; font: 400 24px/1.2 var(--font-brush); }
+.sheetnote p { margin: 0 0 10px; }
+.sheetnote .fine { color: var(--ui-soft); font-size: 12px; }
+.sheetnote .row { display: flex; gap: 8px; justify-content: flex-end; }
+.help dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0 0 12px; }
+.help dt { font-variant-numeric: tabular-nums; color: var(--accent); white-space: nowrap; }
+.help dd { margin: 0; }
+
+/* ---- inkstone ---- */
+.inkstone { display: flex; align-items: center; gap: 10px 22px; flex-wrap: wrap; margin-top: 8px;
+  padding-block: 10px calc(10px + env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  background: linear-gradient(180deg, var(--stone-hi), var(--stone)); color: var(--stone-text);
+  border-top: 1px solid var(--stone-line); box-shadow: inset 0 1px 0 rgba(255,255,255,.04); }
+.wells { display: flex; gap: 8px; }
+.well { width: 40px; display: grid; justify-items: center; gap: 3px; border: 0; background: none; padding: 0; color: var(--stone-soft); font-size: 11px; letter-spacing: .1em; }
+.well i { width: 32px; height: 32px; border-radius: 50%; background: radial-gradient(circle at 36% 30%, rgba(255,255,255,.35), transparent 32%), radial-gradient(circle at 50% 55%, var(--c), var(--c2));
+  box-shadow: inset 0 2px 5px rgba(0,0,0,.55), 0 0 0 2px rgba(0,0,0,.35), 0 1px 0 2px rgba(255,255,255,.05); transition: transform .15s; }
+.well[aria-checked="true"] { color: var(--stone-text); }
+.well[aria-checked="true"] i { box-shadow: inset 0 2px 5px rgba(0,0,0,.55), 0 0 0 2px var(--stone), 0 0 0 3.5px var(--stone-text); transform: translateY(-1px); }
+.shades { display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: rgba(0,0,0,.28); }
+.shade { width: 34px; height: 34px; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--c); color: var(--t);
+  font: 400 17px/1 var(--font-brush); box-shadow: inset 0 0 0 1px rgba(0,0,0,.18); }
+.shade[aria-checked="true"] { box-shadow: 0 0 0 2px var(--stone), 0 0 0 3.5px var(--stone-text); }
+.sliders { display: grid; gap: 4px; }
+.sliders label { display: grid; grid-template-columns: 2.6em 120px 2.4em; align-items: center; gap: 8px; font-size: 12px; letter-spacing: .1em; color: var(--stone-soft); }
+.sliders output { font-variant-numeric: tabular-nums; color: var(--stone-text); font-size: 12px; }
+input[type="range"] { accent-color: var(--accent); width: 100%; margin: 0; }
+.toggles { display: flex; align-items: center; gap: 6px; }
+.chip { border: 1px solid var(--stone-line); border-radius: 999px; background: none; padding: 4px 11px; font-size: 12px; letter-spacing: .1em; color: var(--stone-soft); }
+.chip[aria-pressed="true"] { color: var(--stone-text); border-color: var(--stone-text); }
+.meter { width: 8px; height: 34px; border-radius: 4px; background: rgba(255,255,255,.08); display: flex; align-items: flex-end; overflow: hidden; margin-left: 4px; }
+.meter i { display: block; width: 100%; height: 100%; background: linear-gradient(0deg, #0e0c0d, #57514f); transition: height .12s; }
+.tilt { display: flex; align-items: center; gap: 8px; font-size: 12px; letter-spacing: .1em; color: var(--stone-soft); }
+.dial { position: relative; width: 44px; height: 44px; border-radius: 50%; touch-action: none; cursor: grab;
+  background: radial-gradient(circle, rgba(255,255,255,.07) 0 30%, transparent 31%), repeating-radial-gradient(circle, transparent 0 9px, rgba(255,255,255,.07) 9px 10px), rgba(0,0,0,.3);
+  box-shadow: inset 0 1px 4px rgba(0,0,0,.6); }
+.dial i { position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--stone-text); box-shadow: 0 1px 3px rgba(0,0,0,.6); }
+.dial.tilted i { background: var(--accent); }
+.status { margin-left: auto; display: grid; justify-items: end; gap: 2px; font-size: 12px; letter-spacing: .08em; color: var(--stone-soft); font-variant-numeric: tabular-nums; }
+.status #wetOut { color: var(--stone-text); }
+
+@media (max-width: 860px) {
+  .actions { margin-left: 0; }
+  .bar { gap: 8px 12px; }
+  .papers { order: 3; width: 100%; overflow-x: auto; }
+  .papers button { flex: 1 0 auto; }
+  .stage { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: 6px; }
+  .tools { flex-direction: row; justify-content: center; align-self: auto; order: 2; flex-wrap: wrap; }
+  .tool { width: 50px; padding: 5px 0; }
+  .tool b { font-size: 22px; }
+  .tool kbd { display: none; }
+  .tool[aria-pressed="true"]::after { left: 50%; top: auto; bottom: -5px; width: 22px; height: 3px; margin: 0 0 0 -11px; }
+  .panel { top: auto; bottom: 8px; right: 50%; transform: translateX(50%); width: min(300px, 94%); }
+  .hint { display: none; }
+  .inkstone { gap: 10px 14px; overflow-x: auto; flex-wrap: wrap; justify-content: center; }
+  .status { margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .toast, .well i, .meter i { transition: none; } }
+
+</style>
+<div class="app" id="app">
+  <header class="bar">
+    <div class="brand">
+      <canvas id="logo" width="256" height="256" aria-hidden="true"></canvas>
+      <div class="brand-text"><h1>墨池</h1><p>水墨物理画室</p></div>
+    </div>
+    <div class="papers" id="papers" role="radiogroup" aria-label="纸张"></div>
+    <div class="actions">
+      <button id="bUndo" class="act" title="撤销 (Ctrl+Z)" disabled>撤销</button>
+      <button id="bReplay" class="act" title="从第一笔开始重演整幅画 (R)">回放</button>
+      <button id="bSave" class="act" title="保存为 PNG">存图</button>
+      <button id="bVideo" class="act" title="回放并录制延时视频">录像</button>
+      <button id="bNew" class="act act-strong" title="换一张新纸 (N)">新纸</button>
+      <button id="bHelp" class="act act-round" aria-label="快捷键与说明" title="快捷键与说明">?</button>
+    </div>
+  </header>
+  <main class="stage">
+    <nav class="tools" id="tools" role="toolbar" aria-label="工具"></nav>
+    <section class="desk" id="desk">
+      <div class="sheet" id="sheet"><canvas id="cv" aria-label="宣纸画布"></canvas></div>
+      <p class="hint" id="hint"></p>
+      <div class="panel" id="panel" hidden></div>
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+      <div class="replaybar" id="replaybar" hidden>
+        <span id="replayLabel">回放</span>
+        <div class="track"><i id="replayFill"></i></div>
+        <button id="bReplayEnd" class="act">跳到结尾</button>
+      </div>
+      <div class="sheetnote" id="confirm" hidden>
+        <p id="confirmText">换纸会清空当前画面。</p>
+        <div class="row"><button id="bConfirmYes" class="act act-strong">换纸</button><button id="bConfirmNo" class="act">保留</button></div>
+      </div>
+      <div class="sheetnote help" id="help" hidden>
+        <h2>笔法与快捷键</h2>
+        <dl>
+          <dt>1–6</dt><dd>毛笔 · 清水 · 吹墨 · 弹墨 · 题字 · 印章</dd>
+          <dt>Q W E R T</dt><dd>墨分五色：焦 浓 重 淡 清</dd>
+          <dt>[ ]</dt><dd>笔径缩放</dd>
+          <dt>方向键</dt><dd>按住倾斜纸面，未干的墨顺势流下</dd>
+          <dt>Ctrl+Z</dt><dd>撤销上一笔</dd>
+          <dt>P</dt><dd>回放（延时重演整幅画）</dd>
+        </dl>
+        <p>运笔慢则笔压重、墨饱；运笔快则笔压轻、出现飞白与出锋。笔肚含墨会随行笔耗尽，关掉「自动蘸墨」可连写数笔见墨色由浓到枯。开启「笔尖蘸浓」后，笔的一侧更浓，适合撇叶、花瓣。</p>
+        <p class="fine">纸面是一张实时流体网格：水按格子玻尔兹曼方法流动，干湿边界被纸纤维钉住，墨随水迁移、蒸发时积在边缘，干后定在纤维里。</p>
+        <div class="row"><button id="bHelpClose" class="act act-strong">知道了</button></div>
+      </div>
+      <div class="sheetnote" id="fail" hidden>
+        <h2>这台设备暂时无法运行墨池</h2>
+        <p>墨池需要支持 WebGL2 浮点渲染的浏览器（近年的 Chrome、Edge、Firefox 或 Safari 均可）。请换用桌面浏览器或开启硬件加速后再打开。</p>
+      </div>
+    </section>
+  </main>
+  <footer class="inkstone" id="inkstone">
+    <div class="wells" id="hues" role="radiogroup" aria-label="颜料"></div>
+    <div class="shades" id="shades" role="radiogroup" aria-label="墨分五色"></div>
+    <div class="sliders">
+      <label for="size"><span>笔径</span><input type="range" id="size" min="2" max="60" step="1" value="10"><output id="sizeOut">10</output></label>
+      <label for="moist"><span>水分</span><input type="range" id="moist" min="0" max="100" step="1" value="50"><output id="moistOut">中</output></label>
+    </div>
+    <div class="toggles">
+      <button id="tTip" class="chip" aria-pressed="false" title="笔尖蘸浓墨：笔锋一侧更浓">笔尖蘸浓</button>
+      <button id="tDip" class="chip" aria-pressed="true" title="每一笔重新蘸墨">自动蘸墨</button>
+      <div class="meter" title="笔中含墨量" aria-label="笔中含墨量"><i id="loadFill"></i></div>
+    </div>
+    <div class="tilt">
+      <div class="dial" id="dial" role="slider" tabindex="0" aria-label="倾纸：拖动让未干的墨顺势流动，双击复位" aria-valuetext="平放"><i id="knob"></i></div>
+      <span>倾纸</span>
+    </div>
+    <div class="status" id="status"><span id="wetOut">纸面已干</span><span id="stepOut"></span></div>
+  </footer>
+</div>
+<script>
+"use strict";
+/* ---------- 00 · math, randomness, WebGL helpers ---------- */
+const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const TAU = Math.PI * 2;
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function gauss(rng) {
+  const u = Math.max(rng(), 1e-9), v = rng();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(TAU * v);
+}
+
+/* Minimal WebGL2 toolkit: fullscreen triangle programs, float textures, MRT framebuffers. */
+const VS_FULL = `#version 300 es
+out vec2 vUv;
+void main(){
+  vec2 p = vec2(float((gl_VertexID<<1)&2), float(gl_VertexID&2));
+  vUv = p;
+  gl_Position = vec4(p*2.0-1.0, 0.0, 1.0);
+}`;
+
+class Prog {
+  constructor(gl, fs, vs = VS_FULL, name = 'prog') {
+    this.gl = gl;
+    const mk = (type, src) => {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+        const log = gl.getShaderInfoLog(s);
+        const lines = src.split('\n').map((l, i) => (i + 1) + ': ' + l).join('\n');
+        console.error(name + ' shader error\n' + log + '\n' + lines);
+        throw new Error(name + ': ' + log);
+      }
+      return s;
+    };
+    const p = gl.createProgram();
+    gl.attachShader(p, mk(gl.VERTEX_SHADER, vs));
+    gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(name + ' link: ' + gl.getProgramInfoLog(p));
+    this.p = p; this.loc = new Map(); this.unit = 0;
+  }
+  use() { this.gl.useProgram(this.p); this.unit = 0; return this; }
+  l(n) { let v = this.loc.get(n); if (v === undefined) { v = this.gl.getUniformLocation(this.p, n); this.loc.set(n, v); } return v; }
+  i(n, v) { this.gl.uniform1i(this.l(n), v); return this; }
+  u(n, v) { this.gl.uniform1ui(this.l(n), v >>> 0); return this; }
+  f(n, a, b, c, d) {
+    const g = this.gl, L = this.l(n);
+    if (b === undefined) g.uniform1f(L, a);
+    else if (c === undefined) g.uniform2f(L, a, b);
+    else if (d === undefined) g.uniform3f(L, a, b, c);
+    else g.uniform4f(L, a, b, c, d);
+    return this;
+  }
+  v4(n, arr) { this.gl.uniform4fv(this.l(n), arr); return this; }
+  t(n, tex) {
+    const g = this.gl, u = this.unit++;
+    g.activeTexture(g.TEXTURE0 + u); g.bindTexture(g.TEXTURE_2D, tex); g.uniform1i(this.l(n), u);
+    return this;
+  }
+}
+
+function makeTex(gl, w, h, { internal, format, type, filter = gl.NEAREST, data = null, wrap = gl.CLAMP_TO_EDGE }) {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, internal, w, h, 0, format, type, data);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+  return t;
+}
+function makeFBO(gl, texs) {
+  const fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  texs.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0));
+  gl.drawBuffers(texs.map((_, i) => gl.COLOR_ATTACHMENT0 + i));
+  const st = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+  if (st !== gl.FRAMEBUFFER_COMPLETE) throw new Error('framebuffer incomplete 0x' + st.toString(16));
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return { fb, n: texs.length };
+}
+
+/* ---------- 10 · GLSL ----------
+ * State per cell (all RGBA32F, ping-ponged):
+ *   A = f1..f4  (E,N,W,S populations)      B = f5..f8 (NE,NW,SW,SE)
+ *   C = (f0, wet flag, ux, uy)             P = (pigment amount in water rgb, stroke dry-coverage)
+ *   F = (fixed pigment absorbance rgb, tide-line stain)
+ * Paper (RGBA8 at sim res): r fibre density, g surface height, b pinning noise, a blocking.
+ */
+const GLSL_HEAD = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+`;
+const GLSL_LBM = `
+const ivec2 E[9] = ivec2[9](ivec2(0,0),ivec2(1,0),ivec2(0,1),ivec2(-1,0),ivec2(0,-1),ivec2(1,1),ivec2(-1,1),ivec2(-1,-1),ivec2(1,-1));
+const float W[9] = float[9](0.4444444,0.1111111,0.1111111,0.1111111,0.1111111,0.0277778,0.0277778,0.0277778,0.0277778);
+const int OPP[9] = int[9](0,3,4,1,2,7,8,5,6);
+uniform ivec2 uSize;
+bool inside(ivec2 q){ return q.x>=0 && q.y>=0 && q.x<uSize.x && q.y<uSize.y; }
+`;
+const GLSL_HASH = `
+uint pcg(uint v){ uint s = v*747796405u + 2891336453u; uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return (w >> 22u) ^ w; }
+float h1(uint v){ return float(pcg(v)) * (1.0/4294967295.0); }
+float vn1(float x, uint seed){
+  float i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
+  uint ii = uint(int(i) + 65536);
+  return mix(h1(ii*1664525u ^ seed), h1((ii+1u)*1664525u ^ seed), f);
+}
+`;
+
+/* Fused stream + collide. Pull scheme over post-collision populations, partial bounce-back
+ * by paper blocking, dry cells are walls until the wet front "unpins" them. */
+const FS_FLUID = GLSL_HEAD + GLSL_LBM + `
+uniform sampler2D uA, uB, uC, uPaper;
+uniform float uTau, uFric, uEvap, uEvapEdge, uTheta, uDryThr, uMaxU;
+uniform vec2 uAccel;
+uniform vec4 uBlow;   // pos.xy (cells), dir.xy
+uniform vec2 uBlowP;  // radius, strength
+layout(location=0) out vec4 oA; layout(location=1) out vec4 oB; layout(location=2) out vec4 oC;
+void main(){
+  ivec2 P = ivec2(gl_FragCoord.xy);
+  vec4 a = texelFetch(uA,P,0), b = texelFetch(uB,P,0), c = texelFetch(uC,P,0);
+  vec4 pp = texelFetch(uPaper,P,0);
+  float fs[9];
+  fs[0]=c.x; fs[1]=a.x; fs[2]=a.y; fs[3]=a.z; fs[4]=a.w; fs[5]=b.x; fs[6]=b.y; fs[7]=b.z; fs[8]=b.w;
+  bool wet = c.y > 0.5;
+  float f[9]; f[0] = fs[0];
+  float nWet = 0.0, nDry = 0.0, push = 0.0;
+  for(int i=1;i<9;i++){
+    ivec2 Q = P - E[i];
+    float fin = 0.0, kq = 1.0; bool qw = false;
+    if(inside(Q)){
+      vec4 cq = texelFetch(uC,Q,0);
+      qw = cq.y > 0.5;
+      if(qw){
+        vec4 v = i < 5 ? texelFetch(uA,Q,0) : texelFetch(uB,Q,0);
+        fin = v[i < 5 ? i-1 : i-5];
+        kq = texelFetch(uPaper,Q,0).a;
+      }
+    }
+    if(qw){
+      // water reaching P along E[i]: gravity and breath favour fronts that run downhill / downwind
+      vec2 ei = vec2(E[i]) * (i < 5 ? 1.0 : 0.7071);
+      float bias = 1.0 + 55.0*dot(ei, uAccel) + 14.0*dot(ei, uBlow.zw)*uBlowP.y*exp(-dot(vec2(P)+0.5-uBlow.xy, vec2(P)+0.5-uBlow.xy)/(uBlowP.x*uBlowP.x*4.0));
+      nWet += 1.0; push = max(push, fin / W[i] * max(bias, 0.2));
+    } else nDry += 1.0;
+    if(wet){
+      f[i] = qw ? mix(fin, fs[OPP[i]], 0.5*(pp.a + kq)) : fs[OPP[i]];
+    } else f[i] = 0.0;
+  }
+  if(wet){
+    float rho = 0.0; vec2 m = vec2(0.0);
+    for(int i=0;i<9;i++){ rho += f[i]; m += f[i]*vec2(E[i]); }
+    float rho2 = rho - uEvap - uEvapEdge * nDry * 0.125;
+    if(rho2 < uDryThr){ oA = vec4(0.0); oB = vec4(0.0); oC = vec4(0.0); return; }
+    vec2 u = m / max(rho, 1e-4);
+    vec2 d = vec2(P) + 0.5 - uBlow.xy;
+    float g = uBlowP.y > 0.0 ? exp(-dot(d,d)/(uBlowP.x*uBlowP.x)) : 0.0;
+    u = u*(1.0 - uFric) + uAccel + uBlow.zw * (uBlowP.y * g);
+    float um = length(u); if(um > uMaxU) u *= uMaxU/um;
+    float sc = rho2 / rho, uu = dot(u,u), it = 1.0/uTau;
+    for(int i=0;i<9;i++){
+      float eu = dot(vec2(E[i]), u);
+      float feq = W[i]*rho2*(1.0 + 3.0*eu + 4.5*eu*eu - 1.5*uu);
+      float fi = f[i]*sc;
+      f[i] = fi - (fi - feq)*it;
+    }
+    oA = vec4(f[1],f[2],f[3],f[4]); oB = vec4(f[5],f[6],f[7],f[8]); oC = vec4(f[0], 1.0, u);
+  } else {
+    vec2 d = vec2(P) + 0.5 - uBlow.xy;
+    float g = uBlowP.y > 0.0 ? exp(-dot(d,d)/(uBlowP.x*uBlowP.x*2.0)) : 0.0;
+    float th = uTheta * mix(1.3, 0.5, pp.r) * (0.55 + 0.9*pp.b);
+    th *= (1.0 - 0.09*max(nWet - 1.0, 0.0)) * (1.0 - 0.35*g);
+    bool now = nWet > 0.0 && push > th;
+    oA = vec4(0.0); oB = vec4(0.0); oC = vec4(0.0, now ? 1.0 : 0.0, 0.0, 0.0);
+  }
+}`;
+
+/* Conservative upwind transport of pigment amount on face velocities, settling into fibres,
+ * gentle re-dissolving, tide-line stain at the pinned front, full deposit on drying. */
+const FS_PIGMENT = GLSL_HEAD + GLSL_LBM + `
+uniform sampler2D uCo, uA, uB, uC, uP, uF, uPaper;
+uniform float uDep, uLift, uStain;
+layout(location=0) out vec4 oP; layout(location=1) out vec4 oF;
+void main(){
+  ivec2 P = ivec2(gl_FragCoord.xy);
+  vec4 cn = texelFetch(uC,P,0), pv = texelFetch(uP,P,0), fv = texelFetch(uF,P,0);
+  float wetO = texelFetch(uCo,P,0).y;
+  vec3 M = pv.rgb;
+  if(cn.y > 0.5){
+    vec3 dM = vec3(0.0); float nd = 0.0;
+    for(int i=1;i<5;i++){
+      ivec2 Q = P + E[i];
+      if(inside(Q)){
+        vec4 cq = texelFetch(uC,Q,0);
+        if(cq.y > 0.5){
+          float uf = dot(0.5*(cn.zw + cq.zw), vec2(E[i]));
+          dM -= uf > 0.0 ? uf*M : uf*texelFetch(uP,Q,0).rgb;
+        } else nd += 1.0;
+      } else nd += 1.0;
+    }
+    M = max(M + dM, 0.0);
+    vec4 pp = texelFetch(uPaper,P,0);
+    vec4 a = texelFetch(uA,P,0), b = texelFetch(uB,P,0);
+    float rho = cn.x + a.x+a.y+a.z+a.w + b.x+b.y+b.z+b.w;
+    float g = min(uDep * (0.75 + 0.35*pp.r) * mix(1.3, 0.75, pp.g) / (0.22 + rho), 0.5);
+    vec3 dep = M*g;
+    M -= dep; fv.rgb += dep;
+    vec3 lift = fv.rgb * uLift;
+    fv.rgb -= lift; M += lift;
+    fv.a = min(fv.a + uStain*nd, 1.0);
+  } else {
+    if(wetO > 0.5) fv.rgb += M;
+    M = vec3(0.0);
+  }
+  oP = vec4(M, pv.a); oF = fv;
+}`;
+
+/* Brush footprint shared by both injection passes: capsule segments with bristle streaks. */
+const GLSL_BRUSH = GLSL_HASH + `
+#define MAXSEG 24
+uniform vec4 uSegA[MAXSEG]; uniform vec4 uSegB[MAXSEG]; uniform vec4 uSegC[MAXSEG];
+uniform int uSegN; uniform vec4 uBox; uniform uint uSeed;
+uniform vec2 uTip; uniform float uTipAmt, uTipConc;
+uniform int uMode; uniform sampler2D uMask; uniform vec4 uMaskRect; uniform vec3 uMaskP; uniform float uMaskConc;
+float bristle(float s){
+  return 0.5*vn1(s*6.5 + 11.0, uSeed) + 0.32*vn1(s*17.0 + 3.0, uSeed*7u + 1u) + 0.18*vn1(s*43.0, uSeed*13u + 5u);
+}
+// x: water target, y: concentration, z: dry deposit, w: coverage
+vec4 footprint(vec2 x, vec4 pp){
+  vec4 best = vec4(0.0);
+  if(uMode == 0){
+    for(int k=0;k<MAXSEG;k++){
+      if(k >= uSegN) break;
+      vec4 A = uSegA[k], B = uSegB[k], C = uSegC[k];
+      vec2 d = A.zw - A.xy; float L2 = dot(d,d);
+      float t = L2 > 1e-6 ? clamp(dot(x - A.xy, d)/L2, 0.0, 1.0) : 0.0;
+      vec2 off = x - (A.xy + d*t);
+      float dist = length(off);
+      float r = max(mix(B.x, B.y, t), 0.4);
+      if(dist > r + 1.0) continue;
+      float cov = 1.0 - smoothstep(r - 1.1, r + 0.5, dist);
+      vec2 nrm = L2 > 1e-6 ? vec2(-d.y, d.x)/sqrt(L2) : vec2(0.0, 1.0);
+      float s = dot(off, nrm) / r;
+      float dry = mix(B.z, B.w, t);
+      float br = bristle(s) + 0.5*(pp.g - 0.5);
+      float hair = smoothstep(dry*1.1 - 0.12, dry*1.1 + 0.02, br);
+      hair *= 1.0 - dry*0.7*smoothstep(0.5, 1.0, abs(s));
+      float conc = mix(C.z, C.w, t);
+      if(uTipAmt > 0.0){ float tw = clamp(0.5 + 0.8*dot(off/r, uTip), 0.0, 1.0); conc = mix(conc, uTipConc, uTipAmt*tw*tw); }
+      float wcov = cov * mix(1.0, hair, min(dry*1.4, 1.0));
+      vec4 v = vec4(mix(C.x, C.y, t) * wcov, conc, cov*hair*dry, wcov);
+      best = vec4(max(best.x, v.x), v.w > best.w ? v.y : best.y, max(best.z, v.z), max(best.w, v.w));
+    }
+  } else {
+    vec2 m = (x - uMaskRect.xy) / uMaskRect.zw;
+    if(m.x >= 0.0 && m.y >= 0.0 && m.x <= 1.0 && m.y <= 1.0){
+      vec4 mk = texture(uMask, m);
+      float on = step(mk.g, uMaskP.x) * step(uMaskP.x - uMaskP.y, mk.g);
+      float cov = smoothstep(0.15, 0.7, mk.r) * on;
+      float grain = smoothstep(0.25, 0.75, pp.g + 0.25);
+      best = vec4(uMaskP.z * cov, uMaskConc, cov * (0.55 + 0.45 * grain), cov);
+    }
+  }
+  return best;
+}
+bool outBox(vec2 x){ return x.x < uBox.x || x.y < uBox.y || x.x > uBox.z || x.y > uBox.w; }
+`;
+
+const FS_INJECT_FLUID = GLSL_HEAD + GLSL_BRUSH + `
+uniform sampler2D uA, uB, uC, uPaper;
+layout(location=0) out vec4 oA; layout(location=1) out vec4 oB; layout(location=2) out vec4 oC;
+void main(){
+  ivec2 P = ivec2(gl_FragCoord.xy);
+  vec4 a = texelFetch(uA,P,0), b = texelFetch(uB,P,0), c = texelFetch(uC,P,0);
+  vec2 x = vec2(P) + 0.5;
+  if(!outBox(x)){
+    vec4 fp = footprint(x, texelFetch(uPaper,P,0));
+    if(fp.x > 0.004){
+      float rho = c.x + a.x+a.y+a.z+a.w + b.x+b.y+b.z+b.w;
+      float dr = max(rho, fp.x) - rho;
+      c.x += dr*0.4444444; a += dr*0.1111111; b += dr*0.0277778;
+      if(fp.x > 0.012) c.y = 1.0;
+    }
+  }
+  oA = a; oB = b; oC = c;
+}`;
+
+const FS_INJECT_PIG = GLSL_HEAD + GLSL_BRUSH + `
+uniform sampler2D uA, uB, uC, uP, uF, uPaper;
+uniform vec3 uPig; uniform float uMix, uDryK;
+layout(location=0) out vec4 oP; layout(location=1) out vec4 oF;
+void main(){
+  ivec2 P = ivec2(gl_FragCoord.xy);
+  vec4 pv = texelFetch(uP,P,0), fv = texelFetch(uF,P,0);
+  vec2 x = vec2(P) + 0.5;
+  if(!outBox(x)){
+    vec4 fp = footprint(x, texelFetch(uPaper,P,0));
+    if(fp.w > 0.002){
+      vec4 a = texelFetch(uA,P,0), b = texelFetch(uB,P,0), c = texelFetch(uC,P,0);
+      float rho = c.x + a.x+a.y+a.z+a.w + b.x+b.y+b.z+b.w;
+      if(c.y > 0.5) pv.rgb = mix(pv.rgb, uPig * (fp.y * rho), clamp(uMix * fp.w, 0.0, 1.0));
+      float dd = fp.z * fp.y * uDryK;
+      fv.rgb += uPig * max(dd - pv.a, 0.0);
+      pv.a = max(pv.a, dd);
+    }
+  }
+  oP = pv; oF = fv;
+}`;
+
+const FS_RESET_COV = GLSL_HEAD + `
+uniform sampler2D uP, uF;
+layout(location=0) out vec4 oP; layout(location=1) out vec4 oF;
+void main(){ ivec2 P = ivec2(gl_FragCoord.xy); oP = vec4(texelFetch(uP,P,0).rgb, 0.0); oF = texelFetch(uF,P,0); }`;
+
+const FS_SNAP_SAVE = GLSL_HEAD + `
+uniform sampler2D uA, uB, uC, uP, uF;
+layout(location=0) out vec4 o1; layout(location=1) out vec4 o2;
+void main(){
+  ivec2 P = ivec2(gl_FragCoord.xy);
+  vec4 a = texelFetch(uA,P,0), b = texelFetch(uB,P,0), c = texelFetch(uC,P,0);
+  float rho = c.y > 0.5 ? max(c.x + a.x+a.y+a.z+a.w + b.x+b.y+b.z+b.w, 1e-3) : 0.0;
+  o1 = vec4(texelFetch(uP,P,0).rgb, rho); o2 = texelFetch(uF,P,0);
+}`;
+const FS_SNAP_FLUID = GLSL_HEAD + `
+uniform sampler2D uS1;
+layout(location=0) out vec4 oA; layout(location=1) out vec4 oB; layout(location=2) out vec4 oC;
+void main(){
+  float r = texelFetch(uS1, ivec2(gl_FragCoord.xy), 0).a;
+  oA = vec4(r*0.1111111); oB = vec4(r*0.0277778); oC = vec4(r*0.4444444, r > 0.0 ? 1.0 : 0.0, 0.0, 0.0);
+}`;
+const FS_SNAP_PIG = GLSL_HEAD + `
+uniform sampler2D uS1, uS2;
+layout(location=0) out vec4 oP; layout(location=1) out vec4 oF;
+void main(){ ivec2 P = ivec2(gl_FragCoord.xy); oP = vec4(texelFetch(uS1,P,0).rgb, 0.0); oF = texelFetch(uS2,P,0); }`;
+
+/* Coarse wet census: each output texel samples an 8×8 lattice inside its block. */
+const FS_WET = GLSL_HEAD + `
+uniform sampler2D uC; uniform ivec2 uSize; uniform ivec2 uOut;
+out vec4 o;
+void main(){
+  ivec2 O = ivec2(gl_FragCoord.xy);
+  vec2 blk = vec2(uSize) / vec2(uOut);
+  float s = 0.0;
+  for(int j=0;j<8;j++) for(int i=0;i<8;i++){
+    ivec2 Q = ivec2((vec2(O) + (vec2(i,j)+0.5)/8.0) * blk);
+    s += texelFetch(uC, min(Q, uSize-1), 0).y;
+  }
+  o = vec4(s/64.0, 0.0, 0.0, 1.0);
+}`;
+
+/* Final composite: Beer–Lambert pigment over lit paper, wet sheen, gold leaf, seal paste. */
+const FS_RENDER = GLSL_HEAD + `
+uniform sampler2D uA, uB, uC, uP, uF, uPaperD, uAux, uSeal;
+uniform vec2 uSim, uDisp; uniform vec3 uLight; uniform vec3 uSealCol; uniform float uSheen;
+in vec2 vUv; out vec4 o;
+#ifdef MANUAL_BILERP
+vec4 S(sampler2D t, vec2 uv){
+  vec2 p = uv*uSim - 0.5; vec2 f = fract(p); ivec2 i = ivec2(floor(p));
+  ivec2 m = ivec2(uSim) - 1;
+  vec4 a = texelFetch(t, clamp(i, ivec2(0), m), 0), b = texelFetch(t, clamp(i+ivec2(1,0), ivec2(0), m), 0);
+  vec4 c = texelFetch(t, clamp(i+ivec2(0,1), ivec2(0), m), 0), d = texelFetch(t, clamp(i+ivec2(1,1), ivec2(0), m), 0);
+  return mix(mix(a,b,f.x), mix(c,d,f.x), f.y);
+}
+#else
+vec4 S(sampler2D t, vec2 uv){ return texture(t, uv); }
+#endif
+float rhoAt(vec2 uv){ vec4 a = S(uA,uv), b = S(uB,uv), c = S(uC,uv); return c.x + dot(a, vec4(1.0)) + dot(b, vec4(1.0)); }
+vec3 toLin(vec3 c){ return pow(c, vec3(2.2)); }
+vec3 toSrgb(vec3 c){ return pow(max(c, 0.0), vec3(1.0/2.2)); }
+void main(){
+  vec2 uv = vUv;
+  vec4 pd = texture(uPaperD, uv);
+  vec4 ax = texture(uAux, uv);
+  vec2 dt = 1.0/uDisp, st = 1.0/uSim;
+  float ax2 = texture(uAux, uv + vec2(3.7, 5.1)*dt).g;
+  vec2 su = uv + (vec2(ax.g, ax2) - 0.5) * st * 2.2;
+  vec4 Pv = S(uP, su), Fv = S(uF, su), Cv = S(uC, su);
+  float rho = rhoAt(su);
+  float wet = smoothstep(0.0, 0.25, Cv.y) * smoothstep(0.0, 0.06, rho);
+  float hx = texture(uPaperD, uv + vec2(dt.x,0.0)).a - texture(uPaperD, uv - vec2(dt.x,0.0)).a;
+  float hy = texture(uPaperD, uv + vec2(0.0,dt.y)).a - texture(uPaperD, uv - vec2(0.0,dt.y)).a;
+  vec3 L = normalize(uLight);
+  vec3 n = normalize(vec3(-hx*2.2, -hy*2.2, 1.0));
+  float diff = 0.93 + 0.2*dot(n, L) - 0.2*L.z*0.5;
+  vec3 paper = toLin(pd.rgb) * diff;
+  vec3 ab = (Fv.rgb + Pv.rgb*1.12) * 1.35;
+  ab *= 1.0 - 0.45*(ax.g - 0.5);
+  ab += vec3(0.35, 0.5, 0.8) * Fv.a * 0.35;
+  vec3 col = paper * exp(-ab);
+  col *= 1.0 - 0.09*wet;
+  // wet sheen: water film normal from the depth field
+  if(rho > 0.02){
+    float rx = rhoAt(su + vec2(st.x,0.0)) - rhoAt(su - vec2(st.x,0.0));
+    float ry = rhoAt(su + vec2(0.0,st.y)) - rhoAt(su - vec2(0.0,st.y));
+    vec3 wn = normalize(vec3(-rx*3.0, -ry*3.0, 1.0));
+    vec3 H = normalize(L + vec3(0.0,0.0,1.0));
+    float sp = pow(max(dot(wn, H), 0.0), 60.0) * smoothstep(0.15, 0.9, rho);
+    col += vec3(0.9, 0.92, 1.0) * sp * uSheen * wet;
+  }
+  // dense dry ink keeps a faint lacquer gleam
+  float dense = smoothstep(2.4, 4.5, Fv.g);
+  vec3 H2 = normalize(L + vec3(0.0,0.0,1.0));
+  col += vec3(0.05) * dense * pow(max(dot(n, H2), 0.0), 18.0);
+  // gold leaf flecks: metallic, each flake tilted on its own
+  if(ax.r > 0.01){
+    vec3 fnrm = normalize(vec3((ax.b - 0.5)*1.4, (ax.a - 0.5)*1.4, 1.0));
+    float g = pow(max(dot(fnrm, H2), 0.0), 26.0);
+    vec3 gold = toLin(vec3(0.83, 0.66, 0.32)) * (0.55 + 0.35*dot(fnrm, L)) + vec3(1.0, 0.86, 0.55) * g * 1.4;
+    float cover = ax.r * (1.0 - clamp(ab.g*0.25, 0.0, 0.85));
+    col = mix(col, gold, cover);
+  }
+  // seal paste sits on top, opaque-ish, picking up paper relief
+  float sa = texture(uSeal, uv).r;
+  if(sa > 0.0){
+    vec3 sc = toLin(uSealCol) * (0.86 + 0.28*pd.a) * diff;
+    col = mix(col, sc, clamp(sa, 0.0, 1.0) * 0.94);
+  }
+  o = vec4(toSrgb(col), 1.0);
+}`;
+
+/* Seal stamping: rotated quad, contact pressure from paper height and a low-frequency wobble. */
+const VS_QUAD = `#version 300 es
+uniform vec4 uRect; uniform float uRot; uniform float uAspect;
+out vec2 vL; out vec2 vUv;
+void main(){
+  vec2 c[6] = vec2[6](vec2(-1,-1),vec2(1,-1),vec2(1,1),vec2(-1,-1),vec2(1,1),vec2(-1,1));
+  vec2 l = c[gl_VertexID];
+  vL = l;
+  vec2 p = l * uRect.zw;
+  float cs = cos(uRot), sn = sin(uRot);
+  p = vec2(p.x*cs - p.y*sn/uAspect, p.x*sn*uAspect + p.y*cs);
+  vec2 uv = uRect.xy + p;
+  vUv = uv;
+  gl_Position = vec4(uv*2.0 - 1.0, 0.0, 1.0);
+}`;
+const FS_SEAL = GLSL_HEAD + GLSL_HASH + `
+uniform sampler2D uMaskT, uPaperD; uniform uint uSeed; uniform float uInk;
+in vec2 vL; in vec2 vUv; out vec4 o;
+void main(){
+  vec2 m = vL*0.5 + 0.5;
+  float a = texture(uMaskT, m).r;
+  float h = texture(uPaperD, vUv).a;
+  float wob = 0.5*vn1(m.x*3.0 + m.y*1.7, uSeed) + 0.5*vn1(m.y*4.0 - m.x*2.3 + 7.0, uSeed*3u);
+  float contact = smoothstep(0.18, 0.62, h*0.75 + wob*0.45 + uInk - 0.15);
+  o = vec4(a * contact);
+}`;
+
+/* ---------- 20 · procedural papers ----------
+ * Each sheet is generated twice from one seeded fibre list: at display resolution (albedo,
+ * relief, gold leaf, fibre detail) and at simulation resolution (fibre density, height,
+ * pinning noise, blocking) so that what you see is what the water feels.
+ */
+const PAPERS = {
+  sheng: {
+    label: '生宣', note: '未上矾的生纸：吸水快、洇得开，纤维毛边清晰',
+    base: [245, 241, 232], fibers: 1.0, fiberLen: [30, 170], fiberAlpha: 0.5, cloud: 0.05, flecks: 0.25,
+    phys: { theta: 0.30, dep: 0.009, evap: 0.0004, evapEdge: 0.0075, lift: 0.00003, stain: 0.0005, block: 0.36, fric: 0.10, tau: 0.8 },
+  },
+  shu: {
+    label: '熟宣', note: '刷过胶矾：墨不洇，水痕与积墨边缘分明',
+    base: [241, 235, 221], fibers: 0.28, fiberLen: [12, 60], fiberAlpha: 0.25, cloud: 0.025, flecks: 0.05,
+    phys: { theta: 0.9, dep: 0.0032, evap: 0.00045, evapEdge: 0.0035, lift: 0.00025, stain: 0.0022, block: 0.12, fric: 0.05, tau: 0.75 },
+  },
+  juan: {
+    label: '绢本', note: '熟绢：经纬织纹，墨色沉稳，几乎不走水',
+    base: [226, 209, 172], fibers: 0, fiberLen: [10, 30], fiberAlpha: 0, cloud: 0.04, flecks: 0, weave: true,
+    phys: { theta: 1.15, dep: 0.0045, evap: 0.0005, evapEdge: 0.003, lift: 0.00015, stain: 0.0012, block: 0.2, fric: 0.07, tau: 0.75 },
+  },
+  sajin: {
+    label: '洒金', note: '朱红洒金笺：半熟纸底，金箔随灯光闪烁',
+    base: [168, 38, 31], fibers: 0.45, fiberLen: [20, 90], fiberAlpha: 0.3, cloud: 0.05, flecks: 0, gold: true,
+    phys: { theta: 0.6, dep: 0.006, evap: 0.0005, evapEdge: 0.004, lift: 0.0001, stain: 0.0012, block: 0.22, fric: 0.07, tau: 0.78 },
+  },
+  fanggu: {
+    label: '仿古', note: '仿古笺：茶染旧色，带水渍与霉点，半生半熟',
+    base: [219, 196, 150], fibers: 0.7, fiberLen: [25, 120], fiberAlpha: 0.4, cloud: 0.07, flecks: 0.4, aged: true,
+    phys: { theta: 0.5, dep: 0.008, evap: 0.0005, evapEdge: 0.004, lift: 0.00008, stain: 0.001, block: 0.28, fric: 0.08, tau: 0.8 },
+  },
+};
+
+function canvas2d(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  return [c, c.getContext('2d', { willReadFrequently: true })];
+}
+/* Multi-octave value noise by upscaling tiny random canvases (cheap, smooth, seeded). */
+function cloudLayer(w, h, rng, octaves) {
+  const [c, g] = canvas2d(w, h);
+  g.fillStyle = '#808080'; g.fillRect(0, 0, w, h);
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  for (const [cells, amp] of octaves) {
+    const sw = Math.max(2, Math.round(cells * w / Math.max(w, h))), sh = Math.max(2, Math.round(cells * h / Math.max(w, h)));
+    const [s, sg] = canvas2d(sw, sh);
+    const id = sg.createImageData(sw, sh);
+    for (let i = 0; i < sw * sh; i++) { const v = (rng() * 255) | 0; id.data[i * 4] = id.data[i * 4 + 1] = id.data[i * 4 + 2] = v; id.data[i * 4 + 3] = 255; }
+    sg.putImageData(id, 0, 0);
+    g.globalAlpha = amp; g.drawImage(s, 0, 0, w, h);
+  }
+  g.globalAlpha = 1;
+  return g.getImageData(0, 0, w, h).data;
+}
+
+function makeFibres(type, rng, longSide) {
+  const def = PAPERS[type];
+  const list = [];
+  const n = Math.round(def.fibers * 9000);
+  for (let i = 0; i < n; i++) {
+    const len = Math.exp(lerp(Math.log(def.fiberLen[0]), Math.log(def.fiberLen[1]), Math.pow(rng(), 1.6))) / 2048;
+    const a = rng() * TAU, bend = (rng() - 0.5) * 1.2;
+    const x = rng(), y = rng();
+    list.push({ x, y, len, a, bend, w: 0.4 + Math.pow(rng(), 3) * 1.6, al: def.fiberAlpha * (0.35 + rng() * 0.65), dark: rng() < 0.22 });
+  }
+  // a few fibre bundles (纤维团) on raw papers
+  const bundles = Math.round(def.fibers * 26);
+  for (let i = 0; i < bundles; i++) {
+    const cx = rng(), cy = rng();
+    for (let k = 0; k < 14; k++) list.push({ x: cx + (rng() - 0.5) * 0.012, y: cy + (rng() - 0.5) * 0.012, len: (8 + rng() * 26) / 2048, a: rng() * TAU, bend: (rng() - 0.5) * 3, w: 0.5 + rng(), al: def.fiberAlpha, dark: rng() < 0.5 });
+  }
+  return list;
+}
+function drawFibres(list, w, h, filter) {
+  const [c, g] = canvas2d(w, h);
+  g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+  g.lineCap = 'round';
+  const S = Math.max(w, h);
+  for (const f of list) {
+    if (filter && !filter(f)) continue;
+    const L = f.len * S, x0 = f.x * w, y0 = f.y * h;
+    const x1 = x0 + Math.cos(f.a) * L, y1 = y0 + Math.sin(f.a) * L;
+    const mx = (x0 + x1) / 2 + Math.cos(f.a + 1.57) * L * f.bend * 0.3, my = (y0 + y1) / 2 + Math.sin(f.a + 1.57) * L * f.bend * 0.3;
+    g.strokeStyle = `rgba(255,255,255,${f.al})`;
+    g.lineWidth = Math.max(0.35, f.w * S / 2048);
+    g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo(mx, my, x1, y1); g.stroke();
+  }
+  return g.getImageData(0, 0, w, h).data;
+}
+function goldFlakes(w, h, rng) {
+  const [c, g] = canvas2d(w, h);
+  const [c2, g2] = canvas2d(w, h);
+  g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+  g2.fillStyle = 'rgb(128,128,0)'; g2.fillRect(0, 0, w, h);
+  const S = Math.max(w, h) / 2048;
+  const n = 900;
+  for (let i = 0; i < n; i++) {
+    // clustered scatter: flakes like blown leaf
+    const cl = rng() < 0.6;
+    const x = rng() * w, y = rng() * h;
+    const size = (cl ? 2 + Math.pow(rng(), 2.5) * 34 : 1 + rng() * 4) * S;
+    const verts = 4 + ((rng() * 4) | 0), rot = rng() * TAU;
+    g.beginPath(); g2.beginPath();
+    for (let k = 0; k < verts; k++) {
+      const ang = rot + k / verts * TAU + (rng() - 0.5) * 0.9, rr = size * (0.45 + rng() * 0.7);
+      const px = x + Math.cos(ang) * rr, py = y + Math.sin(ang) * rr * (0.6 + rng() * 0.6);
+      k ? (g.lineTo(px, py), g2.lineTo(px, py)) : (g.moveTo(px, py), g2.moveTo(px, py));
+    }
+    g.closePath(); g2.closePath();
+    g.fillStyle = `rgba(255,255,255,${0.75 + rng() * 0.25})`; g.fill();
+    g2.fillStyle = `rgb(${(rng() * 255) | 0},${(rng() * 255) | 0},0)`; g2.fill();
+  }
+  return [g.getImageData(0, 0, w, h).data, g2.getImageData(0, 0, w, h).data];
+}
+function agedStains(w, h, rng) {
+  const [c, g] = canvas2d(w, h);
+  g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+  const S = Math.max(w, h);
+  for (let i = 0; i < 7; i++) {
+    const x = rng() * w, y = rng() * h, r = (0.06 + rng() * 0.2) * S;
+    const gr = g.createRadialGradient(x, y, r * 0.1, x, y, r);
+    gr.addColorStop(0, 'rgba(255,255,255,0.10)'); gr.addColorStop(0.82, 'rgba(255,255,255,0.18)');
+    gr.addColorStop(0.9, 'rgba(255,255,255,0.42)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.beginPath(); g.ellipse(x, y, r, r * (0.6 + rng() * 0.5), rng() * 3, 0, TAU); g.fill();
+  }
+  for (let i = 0; i < 160; i++) {
+    const x = rng() * w, y = rng() * h, r = (0.0008 + Math.pow(rng(), 3) * 0.004) * S;
+    g.fillStyle = `rgba(255,255,255,${0.25 + rng() * 0.5})`; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
+  }
+  // darker margins, as old sheets toned from the edge in
+  const gr = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, S * 0.75);
+  gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(255,255,255,0.55)');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  return g.getImageData(0, 0, w, h).data;
+}
+
+function generatePaper(type, seed, dw, dh, sw, sh) {
+  const def = PAPERS[type];
+  const rng = mulberry32(seed);
+  const fibres = makeFibres(type, rng, Math.max(dw, dh));
+  const fibLight = drawFibres(fibres, dw, dh, f => !f.dark);
+  const fibDark = drawFibres(fibres, dw, dh, f => f.dark);
+  const cloud = cloudLayer(dw, dh, mulberry32(seed ^ 0x9e37), [[6, 1], [22, 0.55], [80, 0.35], [320, 0.25]]);
+  const fine = cloudLayer(dw, dh, mulberry32(seed ^ 0x51ed), [[700, 1], [1400, 0.6]]);
+  let gold = null, goldN = null, aged = null;
+  if (def.gold) [gold, goldN] = goldFlakes(dw, dh, mulberry32(seed ^ 0x7777));
+  if (def.aged) aged = agedStains(dw, dh, mulberry32(seed ^ 0x4242));
+  const frng = mulberry32(seed ^ 0x1234);
+  const disp = new Uint8Array(dw * dh * 4), aux = new Uint8Array(dw * dh * 4);
+  const [br, bg, bb] = def.base;
+  for (let y = 0; y < dh; y++) {
+    const row = (dh - 1 - y) * dw;   // GL rows run bottom-up
+    for (let x = 0; x < dw; x++) {
+      const i = (y * dw + x) * 4, o = (row + x) * 4;
+      const fl = fibLight[i] / 255, fd = fibDark[i] / 255;
+      const cl = (cloud[i] - 128) / 128, fn = (fine[i] - 128) / 128;
+      let shade = 1 + cl * def.cloud + fn * 0.012 + fl * 0.035 - fd * 0.05;
+      let r = br * shade, g = bg * shade, b = bb * (shade + fd * 0.01);
+      let h = 0.5 + fl * 0.32 + fd * 0.2 + fn * 0.12 + cl * 0.05;
+      if (def.weave) {
+        const wx = Math.sin(x * 2.35 + Math.sin(y * 0.031) * 2), wy = Math.sin(y * 2.35 + Math.sin(x * 0.027) * 2);
+        const thr = 0.5 + 0.5 * Math.max(wx, wy);
+        h = 0.32 + thr * 0.42 + fn * 0.08;
+        const k = 0.95 + thr * 0.08 + fn * 0.02;
+        r *= k; g *= k; b *= k;
+      }
+      if (aged) { const a = aged[i] / 255; r -= a * 46; g -= a * 52; b -= a * 50; }
+      if (def.flecks && frng() < 0.00004 * def.flecks) { r -= 60; g -= 60; b -= 55; }
+      disp[o] = clamp(r, 0, 255); disp[o + 1] = clamp(g, 0, 255); disp[o + 2] = clamp(b, 0, 255);
+      disp[o + 3] = clamp(h * 255, 0, 255);
+      aux[o] = gold ? gold[i] : 0;
+      aux[o + 1] = clamp(128 + (fl - fd) * 90 + fn * 50, 0, 255);
+      aux[o + 2] = goldN ? goldN[i] : 128; aux[o + 3] = goldN ? goldN[i + 1] : 128;
+    }
+  }
+  // simulation resolution: what the water feels
+  const sf = drawFibres(fibres, sw, sh);
+  const scl = cloudLayer(sw, sh, mulberry32(seed ^ 0x2468), [[14, 1], [60, 0.6], [200, 0.4]]);
+  const srng = mulberry32(seed ^ 0xabcd);
+  const sim = new Uint8Array(sw * sh * 4);
+  for (let y = 0; y < sh; y++) {
+    const row = (sh - 1 - y) * sw;
+    for (let x = 0; x < sw; x++) {
+      const i = (y * sw + x) * 4, o = (row + x) * 4;
+      let fib = Math.min(1, sf[i] / 255 * 1.6);
+      const c = (scl[i] - 128) / 128;
+      const white = srng();
+      let h = 0.45 + fib * 0.3 + (white - 0.5) * 0.35 + c * 0.1;
+      if (def.weave) { const t = 0.5 + 0.5 * Math.max(Math.sin(x * 1.9), Math.sin(y * 1.9)); h = 0.3 + t * 0.45 + (white - 0.5) * 0.2; fib = t * 0.5; }
+      const pin = clamp(0.55 * white + 0.45 * (0.5 + c * 0.9), 0, 1);
+      sim[o] = fib * 255; sim[o + 1] = clamp(h, 0, 1) * 255; sim[o + 2] = pin * 255;
+      sim[o + 3] = clamp(def.phys.block * (0.35 + fib * 1.1 + (white - 0.5) * 0.3), 0, 0.9) * 255;
+    }
+  }
+  return { disp, aux, sim, phys: def.phys, base: def.base };
+}
+
+/* ---------- 30 · the ink simulation on the GPU ---------- */
+const SEG_FLOATS = 12;          // p0.xy p1.xy | r0 r1 dry0 dry1 | w0 w1 c0 c1
+const MAXSEG = 24;
+const SNAP_SLOTS = 8;
+
+class InkSim {
+  constructor(gl, caps) {
+    this.gl = gl; this.caps = caps;
+    const def = caps.floatLinear ? '' : '#define MANUAL_BILERP\n';
+    const R = FS_RENDER.replace('precision highp sampler2D;\n', 'precision highp sampler2D;\n' + def);
+    this.p = {
+      fluid: new Prog(gl, FS_FLUID, VS_FULL, 'fluid'),
+      pig: new Prog(gl, FS_PIGMENT, VS_FULL, 'pigment'),
+      injF: new Prog(gl, FS_INJECT_FLUID, VS_FULL, 'injectFluid'),
+      injP: new Prog(gl, FS_INJECT_PIG, VS_FULL, 'injectPigment'),
+      reset: new Prog(gl, FS_RESET_COV, VS_FULL, 'resetCov'),
+      snapSave: new Prog(gl, FS_SNAP_SAVE, VS_FULL, 'snapSave'),
+      snapF: new Prog(gl, FS_SNAP_FLUID, VS_FULL, 'snapFluid'),
+      snapP: new Prog(gl, FS_SNAP_PIG, VS_FULL, 'snapPig'),
+      wet: new Prog(gl, FS_WET, VS_FULL, 'wet'),
+      render: new Prog(gl, R, VS_FULL, 'render'),
+      seal: new Prog(gl, FS_SEAL, VS_QUAD, 'seal'),
+    };
+    this.vao = gl.createVertexArray();
+    this.segBuf = { a: new Float32Array(MAXSEG * 4), b: new Float32Array(MAXSEG * 4), c: new Float32Array(MAXSEG * 4) };
+    this.W = 0; this.H = 0;
+  }
+
+  /* (Re)allocate every lattice texture for a new sheet. */
+  allocate(W, H, dW, dH) {
+    const gl = this.gl;
+    this.dispose();
+    this.W = W; this.H = H; this.dW = dW; this.dH = dH;
+    const lin = this.caps.floatLinear ? gl.LINEAR : gl.NEAREST;
+    const f32 = () => makeTex(gl, W, H, { internal: gl.RGBA32F, format: gl.RGBA, type: gl.FLOAT, filter: lin });
+    this.A = [f32(), f32()]; this.B = [f32(), f32()]; this.C = [f32(), f32()];
+    this.P = [f32(), f32()]; this.F = [f32(), f32()];
+    this.fbF = [0, 1].map(k => makeFBO(gl, [this.A[k], this.B[k], this.C[k]]));
+    this.fbP = [0, 1].map(k => makeFBO(gl, [this.P[k], this.F[k]]));
+    this.iF = 0; this.iP = 0;
+    this.snaps = [];
+    for (let k = 0; k < SNAP_SLOTS; k++) {
+      const s1 = makeTex(gl, W, H, { internal: gl.RGBA16F, format: gl.RGBA, type: gl.HALF_FLOAT });
+      const s2 = makeTex(gl, W, H, { internal: gl.RGBA16F, format: gl.RGBA, type: gl.HALF_FLOAT });
+      this.snaps.push({ s1, s2, fb: makeFBO(gl, [s1, s2]) });
+    }
+    this.wOut = [48, Math.max(8, Math.round(48 * H / W))];
+    this.wetTex = makeTex(gl, this.wOut[0], this.wOut[1], { internal: gl.RGBA32F, format: gl.RGBA, type: gl.FLOAT });
+    this.wetFB = makeFBO(gl, [this.wetTex]);
+    this.wetBuf = new Float32Array(this.wOut[0] * this.wOut[1] * 4);
+    const u8 = (w, h, data, filter) => makeTex(gl, w, h, { internal: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE, data, filter });
+    this.paperSim = u8(W, H, null, gl.NEAREST);
+    this.paperDisp = u8(dW, dH, null, gl.LINEAR);
+    this.aux = u8(dW, dH, null, gl.LINEAR);
+    this.sealTex = u8(dW, dH, null, gl.LINEAR);
+    this.sealFB = makeFBO(gl, [this.sealTex]);
+    this.maskTex = u8(4, 4, null, gl.LINEAR);
+    this.sealMask = u8(4, 4, null, gl.LINEAR);
+    this.clear();
+  }
+  dispose() {
+    const gl = this.gl;
+    if (!this.A) return;
+    [...this.A, ...this.B, ...this.C, ...this.P, ...this.F, this.wetTex, this.paperSim, this.paperDisp, this.aux, this.sealTex, this.maskTex, this.sealMask]
+      .forEach(t => gl.deleteTexture(t));
+    this.snaps.forEach(s => { gl.deleteTexture(s.s1); gl.deleteTexture(s.s2); gl.deleteFramebuffer(s.fb.fb); });
+    [...this.fbF, ...this.fbP, this.wetFB, this.sealFB].forEach(f => gl.deleteFramebuffer(f.fb));
+    this.A = null;
+  }
+  setPaper(paper) {
+    const gl = this.gl;
+    const up = (tex, w, h, data) => { gl.bindTexture(gl.TEXTURE_2D, tex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, data); };
+    up(this.paperSim, this.W, this.H, paper.sim);
+    up(this.paperDisp, this.dW, this.dH, paper.disp);
+    up(this.aux, this.dW, this.dH, paper.aux);
+    this.phys = paper.phys;
+  }
+  clear() {
+    const gl = this.gl, z = new Float32Array(4);
+    for (const set of [...this.fbF, ...this.fbP]) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, set.fb);
+      for (let i = 0; i < set.n; i++) gl.clearBufferfv(gl.COLOR, i, z);
+    }
+    this.clearSeal();
+  }
+  clearSeal() {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.sealFB.fb);
+    gl.clearBufferfv(gl.COLOR, 0, new Float32Array(4));
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  _target(fb, w, h) {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb.fb);
+    gl.viewport(0, 0, w ?? this.W, h ?? this.H);
+  }
+  _draw() { const gl = this.gl; gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+  _cur() { return { A: this.A[this.iF], B: this.B[this.iF], C: this.C[this.iF], P: this.P[this.iP], F: this.F[this.iP] }; }
+
+  /* One lattice step: fluid, then pigment riding on the new flow. */
+  step(st) {
+    const gl = this.gl, ph = this.phys, c = this._cur(), nF = 1 - this.iF, nP = 1 - this.iP;
+    gl.disable(gl.BLEND);
+    this._target(this.fbF[nF]);
+    const blow = st.blow;
+    this.p.fluid.use().t('uA', c.A).t('uB', c.B).t('uC', c.C).t('uPaper', this.paperSim)
+      .f('uTau', ph.tau).f('uFric', ph.fric).f('uEvap', ph.evap * st.evapScale).f('uEvapEdge', ph.evapEdge * st.evapScale)
+      .f('uTheta', ph.theta).f('uDryThr', 0.012).f('uMaxU', 0.25)
+      .f('uAccel', st.tilt[0], st.tilt[1])
+      .f('uBlow', blow ? blow.x : -1e4, blow ? blow.y : -1e4, blow ? blow.dx : 0, blow ? blow.dy : 0)
+      .f('uBlowP', blow ? blow.r : 1, blow ? blow.s : 0);
+    gl.uniform2i(this.p.fluid.l('uSize'), this.W, this.H);
+    this._draw();
+    this._target(this.fbP[nP]);
+    this.p.pig.use().t('uCo', c.C).t('uA', this.A[nF]).t('uB', this.B[nF]).t('uC', this.C[nF]).t('uP', c.P).t('uF', c.F).t('uPaper', this.paperSim)
+      .f('uDep', ph.dep).f('uLift', ph.lift).f('uStain', ph.stain);
+    gl.uniform2i(this.p.pig.l('uSize'), this.W, this.H);
+    this._draw();
+    this.iF = nF; this.iP = nP;
+  }
+
+  _brushUniforms(prog, segs, n, stroke, box) {
+    const { a, b, c } = this.segBuf;
+    for (let k = 0; k < n; k++) {
+      const o = k * SEG_FLOATS;
+      a.set(segs.subarray(o, o + 4), k * 4); b.set(segs.subarray(o + 4, o + 8), k * 4); c.set(segs.subarray(o + 8, o + 12), k * 4);
+    }
+    prog.v4('uSegA', a).v4('uSegB', b).v4('uSegC', c).i('uSegN', n)
+      .f('uBox', box[0], box[1], box[2], box[3]).u('uSeed', stroke.seed)
+      .f('uTip', stroke.tipDir[0], stroke.tipDir[1]).f('uTipAmt', stroke.tipAmt).f('uTipConc', stroke.tipConc)
+      .i('uMode', stroke.mask ? 1 : 0);
+    if (stroke.mask) {
+      const m = stroke.mask;
+      prog.f('uMaskRect', m.x, m.y, m.w, m.h).f('uMaskP', m.reveal, m.window, m.water).f('uMaskConc', m.conc);
+    }
+    prog.t('uMask', stroke.mask ? this.maskTex : this.paperSim);
+  }
+
+  /* Inject a batch of brush segments (or the inscription mask) into water and pigment. */
+  inject(segs, stroke) {
+    const n = stroke.mask ? 1 : segs.length / SEG_FLOATS;
+    for (let s0 = 0; s0 < n; s0 += MAXSEG) {
+      const cnt = stroke.mask ? 0 : Math.min(MAXSEG, n - s0);
+      const part = stroke.mask ? null : segs.subarray(s0 * SEG_FLOATS, (s0 + cnt) * SEG_FLOATS);
+      let box;
+      if (stroke.mask) { const m = stroke.mask; box = [m.x - 2, m.y - 2, m.x + m.w + 2, m.y + m.h + 2]; }
+      else {
+        box = [1e9, 1e9, -1e9, -1e9];
+        for (let k = 0; k < cnt; k++) {
+          const o = k * SEG_FLOATS, r = Math.max(part[o + 4], part[o + 5]) + 2;
+          box[0] = Math.min(box[0], part[o] - r, part[o + 2] - r); box[1] = Math.min(box[1], part[o + 1] - r, part[o + 3] - r);
+          box[2] = Math.max(box[2], part[o] + r, part[o + 2] + r); box[3] = Math.max(box[3], part[o + 1] + r, part[o + 3] + r);
+        }
+      }
+      this._injectOnce(part, cnt, stroke, box);
+    }
+  }
+  _injectOnce(part, cnt, stroke, box) {
+    const gl = this.gl, c = this._cur(), nF = 1 - this.iF, nP = 1 - this.iP;
+    gl.disable(gl.BLEND);
+    this._target(this.fbF[nF]);
+    const pf = this.p.injF.use().t('uA', c.A).t('uB', c.B).t('uC', c.C).t('uPaper', this.paperSim);
+    this._brushUniforms(pf, part || new Float32Array(0), cnt, stroke, box);
+    this._draw();
+    this._target(this.fbP[nP]);
+    const pp = this.p.injP.use().t('uA', this.A[nF]).t('uB', this.B[nF]).t('uC', this.C[nF]).t('uP', c.P).t('uF', c.F).t('uPaper', this.paperSim)
+      .f('uPig', stroke.pig[0], stroke.pig[1], stroke.pig[2]).f('uMix', stroke.mix).f('uDryK', stroke.dryK);
+    this._brushUniforms(pp, part || new Float32Array(0), cnt, stroke, box);
+    this._draw();
+    this.iF = nF; this.iP = nP;
+  }
+  uploadMask(w, h, data) {
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, this.maskTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+  }
+  resetCoverage() {
+    const gl = this.gl, c = this._cur(), nP = 1 - this.iP;
+    gl.disable(gl.BLEND);
+    this._target(this.fbP[nP]);
+    this.p.reset.use().t('uP', c.P).t('uF', c.F);
+    this._draw();
+    this.iP = nP;
+  }
+
+  /* Undo snapshots: water depth, pigment in water and fixed pigment (velocities are dropped). */
+  saveSnapshot(slot) {
+    const gl = this.gl, c = this._cur();
+    gl.disable(gl.BLEND);
+    this._target(this.snaps[slot].fb);
+    this.p.snapSave.use().t('uA', c.A).t('uB', c.B).t('uC', c.C).t('uP', c.P).t('uF', c.F);
+    this._draw();
+  }
+  loadSnapshot(slot) {
+    const gl = this.gl, s = this.snaps[slot], nF = 1 - this.iF, nP = 1 - this.iP;
+    gl.disable(gl.BLEND);
+    this._target(this.fbF[nF]); this.p.snapF.use().t('uS1', s.s1); this._draw();
+    this._target(this.fbP[nP]); this.p.snapP.use().t('uS1', s.s1).t('uS2', s.s2); this._draw();
+    this.iF = nF; this.iP = nP;
+  }
+
+  /* Fraction of sampled cells still wet (synchronous readback of a tiny texture). */
+  wetFraction() {
+    const gl = this.gl;
+    this._target(this.wetFB, this.wOut[0], this.wOut[1]);
+    this.p.wet.use().t('uC', this.C[this.iF]);
+    gl.uniform2i(this.p.wet.l('uSize'), this.W, this.H);
+    gl.uniform2i(this.p.wet.l('uOut'), this.wOut[0], this.wOut[1]);
+    this._draw();
+    gl.readPixels(0, 0, this.wOut[0], this.wOut[1], gl.RGBA, gl.FLOAT, this.wetBuf);
+    let s = 0;
+    for (let i = 0; i < this.wetBuf.length; i += 4) s += this.wetBuf[i];
+    return s / (this.wOut[0] * this.wOut[1]);
+  }
+
+  /* Seal stamps live in their own opaque-paste layer at display resolution. */
+  setSealMask(size, data) {
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, this.sealMask);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+  }
+  stampSeal(u, v, halfW, rot, seed, ink) {
+    const gl = this.gl;
+    this._target(this.sealFB, this.dW, this.dH);
+    gl.enable(gl.BLEND); gl.blendEquation(gl.MAX); gl.blendFunc(gl.ONE, gl.ONE);
+    const asp = this.dW / this.dH;
+    this.p.seal.use().t('uMaskT', this.sealMask).t('uPaperD', this.paperDisp)
+      .f('uRect', u, v, halfW, halfW * asp).f('uRot', rot).f('uAspect', asp).u('uSeed', seed).f('uInk', ink);
+    gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.disable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD);
+  }
+
+  render(w, h, light, sheen = 1) {
+    const gl = this.gl, c = this._cur();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, w, h);
+    gl.disable(gl.BLEND);
+    this.p.render.use().t('uA', c.A).t('uB', c.B).t('uC', c.C).t('uP', c.P).t('uF', c.F)
+      .t('uPaperD', this.paperDisp).t('uAux', this.aux).t('uSeal', this.sealTex)
+      .f('uSim', this.W, this.H).f('uDisp', this.dW, this.dH).f('uLight', light[0], light[1], light[2])
+      .f('uSealCol', 0.74, 0.16, 0.11).f('uSheen', sheen);
+    this._draw();
+  }
+}
+
+/* ---------- 40 · pigments, ink shades and the brush model ---------- */
+// Absorbance per unit concentration in (R,G,B). Black ink leans cool, like pine-soot ink.
+const HUES = [
+  { id: 'mo', name: '墨', full: '松烟墨', pig: [1.0, 0.97, 0.9], k: 1 },
+  { id: 'yanzhi', name: '胭脂', full: '胭脂', pig: [0.1, 0.95, 0.55], k: 0.8 },
+  { id: 'zhusha', name: '朱砂', full: '朱磦', pig: [0.04, 0.78, 1.05], k: 0.8 },
+  { id: 'tenghuang', name: '藤黄', full: '藤黄', pig: [0.02, 0.14, 1.1], k: 0.75 },
+  { id: 'huaqing', name: '花青', full: '花青', pig: [0.95, 0.48, 0.16], k: 0.8 },
+  { id: 'zheshi', name: '赭石', full: '赭石', pig: [0.3, 0.62, 0.92], k: 0.8 },
+];
+const SHADES = [
+  { id: 'jiao', name: '焦', conc: 9.0, water: 0.42 },
+  { id: 'nong', name: '浓', conc: 4.6, water: 0.66 },
+  { id: 'zhong', name: '重', conc: 2.2, water: 0.8 },
+  { id: 'dan', name: '淡', conc: 0.8, water: 0.95 },
+  { id: 'qing', name: '清', conc: 0.14, water: 1.05 },
+];
+
+/* Turns raw pointer samples into capsule segments. Units: lattice cells and milliseconds. */
+class Brush {
+  constructor(o, x, y, pressure, t) {
+    this.o = o;                         // {R, moisture, conc, water, pen, load}
+    this.load = o.load;
+    this.x = x; this.y = y; this.t0 = t; this.t = t;
+    this.v = 0; this.dir = [1, 0];
+    this.pen = o.pen;
+    this.p = this.pen ? pressure * 0.7 : 0.45;
+    this.out = [];
+    this.prev = this._state(0);
+    this.prev.r *= 0.8;
+  }
+  _state(dt) {
+    const o = this.o, vRef = Math.max(o.R * 0.05, 0.25);
+    const age = this.t - this.t0;
+    const entry = 0.6 + 0.4 * smooth(0, 110, age);
+    const r = o.R * (0.22 + 0.9 * this.p) * entry;
+    const dry = clamp((1 - this.load) * 1.3 + 0.32 * this.v / vRef - 0.6 * o.moisture + 0.08, 0, 0.93);
+    const w = o.water * (0.5 + 0.9 * o.moisture) * (0.3 + 0.7 * this.load) * (0.85 + 0.25 * this.p);
+    const c = o.conc * (0.75 + 0.25 * this.load);
+    return { x: this.x, y: this.y, r, dry, w, c };
+  }
+  _emit(s) {
+    this.n = (this.n || 0) + 1;
+    const a = this.prev;
+    this.out.push(a.x, a.y, s.x, s.y, a.r, s.r, a.dry, s.dry, a.w, s.w, a.c, s.c);
+    this.prev = s;
+  }
+  move(x, y, pressure, t) {
+    const dt = Math.max(t - this.t, 1);
+    const k = this.pen ? 0.75 : 0.55;           // light stabiliser
+    const nx = lerp(this.x, x, k), ny = lerp(this.y, y, k);
+    const dx = nx - this.x, dy = ny - this.y, d = Math.hypot(dx, dy);
+    if (d < 0.05) return;
+    this.v = lerp(this.v, d / dt, 0.3);
+    if (d > 0.3) this.dir = [lerp(this.dir[0], dx / d, 0.5), lerp(this.dir[1], dy / d, 0.5)];
+    const vRef = Math.max(this.o.R * 0.05, 0.25);
+    const target = this.pen ? clamp(pressure, 0.05, 1) : clamp(1.05 - 0.6 * this.v / vRef, 0.18, 1);
+    this.p = lerp(this.p, target, this.pen ? 0.5 : 0.25);
+    this.load = Math.max(0, this.load - d / (this.o.R * 70 * (0.55 + this.o.moisture)));
+    this.x = nx; this.y = ny; this.t = t;
+    this._emit(this._state(dt));
+  }
+  /* Brush resting on paper: keeps feeding the spot, slowly pressing down. */
+  hold(t) {
+    const dt = Math.max(t - this.t, 1);
+    this.t = t;
+    this.v *= 0.8;
+    if (!this.pen) this.p = lerp(this.p, 1, 0.03);
+    this.load = Math.max(0, this.load - dt * 0.00012);
+    this._emit(this._state(dt));
+  }
+  /* Lift-off: a fast stroke leaves a tapering, dry-edged tail (出锋). */
+  end(t) {
+    if (!this.n) this._emit(this._state(1));   // a tap still leaves a dot
+    const vRef = Math.max(this.o.R * 0.05, 0.25);
+    if (this.v > 0.35 * vRef) {
+      const len = Math.min(this.v * 55, this.o.R * 3);
+      const n = 5;
+      const d = Math.hypot(this.dir[0], this.dir[1]) || 1;
+      for (let i = 1; i <= n; i++) {
+        const f = i / n, s = this._state(1);
+        s.x = this.x + this.dir[0] / d * len * f; s.y = this.y + this.dir[1] / d * len * f;
+        s.r = this.prev.r * (1 - f * 0.92);
+        s.dry = Math.min(0.93, this.prev.dry + 0.12);
+        s.w = this.prev.w * (1 - f * 0.5);
+        this._emit(s);
+      }
+    }
+  }
+  take() { const a = new Float32Array(this.out); this.out.length = 0; return a; }
+}
+
+/* Splatter drops (弹墨): a power-law spray along the flick direction. */
+function sprayDrops(rng, x, y, dx, dy, speed, R, water, conc) {
+  const out = [];
+  const n = Math.min(40, Math.floor(speed * 6 + rng() * 2));
+  const d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
+  for (let i = 0; i < n; i++) {
+    const along = rng() * R * 7, side = gauss(rng) * R * 1.3;
+    const px = x + ux * along - uy * side, py = y + uy * along + ux * side;
+    const r = clamp(R * 0.06 * Math.pow(rng() + 0.02, -0.75), 1.0, R * 0.8);
+    const tail = r > 2.5 && rng() < 0.5 ? r * (0.6 + rng()) : 0;
+    out.push(px, py, px + ux * tail, py + uy * tail, r, r * 0.7, 0, 0, water * 1.15, water, conc, conc);
+  }
+  return out;
+}
+
+/* ---------- 50 · seal carving and inscription masks ---------- */
+const FONTS = {
+  kai: { label: '楷', css: '"Ma Shan Zheng", "Kaiti SC", "STKaiti", "KaiTi", serif' },
+  xing: { label: '行', css: '"Zhi Mang Xing", "Ma Shan Zheng", "Kaiti SC", "KaiTi", serif' },
+  cao: { label: '草', css: '"Liu Jian Mao Cao", "Zhi Mang Xing", "Kaiti SC", "KaiTi", serif' },
+};
+const SEAL_FONT = '"Noto Serif SC", "Songti SC", "STSong", "SimSun", serif';
+
+async function ensureFont(css, text, weight = 400) {
+  if (!document.fonts || !document.fonts.load) return;
+  const fam = css.split(',')[0];
+  try { await Promise.race([document.fonts.load(`${weight} 64px ${fam}`, text), new Promise(r => setTimeout(r, 4000))]); } catch (e) { /* fallback faces still render */ }
+}
+
+/* Seal layout follows convention: columns read right to left, top to bottom. */
+function sealCells(n) {
+  if (n <= 1) return [[0, 0, 1, 1]];
+  if (n === 2) return [[0.5, 0, 0.5, 1], [0, 0, 0.5, 1]];
+  if (n === 3) return [[0.5, 0, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5], [0, 0, 0.5, 1]];
+  return [[0.5, 0, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5], [0, 0, 0.5, 0.5], [0, 0.5, 0.5, 0.5]];
+}
+function carveSeal(text, style, shape, seed, size = 256) {
+  const chars = [...(text || '墨').replace(/\s/g, '')].slice(0, 4);
+  const rng = mulberry32(seed);
+  const [c, g] = canvas2d(size, size);
+  g.clearRect(0, 0, size, size);
+  const pad = size * 0.06, inner = size - pad * 2;
+  const round = shape === 'round';
+  const outline = () => {
+    g.beginPath();
+    if (round) g.ellipse(size / 2, size / 2, inner / 2, inner / 2, 0, 0, TAU);
+    else g.roundRect ? g.roundRect(pad, pad, inner, inner, size * 0.03) : g.rect(pad, pad, inner, inner);
+  };
+  const baiwen = style === 'bai';
+  g.fillStyle = '#fff'; g.strokeStyle = '#fff';
+  if (baiwen) { outline(); g.fill(); }
+  else { g.lineWidth = size * 0.055; outline(); g.stroke(); }
+  const cells = sealCells(chars.length);
+  const m = baiwen ? size * 0.1 : size * 0.12;
+  const area = round ? inner * 0.74 : inner - m * 2 + size * 0.02;
+  const ox = (size - area) / 2;
+  g.globalCompositeOperation = baiwen ? 'destination-out' : 'source-over';
+  g.textBaseline = 'alphabetic';
+  chars.forEach((ch, i) => {
+    const [cx, cy, cw, chh] = cells[i];
+    const x = ox + cx * area, y = ox + cy * area, w = cw * area, h = chh * area;
+    const gap = size * 0.018;
+    g.font = `${baiwen ? 900 : 700} 100px ${SEAL_FONT}`;
+    const mt = g.measureText(ch);
+    const gw = (mt.actualBoundingBoxLeft + mt.actualBoundingBoxRight) || 100;
+    const gh = (mt.actualBoundingBoxAscent + mt.actualBoundingBoxDescent) || 100;
+    g.save();
+    g.translate(x + gap, y + gap);
+    g.scale((w - gap * 2) / gw, (h - gap * 2) / gh);
+    g.fillStyle = '#fff';
+    g.fillText(ch, mt.actualBoundingBoxLeft || 0, mt.actualBoundingBoxAscent || 88);
+    g.restore();
+  });
+  g.globalCompositeOperation = 'source-over';
+  // weathering: blur-then-threshold with noise gives stone-cut edges, plus chips and pits
+  const src = g.getImageData(0, 0, size, size).data;
+  const a = new Float32Array(size * size);
+  for (let i = 0; i < size * size; i++) a[i] = src[i * 4 + 3] / 255;
+  const b = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    let s = 0, n = 0;
+    for (let j = -2; j <= 2; j++) for (let k = -2; k <= 2; k++) {
+      const yy = y + j, xx = x + k;
+      if (yy >= 0 && xx >= 0 && yy < size && xx < size) { s += a[yy * size + xx]; n++; }
+    }
+    b[y * size + x] = s / n;
+  }
+  const noise = cloudLayer(size, size, rng, [[18, 1], [60, 0.7], [140, 0.5]]);
+  const chips = [];
+  for (let i = 0; i < 5 + rng() * 5; i++) {
+    const t = rng() * TAU, rr = size * (0.4 + rng() * 0.08);
+    chips.push([size / 2 + Math.cos(t) * rr * (round ? 1 : 1.25), size / 2 + Math.sin(t) * rr * (round ? 1 : 1.25), size * (0.01 + rng() * 0.035)]);
+  }
+  const out = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = y * size + x;
+    const nz = (noise[i * 4] - 128) / 128;
+    let v = smooth(0.38, 0.62, b[i] + nz * 0.16);
+    for (const [cx, cy, cr] of chips) if (Math.hypot(x - cx, y - cy) < cr) v = 0;
+    if (v > 0 && rng() < 0.004) v *= 0.2;
+    const o = ((size - 1 - y) * size + x) * 4;          // GL rows bottom-up
+    out[o] = out[o + 1] = out[o + 2] = out[o + 3] = v * 255;
+  }
+  return { size, data: out };
+}
+/* Paint a carved seal into a small preview canvas (y-down). */
+function drawSealPreview(cv, seal, color = '#b8342a') {
+  const g = cv.getContext('2d'), s = seal.size;
+  const id = g.createImageData(s, s);
+  const rgb = color.match(/\w\w/g).map(h => parseInt(h, 16));
+  for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
+    const i = (y * s + x) * 4, o = ((s - 1 - y) * s + x) * 4;
+    id.data[i] = rgb[0]; id.data[i + 1] = rgb[1]; id.data[i + 2] = rgb[2]; id.data[i + 3] = seal.data[o];
+  }
+  cv.width = s; cv.height = s;
+  g.putImageData(id, 0, 0);
+}
+
+/* Inscription mask at lattice resolution: R = glyph coverage, G = writing order (0..1). */
+function inscriptionMask(text, fontKey, cell, vertical) {
+  const chars = [...text.replace(/\s/g, '')].slice(0, 24);
+  const n = Math.max(chars.length, 1);
+  const step = cell * 1.04;
+  const w = Math.ceil(vertical ? cell * 1.15 : step * n + cell * 0.15), h = Math.ceil(vertical ? step * n + cell * 0.15 : cell * 1.15);
+  const [c, g] = canvas2d(w, h);
+  const order = new Float32Array(w * h).fill(2);
+  const css = FONTS[fontKey].css;
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
+  chars.forEach((ch, i) => {
+    g.clearRect(0, 0, w, h);
+    g.font = `${Math.round(cell * 0.92)}px ${css}`;
+    const cx = vertical ? w / 2 : cell * 0.6 + i * step, cy = vertical ? cell * 0.6 + i * step : h / 2;
+    g.fillText(ch, cx, cy);
+    const d = g.getImageData(0, 0, w, h).data;
+    for (let k = 0; k < w * h; k++) if (d[k * 4 + 3] > 8 && order[k] > 1) {
+      const y = Math.floor(k / w), x = k % w;
+      const local = vertical ? (y - (cy - cell / 2)) / cell : (y - (cy - cell / 2)) / cell * 0.7 + (x - (cx - cell / 2)) / cell * 0.3;
+      order[k] = (i + clamp(local, 0, 0.999)) / n;
+    }
+  });
+  g.clearRect(0, 0, w, h);
+  chars.forEach((ch, i) => {
+    g.font = `${Math.round(cell * 0.92)}px ${css}`;
+    g.fillText(ch, vertical ? w / 2 : cell * 0.6 + i * step, vertical ? cell * 0.6 + i * step : h / 2);
+  });
+  const d = g.getImageData(0, 0, w, h).data;
+  const out = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const k = y * w + x, o = ((h - 1 - y) * w + x) * 4;
+    out[o] = d[k * 4 + 3]; out[o + 1] = order[k] > 1 ? 255 : order[k] * 255; out[o + 3] = 255;
+  }
+  return { w, h, data: out, chars: n };
+}
+
+/* ---------- 60 · studio: tools, event log, undo, time-lapse ----------
+ * Everything that touches the paper becomes an event stamped with the lattice step it applies
+ * at. Live painting and replay run the same `advance()` loop over that log, so a time-lapse
+ * re-grows the painting from the same physics instead of playing back pixels.
+ */
+const SUB = 3;                       // lattice steps per animation frame
+const TIP_DIR = (() => { const d = Math.hypot(-0.62, 0.78); return [-0.62 / d, 0.78 / d]; })();
+
+class Studio {
+  constructor(canvas, gl, caps) {
+    this.cv = canvas; this.gl = gl;
+    this.sim = new InkSim(gl, caps);
+    this.rng = mulberry32((Math.random() * 2 ** 31) | 0);
+    this.tool = 'brush'; this.hue = 0; this.shade = 1; this.size = 10; this.moisture = 0.5;
+    this.tipped = false; this.autoDip = true; this.load = 1;
+    this.textOpt = { text: '疏影横斜水清浅', font: 'xing', size: 34, vertical: true };
+    this.sealOpt = { text: '墨池', style: 'bai', shape: 'square', size: 46 };
+    this.log = []; this.applyIdx = 0; this.step = 0;
+    this.tilt = [0, 0]; this.blow = null; this.effects = []; this.snaps = []; this.slot = 0;
+    this.mode = 'live'; this.dry = true; this.frame = 0; this.dirty = true;
+    this.light = [-0.35, 0.45, 0.8]; this.lightT = [-0.35, 0.45, 0.8];
+    this.ptr = null; this.listeners = {};
+    this.wet = 0;
+  }
+  on(ev, fn) { (this.listeners[ev] ||= []).push(fn); }
+  emit(ev, v) { (this.listeners[ev] || []).forEach(f => f(v)); }
+
+  /* ---- sheet ---- */
+  newSheet(type, seed, cssW, cssH, budget) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const aspect = cssW / cssH;
+    const k = Math.min(Math.sqrt(budget / (cssW * cssH)), dpr);
+    const W = Math.round(cssW * k), H = Math.round(W / aspect);
+    const dW = Math.min(2048, Math.round(cssW * dpr)), dH = Math.round(dW / aspect);
+    this.sim.allocate(W, H, dW, dH);
+    this.sim.setPaper(generatePaper(type, seed, dW, dH, W, H));
+    this.paper = { type, seed, aspect };
+    this.log = []; this.applyIdx = 0; this.step = 0; this.tilt = [0, 0]; this.blow = null;
+    this.effects = []; this.snaps = []; this.load = 1; this.dry = true; this.dirty = true;
+    this.emit('sheet', this.paper); this.emit('history', this.snaps.length);
+  }
+  cellsPerCss() { return this.sim.W / this.cv.getBoundingClientRect().width; }
+
+  /* ---- event log ---- */
+  push(e) { e.s = this.step; this.log.push(e); this.dry = false; return e; }
+  strokeParams(kind) {
+    const hue = HUES[this.hue], sh = SHADES[this.shade];
+    const pig = kind === 'water' ? [0, 0, 0] : hue.pig.map(v => v * hue.k);
+    return {
+      pig, mix: kind === 'water' ? 0.35 : 0.85, dryK: kind === 'water' ? 0 : 0.42,
+      tipAmt: kind === 'brush' && this.tipped ? 0.85 : 0,
+      tipConc: SHADES[Math.max(0, this.shade - 2)].conc, tipDir: TIP_DIR,
+      seed: (this.rng() * 2 ** 31) >>> 0,
+    };
+  }
+  apply(e) {
+    const sim = this.sim;
+    switch (e.t) {
+      case 'stroke':
+        if (this.mode === 'live') this._snapshot();
+        sim.resetCoverage(); this.sp = e.p; break;
+      case 'segs': sim.inject(e.d, this.sp); break;
+      case 'blow': this.blow = e.b; break;
+      case 'tilt': this.tilt = e.g; break;
+      case 'text': {
+        const d = e.d;
+        e._m ||= inscriptionMask(d.text, d.font, d.cell, d.vertical);
+        sim.uploadMask(e._m.w, e._m.h, e._m.data);
+        this.effects = [{ e, s0: e.s, dur: Math.max(1, e._m.chars) * 44 }];
+        break;
+      }
+      case 'seal': this._stamp(e); break;
+    }
+  }
+  _stamp(e) {
+    const d = e.d;
+    e._seal ||= carveSeal(d.text, d.style, d.shape, d.seed);
+    this.sim.setSealMask(e._seal.size, e._seal.data);
+    this.sim.stampSeal(d.u, d.v, d.half, d.rot, d.seed, d.ink);
+  }
+  _effects() {
+    for (const fx of this.effects) {
+      const d = fx.e.d, m = fx.e._m;
+      const win = 0.7 / m.chars;
+      const reveal = (this.step - fx.s0) / fx.dur * (1 + win);
+      if (reveal > 1 + win) { fx.done = true; continue; }
+      this.sim.inject(null, {
+        pig: d.pig, mix: 0.9, dryK: 0.42, tipAmt: 0, tipConc: 0, tipDir: TIP_DIR, seed: d.seed,
+        mask: { x: d.x, y: d.y - m.h, w: m.w, h: m.h, reveal, window: win, water: d.water, conc: d.conc },
+      });
+    }
+    this.effects = this.effects.filter(f => !f.done);
+  }
+  advance(n) {
+    const st = { tilt: this.tilt, blow: this.blow, evapScale: 1 };
+    for (let i = 0; i < n; i++) {
+      while (this.applyIdx < this.log.length && this.log[this.applyIdx].s <= this.step) this.apply(this.log[this.applyIdx++]);
+      if (this.effects.length) this._effects();
+      st.tilt = this.tilt; st.blow = this.blow;
+      this.sim.step(st);
+      this.step++;
+    }
+    if (n) this.dirty = true;
+  }
+
+  /* ---- undo ---- */
+  _snapshot() {
+    const slot = this.slot; this.slot = (this.slot + 1) % SNAP_SLOTS;
+    this.sim.saveSnapshot(slot);
+    this.snaps.push({ slot, step: this.step, idx: this.applyIdx - 1 });
+    if (this.snaps.length > SNAP_SLOTS - 1) this.snaps.shift();
+    this.emit('history', this.snaps.length);
+  }
+  undo() {
+    if (this.mode !== 'live' || !this.snaps.length) return false;
+    this._release();
+    const s = this.snaps.pop();
+    this.sim.loadSnapshot(s.slot);
+    this.log.length = s.idx; this.applyIdx = s.idx; this.step = s.step;
+    this.effects = []; this.blow = null;
+    this.tilt = [0, 0];
+    for (const e of this.log) if (e.t === 'tilt') this.tilt = e.g;
+    this._restampSeals();
+    this.dry = false; this.dirty = true;
+    this.emit('history', this.snaps.length);
+    return true;
+  }
+  _restampSeals() { this.sim.clearSeal(); for (const e of this.log) if (e.t === 'seal') this._stamp(e); }
+
+  /* ---- pointer input ---- */
+  toCells(clientX, clientY) {
+    const r = this.cv.getBoundingClientRect();
+    return [(clientX - r.left) / r.width * this.sim.W, (1 - (clientY - r.top) / r.height) * this.sim.H, (clientX - r.left) / r.width, (clientY - r.top) / r.height];
+  }
+  hover(clientX, clientY) {
+    const r = this.cv.getBoundingClientRect();
+    const u = (clientX - r.left) / r.width - 0.5, v = (clientY - r.top) / r.height - 0.5;
+    this.lightT = [-0.3 + u * 1.1, 0.4 - v * 1.1, 0.75];
+  }
+  down(ev, synthetic) {
+    if (this.mode !== 'live' || this.ptr) return;
+    if (!synthetic) this.emit('interrupt');
+    const [x, y, u, v] = this.toCells(ev.clientX, ev.clientY);
+    const k = this.cellsPerCss();
+    const R = this.size * k;
+    const pen = ev.pointerType === 'pen' && ev.pressure > 0 && ev.pressure !== 0.5;
+    const t = performance.now();
+    const p = { id: ev.pointerId, x, y, t, lx: x, ly: y, moved: false, R, vx: 0, vy: 0 };
+    const tool = this.tool;
+    if (tool === 'brush' || tool === 'water') {
+      const sh = SHADES[this.shade];
+      if (this.autoDip) this.load = 1;
+      this.push({ t: 'stroke', p: this.strokeParams(tool) });
+      p.brush = new Brush({
+        R, moisture: tool === 'water' ? 0.85 : this.moisture, pen,
+        conc: tool === 'water' ? 0 : sh.conc, water: tool === 'water' ? 1.1 : sh.water, load: tool === 'water' ? 1 : this.load,
+      }, x, y, ev.pressure || 0.5, t);
+    } else if (tool === 'blow') {
+      this.push({ t: 'stroke', p: this.strokeParams('blow') });
+      const r = R * 1.5, sh = SHADES[this.shade];
+      this.push({ t: 'segs', d: new Float32Array([x, y, x, y, r, r, 0, 0, 1.6, 1.6, sh.conc, sh.conc]) });
+      p.ox = x; p.oy = y;
+    } else if (tool === 'splat') {
+      this.push({ t: 'stroke', p: this.strokeParams('splat') });
+      const sh = SHADES[this.shade], d = [];
+      for (let i = 0; i < 3; i++) { const a = this.rng() * TAU; d.push(...sprayDrops(this.rng, x, y, Math.cos(a), Math.sin(a), 1.2, R, sh.water, sh.conc * 1.3)); }
+      this.push({ t: 'segs', d: new Float32Array(d) });
+    } else if (tool === 'text') {
+      if (this.effects.length) { this.emit('toast', '上一行字还在写，稍等片刻'); return; }
+      this.placeText(x, y);
+      return;
+    } else if (tool === 'seal') {
+      this.placeSeal(u, v);
+      return;
+    }
+    this.ptr = p;
+  }
+  move(ev) {
+    const p = this.ptr;
+    if (!p || ev.pointerId !== p.id) return;
+    const evs = ev.getCoalescedEvents ? ev.getCoalescedEvents() : [ev];
+    for (const e of (evs.length ? evs : [ev])) {
+      const [x, y] = this.toCells(e.clientX, e.clientY);
+      const t = e.timeStamp || performance.now();
+      const dt = Math.max(t - p.t, 1);
+      p.vx = lerp(p.vx, (x - p.x) / dt, 0.4); p.vy = lerp(p.vy, (y - p.y) / dt, 0.4);
+      p.x = x; p.y = y; p.t = t; p.moved = true; p.movedFrame = true;
+      if (p.brush) p.brush.move(x, y, e.pressure || 0.5, t);
+    }
+  }
+  up(ev) {
+    const p = this.ptr;
+    if (!p || (ev && ev.pointerId !== p.id)) return;
+    if (p.brush) {
+      p.brush.end(performance.now());
+      const d = p.brush.take();
+      if (d.length) this.push({ t: 'segs', d });
+      if (this.tool === 'brush') this.load = p.brush.load;
+    }
+    if (p.blowing) this.push({ t: 'blow', b: null });
+    this.ptr = null;
+    this.emit('load', this.load);
+  }
+  _release() { if (this.ptr) this.up(null); }
+
+  /* Per-frame conversion of held/moving pointers into events. */
+  _input(now) {
+    const p = this.ptr;
+    if (!p) return;
+    if (p.brush) {
+      if (!p.movedFrame && now - p.brush.t > 30) p.brush.hold(now);
+      const d = p.brush.take();
+      if (d.length) this.push({ t: 'segs', d });
+      this.emit('load', p.brush.load);
+    } else if (this.tool === 'blow') {
+      const sp = Math.hypot(p.vx, p.vy);
+      if (sp > 0.02) { p.dir = [p.vx / sp, p.vy / sp]; p.blowS = Math.min(0.01 + sp * 0.03, 0.05); }
+      else p.blowS = (p.blowS || 0) * 0.85;
+      if (p.dir && p.blowS > 0.002) { p.blowing = true; this.push({ t: 'blow', b: { x: p.x, y: p.y, dx: p.dir[0], dy: p.dir[1], r: p.R * 3, s: p.blowS } }); }
+      else if (p.blowing) { p.blowing = false; this.push({ t: 'blow', b: null }); }
+      // the blown stream: ink runs ahead of the breath as thin, forking veins
+      const d = this._veins(p);
+      if (d.length) this.push({ t: 'segs', d: new Float32Array(d) });
+    } else if (this.tool === 'splat') {
+      const sp = Math.hypot(p.vx, p.vy) / Math.max(p.R * 0.05, 0.25);
+      if (p.moved && sp > 0.3) {
+        const sh = SHADES[this.shade];
+        const d = sprayDrops(this.rng, p.x, p.y, p.vx, p.vy, sp, p.R, sh.water, sh.conc * 1.3);
+        if (d.length) this.push({ t: 'segs', d: new Float32Array(d) });
+      }
+    }
+    p.movedFrame = false;
+  }
+
+  _veins(p) {
+    const out = [], sh = SHADES[this.shade], rng = this.rng;
+    p.veins ||= [{ x: p.ox, y: p.oy, r: p.R * 0.32, a: 0 }];
+    const main = p.veins[0];
+    const dx = p.x - main.x, dy = p.y - main.y, dist = Math.hypot(dx, dy);
+    const stepL = Math.max(1.5, p.R * 0.35);
+    if (dist < stepL) return out;
+    const n = Math.min(8, Math.floor(dist / stepL));
+    for (let i = 0; i < n; i++) {
+      for (const v of p.veins) {
+        if (v.r < 0.45) continue;
+        let ang;
+        if (v === main) { const ddx = p.x - v.x, ddy = p.y - v.y; ang = Math.atan2(ddy, ddx) + (rng() - 0.5) * 0.9; }
+        else { v.a += (rng() - 0.5) * 0.45; ang = v.a; v.left--; if (v.left <= 0) v.r *= 0.55; }
+        const L = stepL * (0.7 + rng() * 0.6);
+        const nx = v.x + Math.cos(ang) * L, ny = v.y + Math.sin(ang) * L, nr = Math.max(0.4, v.r * (v === main ? 0.975 : 0.84));
+        out.push(v.x, v.y, nx, ny, v.r, nr, 0.1, 0.15, 0.6, 0.55, sh.conc * 1.8, sh.conc * 1.8);
+        v.x = nx; v.y = ny; v.r = nr;
+        if (v === main && rng() < 0.13 && p.veins.length < 30) {
+          const side = rng() < 0.5 ? -1 : 1;
+          p.veins.push({ x: nx, y: ny, r: nr * 0.75, a: ang + side * (0.35 + rng() * 0.5), left: 6 + (rng() * 10 | 0) });
+        }
+      }
+    }
+    p.veins = p.veins.filter(v => v === main || v.r >= 0.45);
+    return out;
+  }
+
+  placeText(x, y) {
+    const o = this.textOpt, k = this.cellsPerCss(), hue = HUES[this.hue], sh = SHADES[Math.min(this.shade, 2)];
+    const cell = Math.round(o.size * k);
+    this.push({ t: 'stroke', p: this.strokeParams('text') });
+    const m = inscriptionMask(o.text, o.font, cell, o.vertical);
+    const e = this.push({
+      t: 'text', d: {
+        text: o.text, font: o.font, cell, vertical: o.vertical,
+        x: Math.round(x - (o.vertical ? m.w / 2 : cell * 0.6)), y: Math.round(y + (o.vertical ? cell * 0.6 : m.h / 2)),
+        pig: hue.pig.map(v => v * hue.k), conc: sh.conc, water: 0.28 + this.moisture * 0.3, seed: (this.rng() * 2 ** 31) >>> 0,
+      },
+    });
+    e._m = m;
+  }
+  placeSeal(u, v) {
+    const o = this.sealOpt;
+    const r = this.cv.getBoundingClientRect();
+    this.push({ t: 'stroke', p: this.strokeParams('seal') });
+    this.push({ t: 'seal', d: { text: o.text, style: o.style, shape: o.shape, seed: (this.rng() * 2 ** 31) >>> 0, u, v: 1 - v, half: o.size / 2 / r.width, rot: (this.rng() - 0.5) * 0.06, ink: 0.55 + this.rng() * 0.2 } });
+  }
+  setTilt(gx, gy) {
+    const g = [gx * 0.012, gy * 0.012];
+    if (Math.abs(g[0] - this.tilt[0]) + Math.abs(g[1] - this.tilt[1]) < 1e-5) return;
+    this.push({ t: 'tilt', g });
+  }
+
+  /* ---- frame loop ---- */
+  tick(now) {
+    this.frame++;
+    if (this.mode === 'live') {
+      this._input(now);
+      const pending = this.applyIdx < this.log.length;
+      const active = pending || this.ptr || this.effects.length || !this.dry;
+      if (active) this.advance(SUB);
+      if (active && this.frame % 12 === 0) {
+        this.wet = this.sim.wetFraction();
+        this.dry = this.wet === 0 && !this.ptr && !this.effects.length && this.applyIdx >= this.log.length && !this.blow;
+        this.emit('wet', this.wet);
+      }
+    } else if (this.mode === 'replay') this._replayTick();
+    for (let i = 0; i < 3; i++) this.light[i] = lerp(this.light[i], this.lightT[i], 0.12);
+    const lm = Math.abs(this.light[0] - this.lightT[0]) + Math.abs(this.light[1] - this.lightT[1]);
+    if (this.dirty || lm > 0.002) { this.draw(); this.dirty = false; }
+  }
+  draw() {
+    const r = this.cv.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
+    if (this.cv.width !== w || this.cv.height !== h) { this.cv.width = w; this.cv.height = h; }
+    this.sim.render(w, h, this.light, 1);
+  }
+
+  /* ---- time-lapse ---- */
+  startReplay(speed = 2, onDone) {
+    if (this.mode !== 'live' || !this.log.length) return false;
+    this._release();
+    this.replay = { endStep: this.step, speed, onDone, startLog: this.log.length };
+    this.mode = 'replay';
+    this.sim.clear(); this.applyIdx = 0; this.step = 0; this.tilt = [0, 0]; this.blow = null; this.effects = [];
+    this.dirty = true;
+    return true;
+  }
+  _replayTick() {
+    const R = this.replay;
+    const wet = this.sim.wetFraction();
+    if (wet === 0 && !this.effects.length) {
+      if (this.applyIdx < this.log.length) this.step = Math.max(this.step, this.log[this.applyIdx].s);
+      else this.step = R.endStep;
+    }
+    const n = Math.min(R.speed * SUB, Math.max(0, R.endStep - this.step));
+    this.advance(n);
+    this.emit('replay', Math.min(1, this.step / Math.max(1, R.endStep)));
+    if (this.step >= R.endStep && this.applyIdx >= this.log.length) this._finishReplay();
+  }
+  /* Skip to the end: simulate the remainder without drawing every frame. */
+  finishReplayFast() {
+    if (this.mode !== 'replay') return;
+    const R = this.replay;
+    while (this.applyIdx < this.log.length || this.step < R.endStep) this.advance(Math.min(240, Math.max(1, R.endStep - this.step)));
+    this._finishReplay();
+  }
+  _finishReplay() {
+    const R = this.replay;
+    this.mode = 'live'; this.replay = null;
+    this.dry = false; this.dirty = true;
+    this.emit('replay', 1);
+    if (R.onDone) R.onDone();
+  }
+}
+
+/* ---------- 70 · interface ---------- */
+const TOOLS = [
+  { id: 'brush', g: '笔', name: '毛笔', hint: '拖动书写：慢则笔压重、墨饱；快则笔压轻、飞白出锋。按住不动，墨会持续洇开。' },
+  { id: 'water', g: '水', name: '清水', hint: '清水笔：润湿纸面，冲开未干的墨，形成水渍与回流。' },
+  { id: 'blow', g: '吹', name: '吹墨', hint: '按下滴墨成池，向外拖动即吹散；墨沿纤维分叉，吹墨梅枝即由此来。' },
+  { id: 'splat', g: '弹', name: '弹墨', hint: '快速甩动弹出墨点；点按落下一簇。' },
+  { id: 'text', g: '题', name: '题字', hint: '在纸上点按，题写一行字：从点按处起笔。内容与书体在右侧设定。' },
+  { id: 'seal', g: '印', name: '印章', hint: '在纸上点按盖印。印文、白文朱文与方圆在右侧设定。' },
+];
+const $ = id => document.getElementById(id);
+const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+function inkCss(pig, conc, base) {
+  const c = base.map((b, i) => Math.pow(b / 255, 2.2) * Math.exp(-pig[i] * conc));
+  return 'rgb(' + c.map(v => Math.round(Math.pow(v, 1 / 2.2) * 255)).join(',') + ')';
+}
+
+class UI {
+  constructor(studio, budget) {
+    this.s = studio; this.budget = budget;
+    this.paperType = 'sheng';
+    this.downloads = null;
+    if (window.claude && window.claude.use) window.claude.use('downloads').then(d => { this.downloads = d; }).catch(() => {});
+    this.build();
+    this.bind();
+  }
+  build() {
+    const s = this.s;
+    $('tools').innerHTML = TOOLS.map((t, i) => `<button class="tool" data-tool="${t.id}" aria-pressed="false" title="${t.name}（${i + 1}）"><kbd>${i + 1}</kbd><b>${t.g}</b><span>${t.name}</span></button>`).join('');
+    $('papers').innerHTML = Object.entries(PAPERS).map(([k, p]) =>
+      `<button role="radio" aria-checked="false" data-paper="${k}" title="${p.note}"><i style="background:rgb(${p.base.join(',')})"></i>${p.label}</button>`).join('');
+    $('hues').innerHTML = HUES.map((h, i) => {
+      const pig = h.pig.map(v => v * h.k);
+      return `<button class="well" role="radio" aria-checked="false" data-hue="${i}" title="${h.full}：蘸取并重新上墨"><i style="--c:${inkCss(pig, 1.4, [240, 236, 226])};--c2:${inkCss(pig, 3.2, [240, 236, 226])}"></i>${h.name}</button>`;
+    }).join('');
+    $('shades').innerHTML = SHADES.map((sh, i) => `<button class="shade" role="radio" aria-checked="false" data-shade="${i}" title="${sh.name}墨">${sh.name}</button>`).join('');
+    this.refresh();
+  }
+  refresh() {
+    const s = this.s;
+    document.querySelectorAll('.tool').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === s.tool));
+    document.querySelectorAll('[data-paper]').forEach(b => b.setAttribute('aria-checked', b.dataset.paper === this.paperType));
+    document.querySelectorAll('.well').forEach(b => b.setAttribute('aria-checked', +b.dataset.hue === s.hue));
+    const base = PAPERS[this.paperType].base, hue = HUES[s.hue], pig = hue.pig.map(v => v * hue.k);
+    document.querySelectorAll('.shade').forEach(b => {
+      const sh = SHADES[+b.dataset.shade];
+      b.style.setProperty('--c', inkCss(pig, sh.conc * 0.7, base));
+      b.style.setProperty('--t', sh.conc > 1 ? '#f1ece2' : '#2a2626');
+      b.setAttribute('aria-checked', +b.dataset.shade === s.shade);
+    });
+    $('size').value = s.size; $('sizeOut').textContent = s.size;
+    $('moist').value = Math.round(s.moisture * 100);
+    $('moistOut').textContent = s.moisture < 0.25 ? '干' : s.moisture < 0.6 ? '中' : s.moisture < 0.85 ? '润' : '湿';
+    $('tTip').setAttribute('aria-pressed', s.tipped); $('tDip').setAttribute('aria-pressed', s.autoDip);
+    const t = TOOLS.find(t => t.id === s.tool);
+    $('hint').textContent = t.hint;
+    this.panel();
+  }
+  panel() {
+    const s = this.s, P = $('panel');
+    if (s.tool !== 'text' && s.tool !== 'seal') { P.hidden = true; P.dataset.tool = ''; return; }
+    if (P.dataset.tool === s.tool) return;
+    P.hidden = false; P.dataset.tool = s.tool;
+    if (s.tool === 'text') {
+      const o = s.textOpt;
+      P.innerHTML = `<h3>题字</h3>
+        <label for="tText">内容<input type="text" id="tText" maxlength="24" value="${esc(o.text)}"></label>
+        <label>书体<div class="seg brushy" id="tFont">${Object.entries(FONTS).map(([k, f]) => `<button data-v="${k}" aria-pressed="${k === o.font}">${f.label}</button>`).join('')}</div></label>
+        <label>行款<div class="seg" id="tDir"><button data-v="v" aria-pressed="${o.vertical}">竖写</button><button data-v="h" aria-pressed="${!o.vertical}">横写</button></div></label>
+        <label for="tSize">字径 <input type="range" id="tSize" min="14" max="90" value="${o.size}"></label>`;
+      $('tText').oninput = e => { o.text = e.target.value || '墨'; };
+      this.seg('tFont', v => { o.font = v; ensureFont(FONTS[v].css, o.text).then(() => {}); });
+      this.seg('tDir', v => { o.vertical = v === 'v'; });
+      $('tSize').oninput = e => { o.size = +e.target.value; };
+    } else {
+      const o = s.sealOpt;
+      P.innerHTML = `<h3>印章</h3>
+        <label for="sText">印文（一至四字）<input type="text" id="sText" maxlength="4" value="${esc(o.text)}"></label>
+        <label>刻法<div class="seg" id="sStyle"><button data-v="bai" aria-pressed="${o.style === 'bai'}">白文</button><button data-v="zhu" aria-pressed="${o.style === 'zhu'}">朱文</button></div></label>
+        <label>印形<div class="seg" id="sShape"><button data-v="square" aria-pressed="${o.shape === 'square'}">方印</button><button data-v="round" aria-pressed="${o.shape === 'round'}">圆印</button></div></label>
+        <label for="sSize">印径 <input type="range" id="sSize" min="22" max="110" value="${o.size}"></label>
+        <div class="sealpreview"><canvas id="sPrev" width="256" height="256"></canvas><p>按印文生成石刻印面：笔画边缘随机崩缺，每次落印的印泥浓淡也不同。</p></div>`;
+      const redraw = () => ensureFont(SEAL_FONT, o.text, 900).then(() => drawSealPreview($('sPrev'), carveSeal(o.text, o.style, o.shape, 7)));
+      $('sText').oninput = e => { o.text = [...e.target.value].slice(0, 4).join('') || '印'; redraw(); };
+      this.seg('sStyle', v => { o.style = v; redraw(); });
+      this.seg('sShape', v => { o.shape = v; redraw(); });
+      $('sSize').oninput = e => { o.size = +e.target.value; };
+      redraw();
+    }
+  }
+  seg(id, fn) {
+    const el = $(id);
+    el.onclick = e => {
+      const b = e.target.closest('button'); if (!b) return;
+      el.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+      fn(b.dataset.v);
+    };
+  }
+  toast(msg) {
+    const t = $('toast'); t.textContent = msg; t.classList.add('on');
+    clearTimeout(this._tt); this._tt = setTimeout(() => t.classList.remove('on'), 2200);
+  }
+
+  /* ---- sheet sizing ---- */
+  deskBox() {
+    const r = $('desk').getBoundingClientRect();
+    const narrow = window.innerWidth <= 860;
+    return { w: Math.max(120, r.width - (narrow ? 4 : 24)), h: Math.max(120, r.height - (narrow ? 8 : 52)) };
+  }
+  pickAspect() {
+    const b = this.deskBox(), q = b.w / b.h;
+    return q > 1.2 ? 1.5 : q < 0.85 ? 2 / 3 : 1;
+  }
+  layout() {
+    const b = this.deskBox(), a = this.s.paper ? this.s.paper.aspect : this.pickAspect();
+    let w = b.w, h = w / a;
+    if (h > b.h) { h = b.h; w = h * a; }
+    const sh = $('sheet');
+    sh.style.width = Math.floor(w) + 'px'; sh.style.height = Math.floor(h) + 'px';
+    this.s.dirty = true;
+  }
+  newSheet(type = this.paperType, seed = (Math.random() * 2 ** 31) | 0) {
+    this.paperType = type;
+    const sh = $('sheet');
+    sh.style.width = sh.style.height = '';
+    this.s.paper = null;
+    const a = this.pickAspect(), b = this.deskBox();
+    let w = b.w, h = w / a;
+    if (h > b.h) { h = b.h; w = h * a; }
+    sh.style.width = Math.floor(w) + 'px'; sh.style.height = Math.floor(h) + 'px';
+    this.s.newSheet(type, seed, Math.floor(w), Math.floor(h), this.budget);
+    this.s.paper.aspect = Math.floor(w) / Math.floor(h);
+    this.refresh();
+  }
+  askNewSheet(type) {
+    if (!this.s.log.length) { this.newSheet(type); this.toast(PAPERS[type].label + '已铺好'); return; }
+    this._pending = type;
+    $('confirmText').textContent = `换一张${PAPERS[type].label}会清空当前画面。想留下这幅，先点「存图」。`;
+    $('confirm').hidden = false;
+  }
+
+  async save(name, data, okMsg) {
+    try {
+      if (this.downloads) { await this.downloads.save({ filename: name, data }); this.toast(okMsg); return; }
+    } catch (e) {
+      if (e && e.code === 'declined') { this.toast('已取消保存'); return; }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(data); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    this.toast(okMsg);
+  }
+  savePng() {
+    this.s.draw();
+    this.s.cv.toBlob(b => b && this.save(`墨池-${PAPERS[this.paperType].label}.png`, b, '画已保存'), 'image/png');
+  }
+  replay(record) {
+    const s = this.s;
+    if (s.mode !== 'live') return;
+    if (!s.log.length) { this.toast('纸上还没有落墨'); return; }
+    let rec = null, chunks = [];
+    if (record) {
+      const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'].find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m));
+      if (!mime || !s.cv.captureStream) { this.toast('这个浏览器不支持录制画布视频'); return; }
+      rec = new MediaRecorder(s.cv.captureStream(30), { mimeType: mime, videoBitsPerSecond: 8e6 });
+      rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+      rec.onstop = () => {
+        const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+        this.save(`墨池-延时.${ext}`, new Blob(chunks, { type: mime }), '延时视频已保存');
+      };
+    }
+    this.emitDemoStop && this.emitDemoStop();
+    s.startReplay(record ? 2 : 3, () => {
+      $('replaybar').hidden = true;
+      if (rec) setTimeout(() => rec.stop(), 400);
+      this.toast(record ? '正在生成视频…' : '回放结束，可以接着画');
+    });
+    if (rec) rec.start(250);
+    $('replayLabel').textContent = record ? '录制中' : '回放';
+    $('replaybar').hidden = false;
+  }
+
+  bind() {
+    const s = this.s, cv = s.cv;
+    $('tools').onclick = e => { const b = e.target.closest('.tool'); if (b) { s.tool = b.dataset.tool; this.refresh(); } };
+    $('papers').onclick = e => { const b = e.target.closest('[data-paper]'); if (b) this.askNewSheet(b.dataset.paper); };
+    $('hues').onclick = e => { const b = e.target.closest('.well'); if (b) { s.hue = +b.dataset.hue; s.load = 1; this.setLoad(1); if (s.tool === 'water') s.tool = 'brush'; this.refresh(); } };
+    $('shades').onclick = e => { const b = e.target.closest('.shade'); if (b) { s.shade = +b.dataset.shade; s.load = 1; this.setLoad(1); this.refresh(); } };
+    $('size').oninput = e => { s.size = +e.target.value; $('sizeOut').textContent = s.size; };
+    $('moist').oninput = e => { s.moisture = e.target.value / 100; this.refresh(); };
+    $('tTip').onclick = () => { s.tipped = !s.tipped; this.refresh(); };
+    $('tDip').onclick = () => { s.autoDip = !s.autoDip; if (s.autoDip) { s.load = 1; this.setLoad(1); } this.refresh(); };
+    $('bUndo').onclick = () => { if (s.undo()) this.toast('已撤回一笔'); };
+    $('bReplay').onclick = () => this.replay(false);
+    $('bVideo').onclick = () => this.replay(true);
+    $('bReplayEnd').onclick = () => s.finishReplayFast();
+    $('bSave').onclick = () => this.savePng();
+    $('bNew').onclick = () => this.askNewSheet(this.paperType);
+    $('bConfirmYes').onclick = () => { $('confirm').hidden = true; this.emitDemoStop && this.emitDemoStop(); this.newSheet(this._pending); };
+    $('bConfirmNo').onclick = () => { $('confirm').hidden = true; };
+    $('bHelp').onclick = () => { $('help').hidden = !$('help').hidden; };
+    $('bHelpClose').onclick = () => { $('help').hidden = true; };
+
+    cv.addEventListener('pointerdown', e => { if (e.button > 0) return; cv.setPointerCapture(e.pointerId); s.down(e); e.preventDefault(); });
+    cv.addEventListener('pointermove', e => { s.hover(e.clientX, e.clientY); s.move(e); });
+    const end = e => s.up(e);
+    cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+
+    s.on('history', n => { $('bUndo').disabled = !n; });
+    s.on('load', v => this.setLoad(v));
+    s.on('toast', m => this.toast(m));
+    s.on('wet', w => { $('wetOut').textContent = w > 0 ? `湿润 ${Math.max(1, Math.round(w * 100))}%` : '纸面已干'; $('stepOut').textContent = `第 ${s.step} 步`; });
+    s.on('replay', f => { $('replayFill').style.width = (f * 100).toFixed(1) + '%'; });
+
+    // tilt dial: drag to tilt, double-click to level
+    const dial = $('dial'), knob = $('knob');
+    const setDial = (x, y) => {
+      const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; }
+      knob.style.transform = `translate(${x * 14}px, ${y * 14}px)`;
+      dial.classList.toggle('tilted', Math.hypot(x, y) > 0.05);
+      dial.setAttribute('aria-valuetext', Math.hypot(x, y) < 0.05 ? '平放' : '倾斜');
+      s.setTilt(Math.abs(x) < 0.05 ? 0 : x, Math.abs(y) < 0.05 ? 0 : -y);
+      this.tiltXY = [x, y];
+    };
+    this.setDial = setDial; this.tiltXY = [0, 0];
+    const dialAt = e => { const r = dial.getBoundingClientRect(); setDial((e.clientX - r.left - r.width / 2) / (r.width / 2), (e.clientY - r.top - r.height / 2) / (r.height / 2)); };
+    dial.addEventListener('pointerdown', e => { dial.setPointerCapture(e.pointerId); dialAt(e); });
+    dial.addEventListener('pointermove', e => { if (dial.hasPointerCapture(e.pointerId)) dialAt(e); });
+    dial.addEventListener('dblclick', () => setDial(0, 0));
+
+    const held = new Set();
+    window.addEventListener('keydown', e => {
+      if (e.target.closest && e.target.closest('input')) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); $('bUndo').click(); return; }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const k = e.key;
+      if (k >= '1' && k <= '6') { s.tool = TOOLS[+k - 1].id; this.refresh(); }
+      const si = 'qwert'.indexOf(k.toLowerCase());
+      if (si >= 0) { s.shade = si; s.load = 1; this.refresh(); }
+      if (k === '[') { s.size = Math.max(2, s.size - 2); this.refresh(); }
+      if (k === ']') { s.size = Math.min(60, s.size + 2); this.refresh(); }
+      if (k.toLowerCase() === 'p') this.replay(false);
+      if (k.toLowerCase() === 'n') this.askNewSheet(this.paperType);
+      if (k === 'Escape') { $('help').hidden = true; $('confirm').hidden = true; }
+      if (k.startsWith('Arrow')) {
+        e.preventDefault(); held.add(k);
+        setDial((held.has('ArrowRight') ? 0.8 : 0) - (held.has('ArrowLeft') ? 0.8 : 0), (held.has('ArrowDown') ? 0.8 : 0) - (held.has('ArrowUp') ? 0.8 : 0));
+      }
+    });
+    window.addEventListener('keyup', e => {
+      if (!e.key.startsWith('Arrow')) return;
+      held.delete(e.key);
+      setDial((held.has('ArrowRight') ? 0.8 : 0) - (held.has('ArrowLeft') ? 0.8 : 0), (held.has('ArrowDown') ? 0.8 : 0) - (held.has('ArrowUp') ? 0.8 : 0));
+    });
+    let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => this.layout(), 60); });
+  }
+  setLoad(v) { $('loadFill').style.height = Math.round(clamp(v, 0, 1) * 100) + '%'; }
+}
+
+/* ---------- 80 · opening piece: 墨梅 ----------
+ * A ghost hand paints through the same pointer pipeline a person uses: mist washes, an angular
+ * plum trunk in tipped ink, quick twigs with lifted tails, rouge blossoms, stamens, an
+ * inscription and a seal. Every run grows a different branch from its seed.
+ */
+class Demo {
+  constructor(studio, ui) { this.s = studio; this.ui = ui; this.q = []; this.cur = null; this.on = false; }
+
+  plan(seed) {
+    const rng = mulberry32(seed), A = [];
+    const asp = this.s.paper.aspect;
+    const P = (u, v) => [u, v];
+    const set = (o) => A.push({ k: 'set', o });
+    const line = (pts, ms, gap = 120, o) => A.push({ k: 'line', pts, ms, gap, o });
+    // 1 · mist: pale broad washes behind everything
+    set({ tool: 'brush', hue: 0, shade: 4, size: 34, moisture: 1, tipped: false });
+    line([P(0.05, 0.16), P(0.3, 0.1), P(0.55, 0.14)], 1500, 200);
+    line([P(0.5, 0.92), P(0.75, 0.87), P(0.98, 0.92)], 1100, 250);
+    // 2 · trunk: angular zig-zag (plum wood bends abruptly), tipped dense ink, slow
+    const portrait = asp < 1;
+    let x = portrait ? 0.1 : 0.02, y = 0.99, ang = portrait ? -1.25 : -0.55;
+    const trunk = [P(x, y)];
+    const segs = portrait ? 7 : 6;
+    for (let i = 0; i < segs; i++) {
+      ang += (i % 2 ? 1 : -1) * (0.28 + rng() * 0.3);
+      const L = (portrait ? 0.12 : 0.15) * (1 - i * 0.08);
+      x += Math.cos(ang) * L / (portrait ? 1 : asp / 1.5); y += Math.sin(ang) * L * (portrait ? 0.75 : 1);
+      trunk.push(P(x, y));
+    }
+    set({ shade: 1, size: 17, moisture: 0.3, tipped: true });
+    line(trunk.slice(0, 3), 1200, 150);
+    set({ size: 13 });
+    line(trunk.slice(2, 5), 1000, 150);
+    set({ size: 8, shade: 0, tipped: false, moisture: 0.22 });
+    line(trunk.slice(4), 650, 150);
+    // 3 · branches and twigs
+    const tips = [trunk[trunk.length - 1]];
+    const branch = (o, a, len, size, depth) => {
+      const pts = [o]; let [bx, by] = o;
+      const n = 2 + (rng() * 2 | 0);
+      for (let i = 0; i < n; i++) {
+        a += (rng() - 0.5) * 0.9;
+        bx += Math.cos(a) * len / n / (asp / 1.5); by += Math.sin(a) * len / n;
+        pts.push(P(bx, by));
+      }
+      set({ size, shade: 0, moisture: 0.25 + rng() * 0.1 });
+      line(pts, 220 + len * 1500, 60);
+      tips.push(pts[pts.length - 1]);
+      if (depth < 1) for (let k = 1; k < pts.length; k++) if (rng() < 0.55) branch(pts[k], a + (rng() < 0.5 ? -1 : 1) * (0.6 + rng() * 0.5), len * 0.5, size * 0.55, depth + 1);
+    };
+    for (let i = 1; i < trunk.length - 1; i++) {
+      const side = i % 2 ? -1 : 1;
+      branch(trunk[i], ang + side * (0.7 + rng() * 0.5) - 0.3, 0.2 + rng() * 0.12, 7.5, 0);
+    }
+    branch(trunk[trunk.length - 1], ang + 0.3, 0.18, 6, 0);
+    // 4 · moss dots on the old wood
+    set({ size: 3, shade: 0, moisture: 0.35 });
+    for (let i = 0; i < 9; i++) {
+      const t = trunk[1 + (rng() * (trunk.length - 2) | 0)];
+      const d = P(t[0] + (rng() - 0.5) * 0.03, t[1] + (rng() - 0.5) * 0.03);
+      line([d, P(d[0] + 0.002, d[1])], 90, 20);
+    }
+    // 5 · blossoms in rouge: five dabs around a centre, with buds in between
+    const flowers = [];
+    tips.forEach(t => { if (rng() < 0.85) flowers.push(t); });
+    for (let i = 0; i < 6; i++) { const t = trunk[1 + (rng() * (trunk.length - 1) | 0)]; flowers.push(P(t[0] + (rng() - 0.5) * 0.06, t[1] + (rng() - 0.5) * 0.06)); }
+    const pr = 0.016;
+    flowers.forEach((c, fi) => {
+      const bud = rng() < 0.28;
+      set({ tool: 'brush', hue: 1, shade: bud ? 1 : (rng() < 0.5 ? 2 : 3), size: bud ? 5.5 : 6.5, moisture: 0.75, tipped: false });
+      if (bud) { line([c, P(c[0] + 0.002, c[1] + 0.002)], 260, 60); flowers[fi] = null; return; }
+      const rot = rng() * TAU;
+      for (let k = 0; k < 5; k++) {
+        const a = rot + k / 5 * TAU;
+        const p = P(c[0] + Math.cos(a) * pr / (asp / 1.5) * 0.9, c[1] + Math.sin(a) * pr);
+        line([p, P(p[0] + Math.cos(a) * 0.002, p[1] + Math.sin(a) * 0.002)], 120, 15);
+      }
+    });
+    // 6 · stamens and calyx dots in burnt ink
+    set({ hue: 0, shade: 0, size: 1.3, moisture: 0.15 });
+    flowers.filter(Boolean).forEach(c => {
+      const n = 4 + (rng() * 3 | 0);
+      for (let k = 0; k < n; k++) {
+        const a = rng() * TAU, L = 0.008 + rng() * 0.006;
+        const e = P(c[0] + Math.cos(a) * L / (asp / 1.5), c[1] + Math.sin(a) * L);
+        line([P(c[0] + Math.cos(a) * 0.002, c[1] + Math.sin(a) * 0.002), e], 90, 10);
+        A.push({ k: 'dot', p: e });
+      }
+    });
+    // 7 · inscription and seal in the open sky
+    A.push({ k: 'text', p: portrait ? P(0.84, 0.06) : P(0.88, 0.08) });
+    A.push({ k: 'wait', ms: 2600 });
+    A.push({ k: 'seal' });
+    return A;
+  }
+
+  async start(seed = 20260214) {
+    const s = this.s;
+    await Promise.all([ensureFont(FONTS.xing.css, '疏影横斜水清浅'), ensureFont(SEAL_FONT, '墨池', 900)]);
+    this.saved = { tool: s.tool, hue: s.hue, shade: s.shade, size: s.size, moisture: s.moisture, tipped: s.tipped, textOpt: { ...s.textOpt }, sealOpt: { ...s.sealOpt } };
+    this.q = this.plan(seed); this.cur = null; this.on = true; this.next = performance.now() + 400;
+    s.textOpt = { text: '疏影横斜水清浅', font: 'xing', size: 36, vertical: true };
+    s.sealOpt = { text: '墨池', style: 'bai', shape: 'square', size: 40 };
+  }
+  stop() {
+    if (!this.on) return;
+    this.on = false;
+    if (this.cur) { this.s.up({ pointerId: 99 }); this.cur = null; }
+    Object.assign(this.s, this.saved);
+    this.ui.refresh();
+    this.ui.toast('演示已停，纸面归你');
+  }
+  ev(u, v, t) {
+    const r = this.s.cv.getBoundingClientRect();
+    return { clientX: r.left + u * r.width, clientY: r.top + v * r.height, pointerId: 99, pointerType: 'mouse', pressure: 0.5, timeStamp: t, button: 0 };
+  }
+  tick(now) {
+    if (!this.on || this.s.mode !== 'live') return;
+    const s = this.s;
+    if (this.cur) {
+      const c = this.cur, f = clamp((now - c.t0) / c.ms, 0, 1);
+      // ease: press slowly, travel, decelerate into the turn
+      const e = f < 0.5 ? 2 * f * f : 1 - Math.pow(-2 * f + 2, 2) / 2;
+      const pts = c.pts, sidx = e * (pts.length - 1), i = Math.min(Math.floor(sidx), pts.length - 2), t = sidx - i;
+      s.move(this.ev(lerp(pts[i][0], pts[i + 1][0], t), lerp(pts[i][1], pts[i + 1][1], t), now));
+      if (f >= 1) { s.up({ pointerId: 99 }); this.next = now + c.gap; this.cur = null; }
+      return;
+    }
+    if (now < this.next) return;
+    while (this.q.length) {
+      const a = this.q.shift();
+      if (a.k === 'set') { Object.assign(s, a.o); continue; }
+      if (a.k === 'line') {
+        if (a.o) Object.assign(s, a.o);
+        s.down(this.ev(a.pts[0][0], a.pts[0][1], now), true);
+        this.cur = { pts: a.pts, ms: a.ms, gap: a.gap, t0: now };
+        return;
+      }
+      if (a.k === 'dot') { s.size = 1.8; s.down(this.ev(a.p[0], a.p[1], now), true); s.up({ pointerId: 99 }); s.size = 1.3; continue; }
+      if (a.k === 'wait') { this.next = now + a.ms; return; }
+      if (a.k === 'text') {
+        const [x, y] = s.toCells(...Object.values(this.ev(a.p[0], a.p[1], now)).slice(0, 2));
+        s.hue = 0; s.shade = 1; s.moisture = 0.45;
+        s.placeText(x, y);
+        this.textAt = a.p; this.next = now + 600; return;
+      }
+      if (a.k === 'seal') {
+        const m = s.log.filter(e => e.t === 'text').pop();
+        const r = s.cv.getBoundingClientRect();
+        const hCss = m ? m._m.h / s.cellsPerCss() : 200;
+        const v = this.textAt[1] + (hCss + 28) / r.height;
+        s.placeSeal(this.textAt[0], Math.min(v, 0.93));
+        this.next = now + 800; return;
+      }
+    }
+    this.on = false;
+    Object.assign(s, this.saved);
+    this.ui.refresh();
+    this.ui.toast('演示完成：换纸开始，或直接在这幅上续笔');
+  }
+}
+
+/* ---------- 90 · boot ---------- */
+(function boot() {
+  const cv = document.getElementById('cv');
+  const gl = cv.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
+  if (!gl || !gl.getExtension('EXT_color_buffer_float')) { document.getElementById('fail').hidden = false; return; }
+  const caps = { floatLinear: !!gl.getExtension('OES_texture_float_linear') };
+  const q = new URLSearchParams(location.search);
+  const coarse = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900;
+  const budget = q.get('q') === 'low' ? 160000 : coarse ? 300000 : 620000;
+
+  let studio, ui, demo;
+  try {
+    studio = new Studio(cv, gl, caps);
+    ui = new UI(studio, budget);
+    ui.newSheet('sheng', 20261202);
+  } catch (err) {
+    console.error(err);
+    document.getElementById('fail').hidden = false;
+    return;
+  }
+  demo = new Demo(studio, ui);
+  ui.emitDemoStop = () => demo.stop();
+  studio.on('interrupt', () => demo.stop());
+  window.inkStudio = { studio, ui, demo };
+
+  // brand mark: the app's own seal, carved by the same routine the seal tool uses
+  ensureFont(SEAL_FONT, '墨池', 900).then(() => drawSealPreview(document.getElementById('logo'), carveSeal('墨池', 'bai', 'square', 3)));
+
+  cv.addEventListener('webglcontextlost', e => { e.preventDefault(); ui.toast('显卡上下文丢失，请刷新页面'); });
+
+  const step = now => { demo.tick(now); studio.tick(now); };
+  if (q.get('manual')) window.inkStep = step;           // test harness drives frames itself
+  else { const frame = now => { step(now); requestAnimationFrame(frame); }; requestAnimationFrame(frame); }
+  if (q.get('demo') !== '0') demo.start();
+})();
+
+</script>
+
+</body></html>

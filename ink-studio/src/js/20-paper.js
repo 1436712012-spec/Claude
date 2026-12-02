@@ -7,7 +7,7 @@ const PAPERS = {
   sheng: {
     label: '生宣', note: '未上矾的生纸：吸水快、洇得开，纤维毛边清晰',
     base: [245, 241, 232], fibers: 1.0, fiberLen: [30, 170], fiberAlpha: 0.5, cloud: 0.05, flecks: 0.25,
-    phys: { theta: 0.30, dep: 0.011, evap: 0.00055, evapEdge: 0.0042, lift: 0.00003, stain: 0.0005, block: 0.36, fric: 0.10, tau: 0.8 },
+    phys: { theta: 0.30, dep: 0.009, evap: 0.0004, evapEdge: 0.0075, lift: 0.00003, stain: 0.0005, block: 0.36, fric: 0.10, tau: 0.8 },
   },
   shu: {
     label: '熟宣', note: '刷过胶矾：墨不洇，水痕与积墨边缘分明',

@@ -55,7 +55,12 @@ void main(){
         kq = texelFetch(uPaper,Q,0).a;
       }
     }
-    if(qw){ nWet += 1.0; push = max(push, fin / W[i]); } else nDry += 1.0;
+    if(qw){
+      // water reaching P along E[i]: gravity and breath favour fronts that run downhill / downwind
+      vec2 ei = vec2(E[i]) * (i < 5 ? 1.0 : 0.7071);
+      float bias = 1.0 + 55.0*dot(ei, uAccel) + 14.0*dot(ei, uBlow.zw)*uBlowP.y*exp(-dot(vec2(P)+0.5-uBlow.xy, vec2(P)+0.5-uBlow.xy)/(uBlowP.x*uBlowP.x*4.0));
+      nWet += 1.0; push = max(push, fin / W[i] * max(bias, 0.2));
+    } else nDry += 1.0;
     if(wet){
       f[i] = qw ? mix(fin, fs[OPP[i]], 0.5*(pp.a + kq)) : fs[OPP[i]];
     } else f[i] = 0.0;
@@ -115,7 +120,7 @@ void main(){
     vec4 pp = texelFetch(uPaper,P,0);
     vec4 a = texelFetch(uA,P,0), b = texelFetch(uB,P,0);
     float rho = cn.x + a.x+a.y+a.z+a.w + b.x+b.y+b.z+b.w;
-    float g = min(uDep * (0.35 + pp.r) * mix(1.4, 0.6, pp.g) / (0.22 + rho), 0.5);
+    float g = min(uDep * (0.75 + 0.35*pp.r) * mix(1.3, 0.75, pp.g) / (0.22 + rho), 0.5);
     vec3 dep = M*g;
     M -= dep; fv.rgb += dep;
     vec3 lift = fv.rgb * uLift;
@@ -171,7 +176,7 @@ vec4 footprint(vec2 x, vec4 pp){
       float on = step(mk.g, uMaskP.x) * step(uMaskP.x - uMaskP.y, mk.g);
       float cov = smoothstep(0.15, 0.7, mk.r) * on;
       float grain = smoothstep(0.25, 0.75, pp.g + 0.25);
-      best = vec4(uMaskP.z * cov, uMaskConc, cov * 0.45 * grain, cov);
+      best = vec4(uMaskP.z * cov, uMaskConc, cov * (0.55 + 0.45 * grain), cov);
     }
   }
   return best;
@@ -286,7 +291,7 @@ void main(){
   vec4 ax = texture(uAux, uv);
   vec2 dt = 1.0/uDisp, st = 1.0/uSim;
   float ax2 = texture(uAux, uv + vec2(3.7, 5.1)*dt).g;
-  vec2 su = uv + (vec2(ax.g, ax2) - 0.5) * st * 1.3;
+  vec2 su = uv + (vec2(ax.g, ax2) - 0.5) * st * 2.2;
   vec4 Pv = S(uP, su), Fv = S(uF, su), Cv = S(uC, su);
   float rho = rhoAt(su);
   float wet = smoothstep(0.0, 0.25, Cv.y) * smoothstep(0.0, 0.06, rho);
@@ -296,8 +301,8 @@ void main(){
   vec3 n = normalize(vec3(-hx*2.2, -hy*2.2, 1.0));
   float diff = 0.93 + 0.2*dot(n, L) - 0.2*L.z*0.5;
   vec3 paper = toLin(pd.rgb) * diff;
-  vec3 ab = Fv.rgb + Pv.rgb*1.12;
-  ab *= 0.9 + 0.2*ax.g;
+  vec3 ab = (Fv.rgb + Pv.rgb*1.12) * 1.35;
+  ab *= 1.0 - 0.45*(ax.g - 0.5);
   ab += vec3(0.35, 0.5, 0.8) * Fv.a * 0.35;
   vec3 col = paper * exp(-ab);
   col *= 1.0 - 0.09*wet;
