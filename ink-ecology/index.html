@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>墨迹生态</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Noto+Serif+SC:wght@400;600&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="stage" aria-label="画纸：按住拖动落下一笔，这一笔会活过来"></canvas>
+
+  <header class="mast">
+    <h1 class="mast-title">墨迹生态</h1>
+    <p class="mast-sub">一笔一命 · 起笔为首，收锋为尾</p>
+    <dl class="mast-stats">
+      <div><dt>光阴</dt><dd id="st-time">00:00</dd></div>
+      <div><dt>生灵</dt><dd id="st-pop">0</dd></div>
+      <div><dt>物种</dt><dd id="st-sp">0</dd></div>
+      <div><dt>传代</dt><dd id="st-gen">0</dd></div>
+    </dl>
+  </header>
+
+  <nav class="rack" aria-label="笔架">
+    <div class="tools" role="group" aria-label="工具">
+      <button class="tool" data-tool="brush" aria-pressed="true" title="落笔：画一笔，生一命（1）"><span class="glyph">笔</span><span class="tool-name">落笔</span></button>
+      <button class="tool" data-tool="moss" aria-pressed="false" title="撒苔：拖动撒下苔点，喂养食草的生灵（2）"><span class="glyph">苔</span><span class="tool-name">撒苔</span></button>
+      <button class="tool" data-tool="look" aria-pressed="false" title="观察：点选一只生灵，看它的笔相与来历（3）"><span class="glyph">观</span><span class="tool-name">观察</span></button>
+      <button class="tool" data-tool="wash" aria-pressed="false" title="涤荡：按住以清水洗去一片，制造天择（4）"><span class="glyph">涤</span><span class="tool-name">涤荡</span></button>
+    </div>
+    <div class="pigments" role="group" aria-label="墨色" id="pigments"></div>
+    <div class="inkstone" title="砚中墨量：落笔耗墨，生态越繁盛，墨回得越快">
+      <div class="ink-well" aria-hidden="true"><div class="ink-fill" id="inkFill"></div></div>
+      <span class="ink-label">砚</span>
+      <span class="ink-num" id="inkNum">100</span>
+    </div>
+  </nav>
+
+  <aside class="scroll" id="scroll" aria-label="卷轴">
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabbtn-codex" aria-selected="true" data-tab="codex">图鉴</button>
+      <button role="tab" id="tabbtn-chron" aria-selected="false" data-tab="chron">纪事</button>
+      <button role="tab" id="tabbtn-seals" aria-selected="false" data-tab="seals">印谱</button>
+    </div>
+    <section class="pane" id="pane-codex" role="tabpanel" aria-labelledby="tabbtn-codex">
+      <ol class="codex" id="codex"></ol>
+      <p class="empty" id="codexEmpty">纸上尚无生灵。<br>选一种墨色，在纸上画一笔。</p>
+      <div class="pane-actions">
+        <button class="btn" id="btnPhylo">谱系树</button>
+        <button class="btn" id="btnImport">引种笔码</button>
+      </div>
+    </section>
+    <section class="pane" id="pane-chron" role="tabpanel" aria-labelledby="tabbtn-chron" hidden>
+      <ol class="chron" id="chron"></ol>
+    </section>
+    <section class="pane" id="pane-seals" role="tabpanel" aria-labelledby="tabbtn-seals" hidden>
+      <p class="seal-count" id="sealCount"></p>
+      <div class="seals" id="seals"></div>
+    </section>
+  </aside>
+  <button class="scroll-toggle btn" id="scrollToggle" aria-controls="scroll" aria-expanded="false">卷</button>
+
+  <footer class="river">
+    <div class="river-chart">
+      <span class="river-label">物种长河</span>
+      <canvas id="riverCv" aria-label="各物种数量随光阴的变化"></canvas>
+      <div class="river-tip" id="riverTip" hidden></div>
+    </div>
+    <div class="controls">
+      <div class="speed" role="group" aria-label="光阴流速">
+        <button data-speed="0" aria-pressed="false" title="停（空格）">停</button>
+        <button data-speed="1" aria-pressed="true" title="一倍">1×</button>
+        <button data-speed="3" aria-pressed="false" title="三倍">3×</button>
+        <button data-speed="10" aria-pressed="false" title="十倍">10×</button>
+      </div>
+      <div class="ctl-row">
+        <button class="btn" id="btnSound" aria-pressed="false" title="琴声">声</button>
+        <button class="btn" id="btnTheme" title="宣纸 / 磁青纸">夜</button>
+        <button class="btn" id="btnMount" title="把此刻的画面装裱成卷">装裱</button>
+        <button class="btn" id="btnHelp" title="笔法说明">笔法</button>
+      </div>
+    </div>
+  </footer>
+
+  <div class="readout" id="readout" hidden>
+    <div class="ro-head">
+      <span class="ro-name" id="roName">—</span>
+      <span class="ro-diet" id="roDiet"></span>
+    </div>
+    <div class="ro-bars" id="roBars"></div>
+    <div class="ro-cost" id="roCost"></div>
+  </div>
+
+  <div class="inspector" id="inspector" hidden>
+    <button class="x" id="inspClose" aria-label="关闭">×</button>
+    <div class="insp-head">
+      <span class="insp-name" id="inName"></span>
+      <span class="insp-meta" id="inMeta"></span>
+    </div>
+    <div class="insp-body">
+      <canvas id="inRadar" width="150" height="150" aria-label="六维笔相"></canvas>
+      <dl class="insp-facts" id="inFacts"></dl>
+    </div>
+    <div class="insp-lineage">
+      <figure><canvas id="inFounder"></canvas><figcaption>始祖</figcaption></figure>
+      <span class="arrow" aria-hidden="true">⟶</span>
+      <figure><canvas id="inSelf"></canvas><figcaption id="inSelfCap">此身</figcaption></figure>
+    </div>
+    <div class="insp-actions">
+      <button class="btn" id="inTrace">标出同族</button>
+      <button class="btn" id="inCopy">抄录笔码</button>
+    </div>
+    <textarea id="inCode" class="code" readonly hidden aria-label="笔码"></textarea>
+  </div>
+
+  <div class="hint" id="hint" hidden>在纸上按住，画下一笔</div>
+  <div class="toast" id="toast" hidden></div>
+  <div class="stamp-layer" id="stampLayer" aria-live="polite"></div>
+
+  <div class="modal" id="intro" role="dialog" aria-modal="true" aria-labelledby="introTitle">
+    <div class="sheet intro-sheet">
+      <h2 class="intro-title" id="introTitle">墨迹生态</h2>
+      <div class="intro-body">
+        <p class="intro-lede">你画下的每一笔，都会活过来。<br>笔怎么走，它就长成什么样：会觅食，会繁衍，会变异。传上几十代，就分化出你从没画过的物种。</p>
+        <ol class="laws" id="laws"></ol>
+        <div class="intro-actions">
+          <button class="btn primary" id="btnDemo">看一场演化</button>
+          <button class="btn" id="btnStart">自己落笔</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="phylo" role="dialog" aria-modal="true" aria-labelledby="phyloTitle" hidden>
+    <div class="sheet wide">
+      <div class="sheet-head"><h2 id="phyloTitle">谱系树</h2><span class="sheet-sub" id="phyloSub"></span><button class="x" data-close aria-label="关闭">×</button></div>
+      <div class="phylo-wrap"><canvas id="phyloCv"></canvas></div>
+    </div>
+  </div>
+
+  <div class="modal" id="mount" role="dialog" aria-modal="true" aria-labelledby="mountTitle" hidden>
+    <div class="sheet wide">
+      <div class="sheet-head"><h2 id="mountTitle">装裱</h2><span class="sheet-sub">右键或长按画卷即可保存</span><button class="x" data-close aria-label="关闭">×</button></div>
+      <div class="mount-wrap"><img id="mountImg" alt="此刻的生态画卷"></div>
+      <div class="pane-actions" id="mountActions"></div>
+    </div>
+  </div>
+
+  <div class="modal" id="codeModal" role="dialog" aria-modal="true" aria-labelledby="codeTitle" hidden>
+    <div class="sheet">
+      <div class="sheet-head"><h2 id="codeTitle">引种笔码</h2><button class="x" data-close aria-label="关闭">×</button></div>
+      <p class="sheet-note">粘贴别人抄录给你的笔码（以 INK1. 开头），这只生灵就会出现在你的纸上，成为一个新物种的始祖。</p>
+      <textarea id="codeInput" class="code" rows="4" placeholder="INK1.…"></textarea>
+      <p class="sheet-err" id="codeErr" hidden></p>
+      <div class="pane-actions"><button class="btn primary" id="codeGo">引入</button></div>
+    </div>
+  </div>
+</div>
+
+<script src="js/util.js"></script>
+<script src="js/genome.js"></script>
+<script src="js/strokes.js"></script>
+<script src="js/world.js"></script>
+<script src="js/render.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

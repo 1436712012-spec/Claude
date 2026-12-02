@@ -157,7 +157,7 @@
       opts = opts || {};
       const id = this.nextSpecies++;
       const p = parent ? this.species.get(parent) : null;
-      let name = Gm.nameFor(genome.tr, pigment, id * 7919 + (this.nextId | 0));
+      let name = Gm.nameFor(genome.tr, pigment, Gm.nameSeed(genome));
       name = this.uniqueName(name);
       const sp = {
         id, name, pigment,
@@ -442,6 +442,10 @@
       if (this.secAcc >= 1) { this.secAcc -= 1; this.tickFert(); this.checkMilestones(); }
       this.histAcc += dt;
       if (this.histAcc >= this.histInterval) { this.histAcc -= this.histInterval; this.sample(); }
+    }
+
+    flushPending() {
+      if (this.pending.length) { for (const c of this.pending) this.creatures.push(c); this.pending.length = 0; }
     }
 
     checkMilestones() {

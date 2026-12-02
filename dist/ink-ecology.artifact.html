@@ -1,0 +1,3809 @@
+<title>墨迹生态</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Noto+Serif+SC:wght@400;600&display=swap">
+<style>
+/* 墨迹生态 — the whole screen is one sheet of paper; tools rest on a brush rack
+ * at the left, the codex hangs as a scroll at the right, and the river of
+ * species runs along the bottom like a handscroll. */
+:root {
+  --paper: #ebe6da;        /* 宣纸 */
+  --slip: rgba(245, 241, 231, 0.86);
+  --slip-solid: #f3eee2;
+  --ink: #1f1d1a;          /* 玄墨 */
+  --ink-2: #5d574c;
+  --ink-3: #8c8576;
+  --rule: rgba(31, 29, 26, 0.16);
+  --seal: #b5372b;         /* 朱砂印泥 */
+  --seal-ink: #f6efe3;
+  --rod: #3b2a1c;          /* 卷轴木 */
+  --wash: rgba(31, 29, 26, 0.06);
+  --shadow: 0 1px 0 rgba(255, 255, 255, 0.6) inset, 0 10px 30px -18px rgba(40, 30, 10, 0.45);
+  --f-brush: "Ma Shan Zheng", "STKaiti", "KaiTi", "Kaiti SC", serif;
+  --f-text: "Noto Serif SC", "Songti SC", "SimSun", "STSong", serif;
+  --river-h: 92px;
+  --gut: max(16px, env(safe-area-inset-left, 0px));
+  --gut-r: max(16px, env(safe-area-inset-right, 0px));
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #131a2b;      /* 磁青纸 */
+    --slip: rgba(20, 28, 48, 0.86);
+    --slip-solid: #18213a;
+    --ink: #e7d8ae;        /* 泥金 */
+    --ink-2: #b4aa8c;
+    --ink-3: #7f7a69;
+    --rule: rgba(231, 216, 174, 0.18);
+    --seal: #d2543e;
+    --seal-ink: #131a2b;
+    --rod: #0a0f1c;
+    --wash: rgba(231, 216, 174, 0.07);
+    --shadow: 0 10px 30px -16px rgba(0, 0, 0, 0.8);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #131a2b;
+  --slip: rgba(20, 28, 48, 0.86);
+  --slip-solid: #18213a;
+  --ink: #e7d8ae;
+  --ink-2: #b4aa8c;
+  --ink-3: #7f7a69;
+  --rule: rgba(231, 216, 174, 0.18);
+  --seal: #d2543e;
+  --seal-ink: #131a2b;
+  --rod: #0a0f1c;
+  --wash: rgba(231, 216, 174, 0.07);
+  --shadow: 0 10px 30px -16px rgba(0, 0, 0, 0.8);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--f-text);
+  font-size: 14px;
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+button { font: inherit; color: inherit; }
+button:focus-visible, textarea:focus-visible { outline: 2px solid var(--seal); outline-offset: 2px; }
+
+#app { position: fixed; inset: 0; overflow: hidden; }
+#stage { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; cursor: crosshair; }
+#stage.t-look { cursor: pointer; }
+#stage.t-moss, #stage.t-wash { cursor: none; }
+
+/* ---------- shared bits ---------- */
+.slip {
+  background: var(--slip);
+  border: 1px solid var(--rule);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+.btn {
+  border: 1px solid var(--rule);
+  background: transparent;
+  padding: 5px 11px;
+  border-radius: 2px;
+  cursor: pointer;
+  letter-spacing: 0.08em;
+  transition: background 0.15s, border-color 0.15s;
+}
+.btn:hover { background: var(--wash); border-color: var(--ink-3); }
+.btn.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.btn.primary:hover { background: var(--ink-2); }
+.btn[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.x {
+  border: 0; background: transparent; cursor: pointer; font-size: 22px; line-height: 1;
+  width: 32px; height: 32px; color: var(--ink-2);
+}
+.x:hover { color: var(--ink); }
+
+/* ---------- masthead ---------- */
+.mast {
+  position: absolute;
+  top: max(14px, env(safe-area-inset-top, 0px));
+  left: var(--gut);
+  pointer-events: none;
+  display: grid;
+  gap: 2px;
+}
+.mast-title {
+  margin: 0;
+  font-family: var(--f-brush);
+  font-weight: 400;
+  font-size: 44px;
+  line-height: 1;
+  letter-spacing: 0.06em;
+}
+.mast-sub { margin: 2px 0 6px; font-size: 12px; letter-spacing: 0.24em; color: var(--ink-2); }
+.mast-stats { display: flex; gap: 16px; margin: 0; }
+.mast-stats div { display: grid; gap: 0; }
+.mast-stats dt { font-size: 11px; color: var(--ink-3); letter-spacing: 0.2em; }
+.mast-stats dd { margin: 0; font-size: 18px; font-variant-numeric: tabular-nums; font-weight: 600; }
+
+/* ---------- brush rack ---------- */
+.rack {
+  position: absolute;
+  left: var(--gut);
+  top: 50%;
+  transform: translateY(-46%);
+  display: grid;
+  gap: 14px;
+  padding: 12px 8px;
+  width: 66px;
+  justify-items: center;
+}
+.rack, .scroll, .river, .readout, .inspector { background: var(--slip); border: 1px solid var(--rule); box-shadow: var(--shadow); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.tools { display: grid; gap: 4px; }
+.tool {
+  width: 50px; height: 54px;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 2px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  gap: 0;
+  padding: 4px 0 3px;
+}
+.tool .glyph { font-family: var(--f-brush); font-size: 28px; line-height: 1; }
+.tool .tool-name { font-size: 10px; letter-spacing: 0.2em; color: var(--ink-3); }
+.tool:hover { background: var(--wash); }
+.tool[aria-pressed="true"] { border-color: var(--ink); background: var(--wash); }
+.tool[aria-pressed="true"] .tool-name { color: var(--ink); }
+.pigments { display: grid; grid-template-columns: repeat(2, 22px); gap: 8px; }
+.pig {
+  width: 22px; height: 22px; border-radius: 50%;
+  border: 0; cursor: pointer; padding: 0;
+  background: var(--c);
+  box-shadow: 0 0 0 1px var(--rule);
+  position: relative;
+}
+.pig[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--c); }
+.pig::after {
+  content: attr(data-name);
+  position: absolute; left: 30px; top: 50%; transform: translateY(-50%);
+  font-family: var(--f-brush); font-size: 15px; white-space: nowrap;
+  color: var(--ink); opacity: 0; pointer-events: none; transition: opacity 0.15s;
+}
+.pig:hover::after { opacity: 1; }
+.inkstone { display: grid; justify-items: center; gap: 4px; }
+.ink-well {
+  width: 18px; height: 86px;
+  border: 1px solid var(--ink-3);
+  border-radius: 9px;
+  overflow: hidden;
+  position: relative;
+}
+.ink-fill {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  height: 100%;
+  background: linear-gradient(to top, var(--ink), color-mix(in srgb, var(--ink) 70%, transparent));
+  transition: height 0.25s;
+}
+.inkstone.low .ink-well { border-color: var(--seal); animation: pulse 0.6s 2; }
+.ink-label { font-family: var(--f-brush); font-size: 18px; line-height: 1; }
+.ink-num { font-size: 11px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+@keyframes pulse { 50% { transform: scale(1.08); } }
+
+/* ---------- hanging scroll ---------- */
+.scroll {
+  position: absolute;
+  right: var(--gut-r);
+  top: max(16px, env(safe-area-inset-top, 0px));
+  bottom: calc(var(--river-h) + 30px + env(safe-area-inset-bottom, 0px));
+  width: 268px;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 0 10px;
+}
+.scroll::before, .scroll::after {
+  content: "";
+  position: absolute; left: -7px; right: -7px; height: 7px;
+  background: var(--rod);
+  border-radius: 4px;
+}
+.scroll::before { top: -4px; }
+.scroll::after { bottom: -4px; }
+.tabs { display: flex; gap: 2px; padding: 0 12px 8px; border-bottom: 1px solid var(--rule); }
+.tabs button {
+  flex: 1; border: 0; background: transparent; cursor: pointer;
+  font-family: var(--f-brush); font-size: 20px; padding: 4px 0;
+  color: var(--ink-3);
+  border-bottom: 2px solid transparent;
+}
+.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--seal); }
+.pane { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px 0; display: flex; flex-direction: column; gap: 10px; }
+.pane[hidden] { display: none !important; }
+.pane-actions { display: flex; gap: 8px; flex-wrap: wrap; padding-bottom: 6px; }
+.empty { color: var(--ink-3); line-height: 1.8; margin: 8px 0; font-size: 13px; }
+
+.codex { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.codex li {
+  display: grid;
+  grid-template-columns: 44px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 2px;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+.codex li:hover { background: var(--wash); }
+.codex li.on { border-color: var(--ink-3); background: var(--wash); }
+.codex canvas { width: 44px; height: 44px; display: block; }
+.cx-name { font-family: var(--f-brush); font-size: 19px; line-height: 1.1; display: block; }
+.cx-meta { font-size: 11px; color: var(--ink-3); letter-spacing: 0.04em; display: block; }
+.cx-count { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; min-width: 2.4em; }
+.cx-bar { display: block; height: 2px; margin-top: 3px; background: var(--c, var(--ink)); opacity: 0.75; }
+.tag {
+  display: inline-block; font-size: 10px; padding: 0 4px; margin-left: 4px;
+  border: 1px solid currentColor; border-radius: 2px; letter-spacing: 0.1em; vertical-align: 1px;
+}
+.tag.meat { color: var(--seal); }
+
+.chron { list-style: none; margin: 0; padding: 0 0 8px; display: grid; gap: 9px; }
+.chron li { font-size: 13px; line-height: 1.7; padding-left: 10px; border-left: 1px solid var(--rule); }
+.chron time { display: block; font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; letter-spacing: 0.1em; }
+.chron b { font-family: var(--f-brush); font-weight: 400; font-size: 16px; }
+
+.seal-count { margin: 0; font-size: 12px; color: var(--ink-2); letter-spacing: 0.1em; }
+.seals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 8px; padding-bottom: 10px; }
+.seal-card { display: grid; justify-items: center; gap: 3px; text-align: center; }
+.seal-card svg { width: 58px; height: 58px; }
+.seal-card .sn { font-family: var(--f-brush); font-size: 16px; }
+.seal-card .sd { font-size: 11px; color: var(--ink-3); line-height: 1.45; }
+.seal-card.locked svg { opacity: 0.28; }
+.seal-card.locked .sn { color: var(--ink-3); }
+
+.scroll-toggle { position: absolute; right: var(--gut-r); top: max(14px, env(safe-area-inset-top, 0px)); display: none; font-family: var(--f-brush); font-size: 20px; background: var(--slip); }
+
+/* ---------- river (handscroll of species) ---------- */
+.river {
+  position: absolute;
+  left: var(--gut);
+  right: var(--gut-r);
+  bottom: max(14px, env(safe-area-inset-bottom, 0px));
+  height: var(--river-h);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px;
+  padding: 8px 12px;
+}
+.river-chart { position: relative; min-width: 0; height: 100%; }
+.river-chart canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.river-label {
+  position: absolute; left: 0; top: 0;
+  font-family: var(--f-brush); font-size: 15px; color: var(--ink-2);
+  writing-mode: vertical-rl; letter-spacing: 0.2em; pointer-events: none;
+}
+.river-tip {
+  position: absolute; bottom: 100%; margin-bottom: 6px;
+  background: var(--slip-solid); border: 1px solid var(--rule);
+  padding: 4px 8px; font-size: 12px; white-space: nowrap; pointer-events: none;
+  transform: translateX(-50%);
+}
+.controls { display: grid; gap: 8px; align-content: center; justify-items: end; }
+.speed { display: flex; border: 1px solid var(--rule); border-radius: 2px; overflow: hidden; }
+.speed button {
+  border: 0; background: transparent; padding: 5px 10px; cursor: pointer;
+  font-variant-numeric: tabular-nums; min-width: 40px;
+}
+.speed button + button { border-left: 1px solid var(--rule); }
+.speed button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.ctl-row { display: flex; gap: 6px; }
+.ctl-row .btn { padding: 4px 9px; }
+
+/* ---------- drawing readout ---------- */
+.readout {
+  position: absolute;
+  left: 50%;
+  top: max(16px, env(safe-area-inset-top, 0px));
+  transform: translateX(-50%);
+  padding: 10px 14px 10px;
+  min-width: 330px;
+  pointer-events: none;
+  display: grid;
+  gap: 6px;
+}
+.ro-head { display: flex; align-items: baseline; gap: 10px; }
+.ro-name { font-family: var(--f-brush); font-size: 28px; line-height: 1; }
+.ro-diet { font-size: 12px; letter-spacing: 0.15em; color: var(--ink-2); }
+.ro-bars { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.bar { display: grid; gap: 3px; justify-items: center; }
+.bar .bk { font-family: var(--f-brush); font-size: 17px; line-height: 1; }
+.bar .bt { width: 100%; height: 5px; background: var(--wash); position: relative; overflow: hidden; border-radius: 1px; }
+.bar .bf { position: absolute; inset: 0 auto 0 0; background: var(--ink); transition: width 0.12s; }
+.ro-cost { font-size: 11px; color: var(--ink-3); letter-spacing: 0.08em; }
+
+/* ---------- inspector ---------- */
+.inspector {
+  position: absolute;
+  right: calc(var(--gut-r) + 284px);
+  bottom: calc(var(--river-h) + 30px + env(safe-area-inset-bottom, 0px));
+  width: 300px;
+  padding: 12px 14px;
+  display: grid;
+  gap: 10px;
+}
+.inspector .x { position: absolute; right: 4px; top: 4px; }
+.insp-head { display: grid; gap: 2px; padding-right: 26px; }
+.insp-name { font-family: var(--f-brush); font-size: 26px; line-height: 1.05; }
+.insp-meta { font-size: 12px; color: var(--ink-2); }
+.insp-body { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 10px; align-items: center; }
+.insp-body canvas { width: 120px; height: 120px; }
+.insp-facts { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; font-size: 12px; }
+.insp-facts dt { color: var(--ink-3); }
+.insp-facts dd { margin: 0; font-variant-numeric: tabular-nums; }
+.ebar { display: inline-block; width: 70px; height: 5px; background: var(--wash); vertical-align: middle; position: relative; }
+.ebar i { position: absolute; inset: 0 auto 0 0; background: var(--ink); }
+.insp-lineage { display: flex; align-items: center; justify-content: center; gap: 10px; border-top: 1px solid var(--rule); padding-top: 8px; }
+.insp-lineage figure { margin: 0; display: grid; justify-items: center; gap: 2px; }
+.insp-lineage canvas { width: 64px; height: 64px; }
+.insp-lineage figcaption { font-size: 11px; color: var(--ink-3); letter-spacing: 0.15em; }
+.insp-lineage .arrow { color: var(--ink-3); font-size: 20px; }
+.insp-actions { display: flex; gap: 8px; }
+.code {
+  width: 100%; font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 11px;
+  background: var(--wash); color: var(--ink); border: 1px solid var(--rule); padding: 6px; resize: vertical; word-break: break-all;
+}
+
+/* ---------- hint, toast, seal stamp ---------- */
+.hint, .toast {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  font-family: var(--f-brush); pointer-events: none; text-align: center;
+}
+.hint { top: 42%; font-size: 30px; color: var(--ink-2); animation: breathe 2.6s ease-in-out infinite; }
+.toast { top: 18%; font-size: 22px; padding: 6px 16px; background: var(--slip); border: 1px solid var(--rule); }
+@keyframes breathe { 50% { opacity: 0.35; } }
+.stamp-layer { position: absolute; inset: 0; pointer-events: none; }
+.stamp {
+  position: absolute; right: calc(var(--gut-r) + 300px); top: 22%;
+  display: grid; justify-items: center; gap: 6px;
+  animation: stamp 3.4s cubic-bezier(.2,.9,.3,1) forwards;
+}
+.stamp svg { width: 112px; height: 112px; filter: drop-shadow(0 2px 0 rgba(0,0,0,0.08)); }
+.stamp .st-name { font-family: var(--f-brush); font-size: 24px; }
+.stamp .st-desc { font-size: 12px; color: var(--ink-2); letter-spacing: 0.1em; }
+@keyframes stamp {
+  0% { opacity: 0; transform: scale(1.9) rotate(-9deg); }
+  12% { opacity: 1; transform: scale(0.94) rotate(-4deg); }
+  18% { transform: scale(1) rotate(-4deg); }
+  80% { opacity: 1; transform: scale(1) rotate(-4deg); }
+  100% { opacity: 0; transform: scale(1) rotate(-4deg) translateY(-12px); }
+}
+
+/* ---------- modals ---------- */
+.modal {
+  position: absolute; inset: 0;
+  display: grid; place-items: center;
+  padding: max(16px, env(safe-area-inset-top, 0px)) var(--gut-r) max(16px, env(safe-area-inset-bottom, 0px)) var(--gut);
+  background: color-mix(in srgb, var(--paper) 55%, transparent);
+  z-index: 20;
+}
+.sheet {
+  background: var(--slip-solid);
+  border: 1px solid var(--rule);
+  box-shadow: var(--shadow);
+  width: min(560px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  padding: 18px 20px;
+  display: grid;
+  gap: 12px;
+  position: relative;
+}
+.sheet.wide { width: min(1100px, 100%); }
+.sheet-head { display: flex; align-items: baseline; gap: 12px; }
+.sheet-head h2 { margin: 0; font-family: var(--f-brush); font-weight: 400; font-size: 30px; }
+.sheet-sub { color: var(--ink-3); font-size: 12px; flex: 1; }
+.sheet-note { margin: 0; line-height: 1.8; color: var(--ink-2); max-width: 60ch; }
+.sheet-err { margin: 0; color: var(--seal); }
+
+.intro-sheet {
+  width: min(880px, 100%);
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 26px;
+  padding: 28px 30px 26px;
+}
+.intro-title {
+  margin: 0;
+  font-family: var(--f-brush); font-weight: 400;
+  font-size: 92px; line-height: 1;
+  writing-mode: vertical-rl;
+  letter-spacing: 0.1em;
+  border-left: 1px solid var(--rule);
+  padding-left: 18px;
+  padding-bottom: 96px;
+  position: relative;
+}
+.intro-title::after {
+  content: "一笔一命";
+  position: absolute; bottom: 0; left: calc(50% + 9px); transform: translateX(-50%);
+  writing-mode: vertical-rl;
+  font-size: 14px; letter-spacing: 0.3em;
+  background: var(--seal); color: var(--seal-ink);
+  padding: 6px 3px; border-radius: 2px;
+  font-family: var(--f-brush);
+}
+.intro-body { display: grid; gap: 14px; align-content: start; min-width: 0; }
+.intro-lede { margin: 0; font-size: 15px; line-height: 1.9; max-width: 46ch; }
+.laws { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.laws li { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 8px; align-items: center; }
+.laws canvas { width: 56px; height: 56px; }
+.law-k { font-family: var(--f-brush); font-size: 19px; display: block; line-height: 1.1; }
+.law-d { font-size: 12px; color: var(--ink-2); line-height: 1.5; display: block; }
+.intro-actions { display: flex; gap: 10px; flex-wrap: wrap; padding-top: 4px; }
+.intro-actions .btn { font-size: 16px; padding: 8px 20px; font-family: var(--f-brush); letter-spacing: 0.2em; }
+
+.phylo-wrap { overflow: auto; max-height: 72vh; border-top: 1px solid var(--rule); }
+.phylo-wrap canvas { display: block; }
+.mount-wrap { overflow: auto; max-height: 72vh; display: grid; place-items: center; }
+.mount-wrap img { max-width: 100%; height: auto; display: block; box-shadow: var(--shadow); }
+
+/* ---------- small screens ---------- */
+@media (max-width: 760px) {
+  :root { --river-h: 64px; }
+  .mast-title { font-size: 30px; }
+  .mast-sub { display: none; }
+  .mast-stats { gap: 10px; }
+  .mast-stats dd { font-size: 15px; }
+  .rack {
+    top: auto; transform: none;
+    bottom: calc(var(--river-h) + 26px + env(safe-area-inset-bottom, 0px));
+    left: var(--gut); right: var(--gut-r);
+    width: auto;
+    grid-auto-flow: column;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    padding: 6px 8px;
+  }
+  .tools { grid-auto-flow: column; }
+  .tool { width: 46px; height: 46px; }
+  .tool .glyph { font-size: 24px; }
+  .pigments { grid-template-columns: repeat(6, 20px); gap: 6px; justify-content: center; }
+  .pig { width: 20px; height: 20px; }
+  .pig::after { display: none; }
+  .ink-well { width: 60px; height: 14px; }
+  .ink-fill { height: 100% !important; width: var(--ink-w, 100%); right: auto; top: 0; }
+  .inkstone { grid-auto-flow: column; align-items: center; gap: 6px; }
+  .ink-num { display: none; }
+  .scroll { display: none; left: var(--gut); right: var(--gut-r); width: auto; top: calc(max(14px, env(safe-area-inset-top, 0px)) + 52px); bottom: calc(var(--river-h) + 100px + env(safe-area-inset-bottom, 0px)); z-index: 5; }
+  .scroll.open { display: flex; }
+  .scroll-toggle { display: block; }
+  .river { grid-template-columns: 1fr; padding: 6px 8px; }
+  .river-chart { display: none; }
+  .controls { grid-auto-flow: column; justify-content: space-between; align-items: center; }
+  .speed button { min-width: 34px; padding: 4px 6px; }
+  .ctl-row .btn { padding: 4px 7px; }
+  .readout { min-width: 0; width: calc(100% - 32px); top: calc(max(14px, env(safe-area-inset-top, 0px)) + 66px); }
+  .ro-name { font-size: 22px; }
+  .inspector { right: var(--gut-r); left: var(--gut); width: auto; bottom: calc(var(--river-h) + 92px + env(safe-area-inset-bottom, 0px)); }
+  .insp-body { grid-template-columns: 96px minmax(0, 1fr); }
+  .insp-body canvas { width: 96px; height: 96px; }
+  .stamp { right: 50%; transform: translateX(50%); }
+  .intro-sheet { grid-template-columns: 1fr; gap: 14px; padding: 20px 18px; }
+  .intro-title { writing-mode: horizontal-tb; font-size: 52px; border-left: 0; padding-left: 0; }
+  .intro-title { padding-bottom: 0; }
+  .intro-title::after { position: static; transform: none; display: inline-block; writing-mode: horizontal-tb; font-size: 12px; padding: 3px 6px; margin-left: 10px; vertical-align: middle; }
+  .laws { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 1100px) and (min-width: 761px) {
+  .laws { grid-template-columns: 1fr 1fr; }
+  .inspector { right: var(--gut-r); bottom: auto; top: 50%; transform: translateY(-50%); z-index: 4; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hint { animation: none; }
+  .stamp { animation-duration: 0.01s; animation-delay: 0s; }
+}
+
+</style>
+<div id="app">
+  <canvas id="stage" aria-label="画纸：按住拖动落下一笔，这一笔会活过来"></canvas>
+
+  <header class="mast">
+    <h1 class="mast-title">墨迹生态</h1>
+    <p class="mast-sub">一笔一命 · 起笔为首，收锋为尾</p>
+    <dl class="mast-stats">
+      <div><dt>光阴</dt><dd id="st-time">00:00</dd></div>
+      <div><dt>生灵</dt><dd id="st-pop">0</dd></div>
+      <div><dt>物种</dt><dd id="st-sp">0</dd></div>
+      <div><dt>传代</dt><dd id="st-gen">0</dd></div>
+    </dl>
+  </header>
+
+  <nav class="rack" aria-label="笔架">
+    <div class="tools" role="group" aria-label="工具">
+      <button class="tool" data-tool="brush" aria-pressed="true" title="落笔：画一笔，生一命（1）"><span class="glyph">笔</span><span class="tool-name">落笔</span></button>
+      <button class="tool" data-tool="moss" aria-pressed="false" title="撒苔：拖动撒下苔点，喂养食草的生灵（2）"><span class="glyph">苔</span><span class="tool-name">撒苔</span></button>
+      <button class="tool" data-tool="look" aria-pressed="false" title="观察：点选一只生灵，看它的笔相与来历（3）"><span class="glyph">观</span><span class="tool-name">观察</span></button>
+      <button class="tool" data-tool="wash" aria-pressed="false" title="涤荡：按住以清水洗去一片，制造天择（4）"><span class="glyph">涤</span><span class="tool-name">涤荡</span></button>
+    </div>
+    <div class="pigments" role="group" aria-label="墨色" id="pigments"></div>
+    <div class="inkstone" title="砚中墨量：落笔耗墨，生态越繁盛，墨回得越快">
+      <div class="ink-well" aria-hidden="true"><div class="ink-fill" id="inkFill"></div></div>
+      <span class="ink-label">砚</span>
+      <span class="ink-num" id="inkNum">100</span>
+    </div>
+  </nav>
+
+  <aside class="scroll" id="scroll" aria-label="卷轴">
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabbtn-codex" aria-selected="true" data-tab="codex">图鉴</button>
+      <button role="tab" id="tabbtn-chron" aria-selected="false" data-tab="chron">纪事</button>
+      <button role="tab" id="tabbtn-seals" aria-selected="false" data-tab="seals">印谱</button>
+    </div>
+    <section class="pane" id="pane-codex" role="tabpanel" aria-labelledby="tabbtn-codex">
+      <ol class="codex" id="codex"></ol>
+      <p class="empty" id="codexEmpty">纸上尚无生灵。<br>选一种墨色，在纸上画一笔。</p>
+      <div class="pane-actions">
+        <button class="btn" id="btnPhylo">谱系树</button>
+        <button class="btn" id="btnImport">引种笔码</button>
+      </div>
+    </section>
+    <section class="pane" id="pane-chron" role="tabpanel" aria-labelledby="tabbtn-chron" hidden>
+      <ol class="chron" id="chron"></ol>
+    </section>
+    <section class="pane" id="pane-seals" role="tabpanel" aria-labelledby="tabbtn-seals" hidden>
+      <p class="seal-count" id="sealCount"></p>
+      <div class="seals" id="seals"></div>
+    </section>
+  </aside>
+  <button class="scroll-toggle btn" id="scrollToggle" aria-controls="scroll" aria-expanded="false">卷</button>
+
+  <footer class="river">
+    <div class="river-chart">
+      <span class="river-label">物种长河</span>
+      <canvas id="riverCv" aria-label="各物种数量随光阴的变化"></canvas>
+      <div class="river-tip" id="riverTip" hidden></div>
+    </div>
+    <div class="controls">
+      <div class="speed" role="group" aria-label="光阴流速">
+        <button data-speed="0" aria-pressed="false" title="停（空格）">停</button>
+        <button data-speed="1" aria-pressed="true" title="一倍">1×</button>
+        <button data-speed="3" aria-pressed="false" title="三倍">3×</button>
+        <button data-speed="10" aria-pressed="false" title="十倍">10×</button>
+      </div>
+      <div class="ctl-row">
+        <button class="btn" id="btnSound" aria-pressed="false" title="琴声">声</button>
+        <button class="btn" id="btnTheme" title="宣纸 / 磁青纸">夜</button>
+        <button class="btn" id="btnMount" title="把此刻的画面装裱成卷">装裱</button>
+        <button class="btn" id="btnHelp" title="笔法说明">笔法</button>
+      </div>
+    </div>
+  </footer>
+
+  <div class="readout" id="readout" hidden>
+    <div class="ro-head">
+      <span class="ro-name" id="roName">—</span>
+      <span class="ro-diet" id="roDiet"></span>
+    </div>
+    <div class="ro-bars" id="roBars"></div>
+    <div class="ro-cost" id="roCost"></div>
+  </div>
+
+  <div class="inspector" id="inspector" hidden>
+    <button class="x" id="inspClose" aria-label="关闭">×</button>
+    <div class="insp-head">
+      <span class="insp-name" id="inName"></span>
+      <span class="insp-meta" id="inMeta"></span>
+    </div>
+    <div class="insp-body">
+      <canvas id="inRadar" width="150" height="150" aria-label="六维笔相"></canvas>
+      <dl class="insp-facts" id="inFacts"></dl>
+    </div>
+    <div class="insp-lineage">
+      <figure><canvas id="inFounder"></canvas><figcaption>始祖</figcaption></figure>
+      <span class="arrow" aria-hidden="true">⟶</span>
+      <figure><canvas id="inSelf"></canvas><figcaption id="inSelfCap">此身</figcaption></figure>
+    </div>
+    <div class="insp-actions">
+      <button class="btn" id="inTrace">标出同族</button>
+      <button class="btn" id="inCopy">抄录笔码</button>
+    </div>
+    <textarea id="inCode" class="code" readonly hidden aria-label="笔码"></textarea>
+  </div>
+
+  <div class="hint" id="hint" hidden>在纸上按住，画下一笔</div>
+  <div class="toast" id="toast" hidden></div>
+  <div class="stamp-layer" id="stampLayer" aria-live="polite"></div>
+
+  <div class="modal" id="intro" role="dialog" aria-modal="true" aria-labelledby="introTitle">
+    <div class="sheet intro-sheet">
+      <h2 class="intro-title" id="introTitle">墨迹生态</h2>
+      <div class="intro-body">
+        <p class="intro-lede">你画下的每一笔，都会活过来。<br>笔怎么走，它就长成什么样：会觅食，会繁衍，会变异。传上几十代，就分化出你从没画过的物种。</p>
+        <ol class="laws" id="laws"></ol>
+        <div class="intro-actions">
+          <button class="btn primary" id="btnDemo">看一场演化</button>
+          <button class="btn" id="btnStart">自己落笔</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="phylo" role="dialog" aria-modal="true" aria-labelledby="phyloTitle" hidden>
+    <div class="sheet wide">
+      <div class="sheet-head"><h2 id="phyloTitle">谱系树</h2><span class="sheet-sub" id="phyloSub"></span><button class="x" data-close aria-label="关闭">×</button></div>
+      <div class="phylo-wrap"><canvas id="phyloCv"></canvas></div>
+    </div>
+  </div>
+
+  <div class="modal" id="mount" role="dialog" aria-modal="true" aria-labelledby="mountTitle" hidden>
+    <div class="sheet wide">
+      <div class="sheet-head"><h2 id="mountTitle">装裱</h2><span class="sheet-sub">右键或长按画卷即可保存</span><button class="x" data-close aria-label="关闭">×</button></div>
+      <div class="mount-wrap"><img id="mountImg" alt="此刻的生态画卷"></div>
+      <div class="pane-actions" id="mountActions"></div>
+    </div>
+  </div>
+
+  <div class="modal" id="codeModal" role="dialog" aria-modal="true" aria-labelledby="codeTitle" hidden>
+    <div class="sheet">
+      <div class="sheet-head"><h2 id="codeTitle">引种笔码</h2><button class="x" data-close aria-label="关闭">×</button></div>
+      <p class="sheet-note">粘贴别人抄录给你的笔码（以 INK1. 开头），这只生灵就会出现在你的纸上，成为一个新物种的始祖。</p>
+      <textarea id="codeInput" class="code" rows="4" placeholder="INK1.…"></textarea>
+      <p class="sheet-err" id="codeErr" hidden></p>
+      <div class="pane-actions"><button class="btn primary" id="codeGo">引入</button></div>
+    </div>
+  </div>
+</div>
+
+<script>
+window.INK_ARTIFACT = true;
+/* ---- js/util.js ---- */
+/* 墨迹生态 · util — math, seeded randomness, gradient noise, colour helpers.
+ * Plain script: attaches to the global `Ink` namespace so it runs from file://,
+ * inside an artifact, and under Node (for the headless simulation tests). */
+(function (G) {
+  'use strict';
+  const Ink = G.Ink || (G.Ink = {});
+
+  const TAU = Math.PI * 2;
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const smoothstep = (a, b, x) => {
+    const t = clamp((x - a) / (b - a), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+  const wrapAngle = (a) => {
+    a = (a + Math.PI) % TAU;
+    if (a < 0) a += TAU;
+    return a - Math.PI;
+  };
+  const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
+  const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+  /* ---------- seeded RNG (mulberry32) ---------- */
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  let _rand = Math.random;
+  const rand = () => _rand();
+  const setSeed = (s) => { _rand = mulberry32(s); };
+  const range = (a, b) => a + (b - a) * _rand();
+  const pick = (arr) => arr[(_rand() * arr.length) | 0];
+  let _spare = null;
+  function gauss() {
+    if (_spare !== null) { const s = _spare; _spare = null; return s; }
+    let u = 0, v = 0;
+    while (u === 0) u = _rand();
+    v = _rand();
+    const m = Math.sqrt(-2 * Math.log(u));
+    _spare = m * Math.sin(TAU * v);
+    return m * Math.cos(TAU * v);
+  }
+  /* deterministic small hash for names / per-plant variety */
+  function hash32(n) {
+    n = Math.imul(n ^ (n >>> 16), 0x45d9f3b);
+    n = Math.imul(n ^ (n >>> 16), 0x45d9f3b);
+    return (n ^ (n >>> 16)) >>> 0;
+  }
+
+  /* ---------- 3D gradient noise (improved Perlin) ---------- */
+  const perm = new Uint8Array(512);
+  (function initPerm() {
+    const r = mulberry32(20261127);
+    const p = new Uint8Array(256);
+    for (let i = 0; i < 256; i++) p[i] = i;
+    for (let i = 255; i > 0; i--) {
+      const j = (r() * (i + 1)) | 0;
+      const t = p[i]; p[i] = p[j]; p[j] = t;
+    }
+    for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
+  })();
+  const fade = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+  function grad(h, x, y, z) {
+    const g = h & 15;
+    const u = g < 8 ? x : y;
+    const v = g < 4 ? y : g === 12 || g === 14 ? x : z;
+    return ((g & 1) ? -u : u) + ((g & 2) ? -v : v);
+  }
+  function noise3(x, y, z) {
+    const X = Math.floor(x) & 255, Y = Math.floor(y) & 255, Z = Math.floor(z) & 255;
+    x -= Math.floor(x); y -= Math.floor(y); z -= Math.floor(z);
+    const u = fade(x), v = fade(y), w = fade(z);
+    const A = perm[X] + Y, AA = perm[A] + Z, AB = perm[A + 1] + Z;
+    const B = perm[X + 1] + Y, BA = perm[B] + Z, BB = perm[B + 1] + Z;
+    return lerp(
+      lerp(lerp(grad(perm[AA], x, y, z), grad(perm[BA], x - 1, y, z), u),
+           lerp(grad(perm[AB], x, y - 1, z), grad(perm[BB], x - 1, y - 1, z), u), v),
+      lerp(lerp(grad(perm[AA + 1], x, y, z - 1), grad(perm[BA + 1], x - 1, y, z - 1), u),
+           lerp(grad(perm[AB + 1], x, y - 1, z - 1), grad(perm[BB + 1], x - 1, y - 1, z - 1), u), v),
+      w);
+  }
+  /* fractal noise mapped roughly into 0..1 */
+  function fbm01(x, y, z) {
+    const n = noise3(x, y, z) * 0.62 + noise3(x * 2.03, y * 2.03, z * 1.7) * 0.28 + noise3(x * 4.1, y * 4.1, z * 2.3) * 0.1;
+    return clamp(0.5 + n * 0.9, 0, 1);
+  }
+
+  /* ---------- colour ---------- */
+  const hsl = (h, s, l, a) =>
+    a === undefined || a >= 1
+      ? `hsl(${h.toFixed(1)} ${s.toFixed(1)}% ${l.toFixed(1)}%)`
+      : `hsl(${h.toFixed(1)} ${s.toFixed(1)}% ${l.toFixed(1)}% / ${a.toFixed(3)})`;
+
+  /* time formatting for the in-world clock: 光阴 mm:ss */
+  function fmtTime(sec) {
+    sec = Math.max(0, Math.floor(sec));
+    const m = Math.floor(sec / 60), s = sec % 60;
+    return `${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
+  }
+  const CN_DIGITS = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+  /* 1..9999 → 中文数字 (used in the chronicle and the mounted scroll) */
+  function cnNum(n) {
+    n = Math.floor(n);
+    if (n <= 0) return '零';
+    if (n < 10) return CN_DIGITS[n];
+    if (n < 20) return '十' + (n % 10 ? CN_DIGITS[n % 10] : '');
+    const units = ['', '十', '百', '千'];
+    const s = String(Math.min(n, 9999));
+    let out = '', zero = false;
+    for (let i = 0; i < s.length; i++) {
+      const d = +s[i], u = units[s.length - 1 - i];
+      if (d === 0) { zero = true; continue; }
+      if (zero && out) out += '零';
+      zero = false;
+      out += CN_DIGITS[d] + u;
+    }
+    return out;
+  }
+
+  Ink.util = {
+    TAU, clamp, lerp, smoothstep, wrapAngle, easeOutCubic, easeInOut,
+    mulberry32, rand, setSeed, range, pick, gauss, hash32,
+    noise3, fbm01, hsl, fmtTime, cnNum,
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+/* ---- js/genome.js ---- */
+/* 墨迹生态 · genome — a brush stroke *is* the genome.
+ *
+ * A genome is the stroke itself: N body points in a normalised local frame
+ * (head = where the brush first touched, facing +x, max radius 1), an ink-width
+ * per point (how slowly the brush moved / where it rested), and a body radius.
+ * Every trait is *read off the shape*, so mutation and crossover only ever edit
+ * the stroke and the creature's abilities drift together with its looks.
+ *
+ *   fast stroke  → thin line        → 迅 swift
+ *   resting brush → ink pool         → 觉 sense organs (eyes)
+ *   sharp corners → fangs            → 牙 fang / carnivory
+ *   head meets tail → closed ring    → 甲 shell
+ *   meandering line → many turns     → 敏 agile
+ *   large gesture → big body         → 体 size
+ */
+(function (G) {
+  'use strict';
+  const Ink = G.Ink;
+  const U = Ink.util;
+  const { clamp, lerp, rand, gauss, smoothstep } = U;
+
+  const N = 32;            // body points per creature
+  const MIN_STROKE = 26;   // px; shorter strokes are just a dab of ink
+
+  const TRAITS = [
+    ['swift', '迅', '笔疾线细，游速快'],
+    ['agile', '敏', '线条蜿蜒，转身灵'],
+    ['fang', '牙', '折笔生棱，善捕食'],
+    ['shell', '甲', '首尾相合，生甲壳'],
+    ['sense', '觉', '驻笔成池，目力远'],
+    ['size', '体', '笔势越大，身躯越大'],
+  ];
+
+  /* ------------------------------------------------------------------
+   * Stroke binning: split a raw pointer trace into n equal arc-length bins,
+   * measure how long the brush lingered in each, and turn that into ink width.
+   * raw: [{x, y, t(ms), p(pressure 0..1 or 0 when unknown)}]
+   * ------------------------------------------------------------------ */
+  function binStroke(raw, n) {
+    const m = raw.length;
+    if (m < 2) return null;
+    const cum = new Float64Array(m);
+    for (let i = 1; i < m; i++) cum[i] = cum[i - 1] + Math.hypot(raw[i].x - raw[i - 1].x, raw[i].y - raw[i - 1].y);
+    const L = cum[m - 1];
+    if (L < 2) return null;
+    const binLen = L / n;
+    const binT = new Float64Array(n), still = new Float64Array(n);
+    const pSum = new Float64Array(n), pCnt = new Float64Array(n);
+    let hasPressure = false;
+    for (let i = 1; i < m; i++) {
+      const ds = cum[i] - cum[i - 1];
+      const dt = clamp(raw[i].t - raw[i - 1].t, 0, 2500);
+      if (ds < 1.5) {
+        const b = Math.min(n - 1, Math.floor(cum[i] / binLen));
+        still[b] += dt;
+        binT[b] += dt;
+      } else {
+        const s0 = cum[i - 1], s1 = cum[i];
+        const b0 = Math.min(n - 1, Math.floor(s0 / binLen)), b1 = Math.min(n - 1, Math.floor(s1 / binLen));
+        for (let b = b0; b <= b1; b++) {
+          const ov = Math.min(s1, (b + 1) * binLen) - Math.max(s0, b * binLen);
+          if (ov > 0) binT[b] += (dt * ov) / ds;
+        }
+      }
+      const p = raw[i].p;
+      if (p > 0 && p < 1) hasPressure = true;
+      const b = Math.min(n - 1, Math.floor(cum[i] / binLen));
+      pSum[b] += p || 0.5; pCnt[b]++;
+    }
+    // positions at bin centres
+    const xs = new Float32Array(n), ys = new Float32Array(n);
+    let j = 1;
+    for (let b = 0; b < n; b++) {
+      const s = (b + 0.5) * binLen;
+      while (j < m - 1 && cum[j] < s) j++;
+      const sA = cum[j - 1], sB = cum[j];
+      const t = sB > sA ? (s - sA) / (sB - sA) : 0;
+      xs[b] = lerp(raw[j - 1].x, raw[j].x, t);
+      ys[b] = lerp(raw[j - 1].y, raw[j].y, t);
+    }
+    // ink width: slow brush → wide, resting brush → ink pool
+    const base = new Float32Array(n), pool = new Float32Array(n), ws = new Float32Array(n);
+    for (let b = 0; b < n; b++) {
+      const pace = binT[b] / binLen; // ms per px
+      base[b] = 0.2 + 0.3 * Math.log10(1 + pace);
+      pool[b] = clamp(still[b] / 900, 0, 0.85) * 0.9;
+      if (hasPressure && pCnt[b]) base[b] *= 0.55 + 0.9 * (pSum[b] / pCnt[b]);
+    }
+    for (let b = 0; b < n; b++) {
+      const a = Math.max(0, b - 1), c = Math.min(n - 1, b + 1);
+      const bw = 0.25 * base[a] + 0.5 * base[b] + 0.25 * base[c];
+      const pw = 0.2 * pool[a] + 0.6 * pool[b] + 0.2 * pool[c];
+      ws[b] = clamp(bw + pw, 0.18, 1.45);
+    }
+    return { xs, ys, ws, L };
+  }
+
+  /* drawn extent (px) → body radius (px) */
+  const bodyRadius = (extent) => clamp(8 + 2.2 * Math.sqrt(extent), 11, 46);
+
+  /* Put points into the creature frame: centroid at origin, head (index 0)
+   * pointing along +x, furthest point at radius 1. */
+  function normalize(xs, ys, ws, R) {
+    const n = xs.length;
+    let cx = 0, cy = 0;
+    for (let i = 0; i < n; i++) { cx += xs[i]; cy += ys[i]; }
+    cx /= n; cy /= n;
+    let hx = xs[0] - cx, hy = ys[0] - cy;
+    if (Math.hypot(hx, hy) < 1e-4) { hx = xs[0] - xs[1]; hy = ys[0] - ys[1]; }
+    const ang = Math.atan2(hy, hx);
+    const co = Math.cos(-ang), si = Math.sin(-ang);
+    const s = new Float32Array(n * 2);
+    let maxR = 1e-6;
+    for (let i = 0; i < n; i++) {
+      const x = xs[i] - cx, y = ys[i] - cy;
+      const rx = x * co - y * si, ry = x * si + y * co;
+      s[2 * i] = rx; s[2 * i + 1] = ry;
+      maxR = Math.max(maxR, Math.hypot(rx, ry));
+    }
+    for (let i = 0; i < n * 2; i++) s[i] /= maxR;
+    const g = { s, w: Float32Array.from(ws), R, extent: maxR, angle: ang, cx, cy };
+    g.tr = analyze(g);
+    return g;
+  }
+
+  function fromStroke(raw) {
+    const b = binStroke(raw, N);
+    if (!b || b.L < MIN_STROKE) return null;
+    let cx = 0, cy = 0;
+    for (let i = 0; i < N; i++) { cx += b.xs[i]; cy += b.ys[i]; }
+    cx /= N; cy /= N;
+    let ext = 0;
+    for (let i = 0; i < N; i++) ext = Math.max(ext, Math.hypot(b.xs[i] - cx, b.ys[i] - cy));
+    const g = normalize(b.xs, b.ys, b.ws, bodyRadius(ext));
+    g.drawn = { xs: b.xs, ys: b.ys, ws: b.ws }; // screen-space copy for the birth animation
+    return g;
+  }
+
+  /* re-space points evenly along the body after an edit */
+  function resampleEven(s, w) {
+    const n = w.length;
+    const cum = new Float64Array(n);
+    for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + Math.hypot(s[2 * i] - s[2 * i - 2], s[2 * i + 1] - s[2 * i - 1]);
+    const L = cum[n - 1] || 1;
+    const xs = new Float32Array(n), ys = new Float32Array(n), ws = new Float32Array(n);
+    let j = 1;
+    for (let k = 0; k < n; k++) {
+      const d = (k / (n - 1)) * L;
+      while (j < n - 1 && cum[j] < d) j++;
+      const a = cum[j - 1], b = cum[j];
+      const t = b > a ? clamp((d - a) / (b - a), 0, 1) : 0;
+      xs[k] = lerp(s[2 * j - 2], s[2 * j], t);
+      ys[k] = lerp(s[2 * j - 1], s[2 * j + 1], t);
+      ws[k] = lerp(w[j - 1], w[j], t);
+    }
+    return { xs, ys, ws };
+  }
+
+  /* ------------------------------------------------------------------
+   * Reading traits off the shape
+   * ------------------------------------------------------------------ */
+  function analyze(g) {
+    const s = g.s, w = g.w, n = w.length;
+    let L = 0;
+    const segA = new Float32Array(n - 1);
+    for (let i = 0; i < n - 1; i++) {
+      const dx = s[2 * i + 2] - s[2 * i], dy = s[2 * i + 3] - s[2 * i + 1];
+      L += Math.hypot(dx, dy);
+      segA[i] = Math.atan2(dy, dx);
+    }
+    const th = new Float32Array(n); // turning angle at interior vertex i
+    let curv = 0, net = 0, signCh = 0, lastSign = 0;
+    for (let i = 1; i < n - 1; i++) {
+      const t = U.wrapAngle(segA[i] - segA[i - 1]);
+      th[i] = t;
+      curv += Math.abs(t);
+      net += t;
+      if (Math.abs(t) > 0.12) {
+        const sg = t > 0 ? 1 : -1;
+        if (lastSign && sg !== lastSign) signCh++;
+        lastSign = sg;
+      }
+    }
+    // corners: turning concentrated at one or two vertices, straight on either side
+    const cs = new Float32Array(n);
+    for (let i = 1; i < n - 1; i++) {
+      const paired = i + 1 < n - 1 && Math.sign(th[i + 1]) === Math.sign(th[i]);
+      const pair = paired ? th[i] + th[i + 1] : th[i];
+      // a real corner turns at one vertex; a smooth crest spreads it evenly over two
+      const peak = paired ? Math.max(Math.abs(th[i]), Math.abs(th[i + 1])) / (Math.abs(pair) || 1) : 1;
+      const around = Math.abs(th[Math.max(1, i - 2)] || 0) + Math.abs(th[Math.min(n - 2, i + 3)] || 0);
+      cs[i] = Math.abs(pair) * (0.55 + 0.45 * peak) - 1.1 * around;
+    }
+    let corners = 0, cornerStr = 0, lastCorner = -9;
+    for (let i = 1; i < n - 1; i++) {
+      if (cs[i] > 0.95 && cs[i] >= cs[i - 1] && cs[i] >= cs[i + 1] && i - lastCorner > 1) {
+        corners++;
+        cornerStr += Math.min(cs[i] - 0.95, 1.6);
+        lastCorner = i;
+      }
+    }
+    const dEnd = Math.hypot(s[0] - s[2 * n - 2], s[1] - s[2 * n - 1]);
+    const closed = curv > 4.3 && Math.abs(net) > 3.5 ? clamp(1 - (dEnd - 0.15) / 0.55, 0, 1) : 0;
+    // elongation via PCA
+    let mx = 0, my = 0;
+    for (let i = 0; i < n; i++) { mx += s[2 * i]; my += s[2 * i + 1]; }
+    mx /= n; my /= n;
+    let sxx = 0, syy = 0, sxy = 0;
+    for (let i = 0; i < n; i++) {
+      const x = s[2 * i] - mx, y = s[2 * i + 1] - my;
+      sxx += x * x; syy += y * y; sxy += x * y;
+    }
+    const tr = sxx + syy, det = sxx * syy - sxy * sxy;
+    const disc = Math.sqrt(Math.max(0, (tr * tr) / 4 - det));
+    const l1 = tr / 2 + disc, l2 = Math.max(0, tr / 2 - disc);
+    const elong = l1 > 0 ? 1 - Math.sqrt(l2 / l1) : 0;
+    // ink pools
+    let meanW = 0;
+    for (let i = 0; i < n; i++) meanW += w[i];
+    meanW /= n;
+    const pools = [];
+    for (let i = 0; i < n; i++) {
+      const a = w[Math.max(0, i - 1)], b = w[Math.min(n - 1, i + 1)];
+      if (w[i] > 0.78 && w[i] >= a && w[i] >= b && (!pools.length || i - pools[pools.length - 1] > 2)) pools.push(i);
+    }
+
+    const swift = clamp(1.18 - meanW * 1.3, 0, 1) * (0.55 + 0.45 * elong);
+    const agile = clamp(0.08 + signCh * 0.085 + (curv - cornerStr) * 0.055, 0, 1);
+    const fang = clamp(cornerStr * 0.5 + corners * 0.12, 0, 1);
+    const shell = clamp(closed * 0.9 + clamp(meanW - 0.55, 0, 0.5) * 0.4, 0, 1);
+    const sense = clamp(0.1 + pools.length * 0.27 + clamp(meanW - 0.3, 0, 0.6) * 0.25, 0, 1);
+    const size = clamp((g.R - 11) / 35, 0, 1);
+    const diet = smoothstep(0.3, 0.9, fang);
+    return { swift, agile, fang, shell, sense, size, diet, closed, elong, pools, corners, curv, meanW, L };
+  }
+
+  const TRAIT_KEYS = TRAITS.map((t) => t[0]);
+  function traitDist(a, b) {
+    let d = 0;
+    for (const k of TRAIT_KEYS) { const e = a[k] - b[k]; d += e * e; }
+    return Math.sqrt(d / TRAIT_KEYS.length);
+  }
+  /* shape distance in the normalised frame (mirror-insensitive) */
+  function shapeDist(a, b) {
+    const n = a.w.length;
+    let d1 = 0, d2 = 0;
+    for (let i = 0; i < n; i++) {
+      const ax = a.s[2 * i], ay = a.s[2 * i + 1], bx = b.s[2 * i], by = b.s[2 * i + 1];
+      d1 += Math.hypot(ax - bx, ay - by);
+      d2 += Math.hypot(ax - bx, ay + by);
+    }
+    return Math.min(d1, d2) / n;
+  }
+  const genomeDist = (a, b) => traitDist(a.tr, b.tr) * 0.75 + shapeDist(a, b) * 0.25;
+
+  /* ------------------------------------------------------------------
+   * Mutation & crossover: edits to the stroke itself
+   * ------------------------------------------------------------------ */
+  function normalAt(s, i, n) {
+    const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
+    const tx = s[2 * b] - s[2 * a], ty = s[2 * b + 1] - s[2 * a + 1];
+    const l = Math.hypot(tx, ty) || 1;
+    return [-ty / l, tx / l];
+  }
+
+  function mutate(g, rate) {
+    rate = rate === undefined ? 1 : rate;
+    const n = g.w.length;
+    const s = Float32Array.from(g.s), w = Float32Array.from(g.w);
+    let R = g.R;
+    // 1. gentle bends: gaussian bumps along the body normal
+    const bumps = 1 + (rand() < 0.45 ? 1 : 0);
+    for (let k = 0; k < bumps; k++) {
+      const c = rand() * (n - 1), sig = 1.5 + rand() * 4.5, amp = gauss() * 0.075 * rate;
+      const off = new Float32Array(n * 2);
+      for (let i = 0; i < n; i++) {
+        const f = Math.exp(-((i - c) * (i - c)) / (2 * sig * sig));
+        const [nx, ny] = normalAt(s, i, n);
+        off[2 * i] = nx * amp * f; off[2 * i + 1] = ny * amp * f;
+      }
+      for (let i = 0; i < n * 2; i++) s[i] += off[i];
+    }
+    // 2. a new corner
+    if (rand() < 0.13 * rate) {
+      const i = 2 + ((rand() * (n - 4)) | 0);
+      const amp = (rand() < 0.5 ? -1 : 1) * (0.16 + 0.16 * rand());
+      const [nx, ny] = normalAt(s, i, n);
+      for (let j = Math.max(0, i - 1); j <= Math.min(n - 1, i + 1); j++) {
+        const f = j === i ? 1 : 0.25;
+        s[2 * j] += nx * amp * f; s[2 * j + 1] += ny * amp * f;
+      }
+    }
+    // 3. smoothing a stretch of the body (rounds corners off)
+    if (rand() < 0.13 * rate) {
+      const a = (rand() * (n - 8)) | 0, b = Math.min(n - 2, a + 6 + ((rand() * 8) | 0));
+      for (let it = 0; it < 2; it++) {
+        for (let i = Math.max(1, a); i <= b; i++) {
+          s[2 * i] = lerp(s[2 * i], (s[2 * i - 2] + s[2 * i + 2]) / 2, 0.5);
+          s[2 * i + 1] = lerp(s[2 * i + 1], (s[2 * i - 1] + s[2 * i + 3]) / 2, 0.5);
+        }
+      }
+    }
+    // 4. stretch / squash
+    if (rand() < 0.1 * rate) {
+      const ax = rand() < 0.5 ? 0 : 1, f = 1 + gauss() * 0.12;
+      for (let i = 0; i < n; i++) s[2 * i + ax] *= f;
+    }
+    // 5. tail drifting toward / away from the head (opens or closes rings)
+    if (rand() < 0.09 * rate) {
+      const f = (rand() < 0.5 ? 1 : -0.6) * (0.12 + 0.2 * rand());
+      for (let k = 0; k < 7; k++) {
+        const i = n - 1 - k, r = f * (1 - k / 7);
+        s[2 * i] = lerp(s[2 * i], s[0], r);
+        s[2 * i + 1] = lerp(s[2 * i + 1], s[1], r);
+      }
+    }
+    // 6. ink: per-point jitter, global drift, pools appearing / drying up
+    const drift = Math.exp(gauss() * 0.06 * rate);
+    for (let i = 0; i < n; i++) w[i] = w[i] * drift * Math.exp(gauss() * 0.05 * rate);
+    if (rand() < 0.11 * rate) {
+      const c = rand() * (n - 1);
+      for (let i = 0; i < n; i++) w[i] += 0.38 * Math.exp(-((i - c) * (i - c)) / 1.4);
+    }
+    if (rand() < 0.1 * rate) {
+      for (let i = 0; i < n; i++) if (w[i] > 0.7) w[i] = lerp(w[i], 0.5, 0.5);
+    }
+    for (let i = 0; i < n; i++) w[i] = clamp(w[i], 0.16, 1.45);
+    // 7. body size
+    R = clamp(R * Math.exp(gauss() * 0.06 * rate), 10, 52);
+    const e = resampleEven(s, w);
+    return normalize(e.xs, e.ys, e.ws, R);
+  }
+
+  function cross(a, b) {
+    const n = a.w.length;
+    const t = 0.3 + 0.4 * rand();
+    // align mirror images before blending
+    let d1 = 0, d2 = 0;
+    for (let i = 0; i < n; i++) {
+      d1 += Math.abs(a.s[2 * i + 1] - b.s[2 * i + 1]);
+      d2 += Math.abs(a.s[2 * i + 1] + b.s[2 * i + 1]);
+    }
+    const flip = d2 < d1 ? -1 : 1;
+    const xs = new Float32Array(n), ys = new Float32Array(n), ws = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      xs[i] = lerp(a.s[2 * i], b.s[2 * i], t);
+      ys[i] = lerp(a.s[2 * i + 1], b.s[2 * i + 1] * flip, t);
+      ws[i] = lerp(a.w[i], b.w[i], t);
+    }
+    const R = Math.pow(a.R, 1 - t) * Math.pow(b.R, t);
+    return mutate(normalize(xs, ys, ws, R), 0.5);
+  }
+
+  function clone(g) {
+    const c = { s: Float32Array.from(g.s), w: Float32Array.from(g.w), R: g.R, extent: g.extent };
+    c.tr = analyze(c);
+    return c;
+  }
+
+  /* ------------------------------------------------------------------
+   * Names: prefix (strongest trait) + pigment + body-plan suffix
+   * ------------------------------------------------------------------ */
+  const PIGMENT_CHARS = ['玄', '朱', '靛', '黄', '青', '胭'];
+  const PREFIX = {
+    swift: ['疾', '纤', '飞', '掠'],
+    agile: ['旋', '曲', '绕', '漪'],
+    fang: ['棘', '锯', '牙', '刺'],
+    shell: ['甲', '环', '盾', '壳'],
+    sense: ['瞳', '目', '灵', '望'],
+    size: ['巨', '硕', '厚', '重'],
+    none: ['墨', '游', '微', '素'],
+  };
+  const SUFFIX = {
+    ring: ['螺', '蚌', '蛸', '蜗'],
+    fang: ['蚣', '蝎', '蛟', '螯'],
+    long: ['蛇', '鳗', '鲦', '蚓'],
+    curl: ['蛉', '虬', '蜒', '蠕'],
+    small: ['蚪', '虾', '蝣', '蚁'],
+    plain: ['鱼', '蝣', '虫', '鳅'],
+  };
+  function nameFor(tr, pigment, seed) {
+    const h = U.hash32(seed >>> 0);
+    let best = 'none', bv = 0.42;
+    for (const k of TRAIT_KEYS) {
+      const v = tr[k] * (k === 'size' ? 0.85 : 1);
+      if (v > bv) { bv = v; best = k; }
+    }
+    const pre = PREFIX[best][h % 4];
+    let body = 'plain';
+    if (tr.closed > 0.5) body = 'ring';
+    else if (tr.fang > 0.55) body = 'fang';
+    else if (tr.elong > 0.8 && tr.L > 2.2) body = 'long';
+    else if (tr.agile > 0.55) body = 'curl';
+    else if (tr.size < 0.25) body = 'small';
+    const suf = SUFFIX[body][(h >>> 8) % 4];
+    return pre + PIGMENT_CHARS[pigment % 6] + suf;
+  }
+  /* a name seed read off the shape itself, so the preview name matches the birth name */
+  const nameSeed = (g) => U.hash32((Math.round(g.tr.curv * 1000) * 31 + Math.round(g.R * 10) * 7 + Math.round(g.tr.meanW * 500)) >>> 0);
+  const dietLabel = (d) => (d < 0.3 ? '食草' : d > 0.7 ? '食肉' : '杂食');
+
+  /* ------------------------------------------------------------------
+   * 笔码 — a shareable text code for a genome
+   * ------------------------------------------------------------------ */
+  function encode(g, pigment) {
+    const n = g.w.length;
+    const bytes = new Uint8Array(3 + n * 3);
+    bytes[0] = 1; bytes[1] = pigment & 255; bytes[2] = clamp(Math.round(g.R * 4), 0, 255);
+    for (let i = 0; i < n; i++) {
+      bytes[3 + i * 3] = clamp(Math.round(((g.s[2 * i] + 1.25) / 2.5) * 255), 0, 255);
+      bytes[4 + i * 3] = clamp(Math.round(((g.s[2 * i + 1] + 1.25) / 2.5) * 255), 0, 255);
+      bytes[5 + i * 3] = clamp(Math.round((g.w[i] / 1.5) * 255), 0, 255);
+    }
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    const b64 = (typeof btoa === 'function' ? btoa(bin) : Buffer.from(bin, 'binary').toString('base64'))
+      .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    return 'INK1.' + b64;
+  }
+  function decode(code) {
+    try {
+      const m = String(code).trim().match(/INK1\.([A-Za-z0-9_-]+)/);
+      if (!m) return null;
+      let b64 = m[1].replace(/-/g, '+').replace(/_/g, '/');
+      while (b64.length % 4) b64 += '=';
+      const bin = typeof atob === 'function' ? atob(b64) : Buffer.from(b64, 'base64').toString('binary');
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      if (bytes[0] !== 1 || bytes.length !== 3 + N * 3) return null;
+      const xs = new Float32Array(N), ys = new Float32Array(N), ws = new Float32Array(N);
+      for (let i = 0; i < N; i++) {
+        xs[i] = (bytes[3 + i * 3] / 255) * 2.5 - 1.25;
+        ys[i] = (bytes[4 + i * 3] / 255) * 2.5 - 1.25;
+        ws[i] = clamp((bytes[5 + i * 3] / 255) * 1.5, 0.16, 1.45);
+      }
+      const g = normalize(xs, ys, ws, clamp(bytes[2] / 4, 10, 52));
+      return { genome: g, pigment: bytes[1] % 6 };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  Ink.genome = {
+    N, MIN_STROKE, TRAITS, TRAIT_KEYS, PIGMENT_CHARS,
+    binStroke, fromStroke, normalize, analyze, mutate, cross, clone,
+    traitDist, shapeDist, genomeDist, nameFor, nameSeed, dietLabel, encode, decode, bodyRadius,
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+/* ---- js/strokes.js ---- */
+/* 墨迹生态 · strokes — parametric brush gestures with realistic timing.
+ * Used by the ghost-brush demo, the intro specimens, and the headless tests.
+ * Every generator returns a raw pointer trace [{x, y, t, p}] exactly like the
+ * one a real mouse / pen produces, so it goes through the same genome pipeline. */
+(function (G) {
+  'use strict';
+  const Ink = G.Ink;
+  const TAU = Math.PI * 2;
+
+  /* Walk a path f(u) (u: 0..1) over `dur` ms, optional brush rests [{u, ms}],
+   * and an easing that makes the brush accelerate / decelerate like a hand. */
+  function trace(f, dur, rests, ease) {
+    rests = rests || [];
+    ease = ease || ((u) => u);
+    const out = [];
+    let t = 0;
+    const dt = 8;
+    const steps = Math.max(2, Math.round(dur / dt));
+    let ri = 0;
+    for (let k = 0; k <= steps; k++) {
+      const u = ease(k / steps);
+      while (ri < rests.length && rests[ri].u <= u) {
+        const p = f(rests[ri].u);
+        for (let h = 0; h < rests[ri].ms; h += 40) out.push({ x: p.x, y: p.y, t: (t += 40), p: 0 });
+        ri++;
+      }
+      const p = f(u);
+      out.push({ x: p.x, y: p.y, t: (t += dt), p: 0 });
+    }
+    return out;
+  }
+  const easeHand = (u) => u * u * (3 - 2 * u) * 0.6 + u * 0.4;
+
+  const S = {
+    /* quick wavy line → slim, fast, agile grazer */
+    wave(cx, cy, len, amp, periods, dur, ang) {
+      ang = ang || 0;
+      const co = Math.cos(ang), si = Math.sin(ang);
+      return trace((u) => {
+        const x = (u - 0.5) * len, y = Math.sin(u * TAU * periods) * amp * (0.35 + 0.65 * Math.sin(u * Math.PI));
+        return { x: cx + x * co - y * si, y: cy + x * si + y * co };
+      }, dur, [], easeHand);
+    },
+    /* slow loop that closes on itself, resting first → armoured, watchful */
+    loop(cx, cy, r, dur, rest) {
+      return trace((u) => {
+        const a = -Math.PI / 2 + u * TAU * 1.04;
+        const rr = r * (1 - 0.08 * u);
+        return { x: cx + Math.cos(a) * rr, y: cy + Math.sin(a) * rr * 0.86 };
+      }, dur, rest ? [{ u: 0, ms: rest }] : [], easeHand);
+    },
+    /* zigzag with hard corners → fanged predator */
+    zigzag(cx, cy, len, amp, corners, dur, ang) {
+      ang = ang || 0;
+      const co = Math.cos(ang), si = Math.sin(ang);
+      const pts = [];
+      for (let i = 0; i <= corners + 1; i++) {
+        pts.push({ x: (i / (corners + 1) - 0.5) * len, y: i === 0 || i === corners + 1 ? 0 : (i % 2 ? -amp : amp) });
+      }
+      return trace((u) => {
+        const f = u * (pts.length - 1), i = Math.min(pts.length - 2, Math.floor(f)), t = f - i;
+        const x = pts[i].x + (pts[i + 1].x - pts[i].x) * t, y = pts[i].y + (pts[i + 1].y - pts[i].y) * t;
+        return { x: cx + x * co - y * si, y: cy + x * si + y * co };
+      }, dur, [], (u) => u);
+    },
+    /* rest, then a flick → tadpole with a big eye */
+    comma(cx, cy, r, dur, rest) {
+      return trace((u) => {
+        const a = Math.PI * 0.95 * u;
+        const rr = r * (0.25 + 0.75 * u);
+        return { x: cx + Math.sin(a) * rr, y: cy - Math.cos(a) * rr * 0.6 + u * r * 0.9 };
+      }, dur, [{ u: 0, ms: rest }], (u) => u * u);
+    },
+    /* inward spiral → coiled, curly creature */
+    spiral(cx, cy, r, turns, dur) {
+      return trace((u) => {
+        const a = u * TAU * turns;
+        const rr = r * (1 - 0.72 * u);
+        return { x: cx + Math.cos(a) * rr, y: cy + Math.sin(a) * rr };
+      }, dur, [], easeHand);
+    },
+    /* plain fast line → minimal swimmer */
+    line(cx, cy, len, dur, ang) {
+      ang = ang || 0;
+      return trace((u) => ({ x: cx + Math.cos(ang) * (u - 0.5) * len, y: cy + Math.sin(ang) * (u - 0.5) * len }), dur, [], easeHand);
+    },
+    /* slow S-curve with two rests → big, slow, many-eyed grazer */
+    sCurve(cx, cy, len, dur) {
+      return trace((u) => ({ x: cx + (u - 0.5) * len, y: cy + Math.sin(u * TAU) * len * 0.22 }), dur, [{ u: 0, ms: 520 }, { u: 0.5, ms: 520 }], easeHand);
+    },
+  };
+
+  /* The demo ecosystem: positions are fractions of the stage size. */
+  function demoSet(W, H) {
+    const m = Math.min(W, H);
+    const k = m / 800; // scale gestures with the viewport
+    if (H > W * 1.15) {
+      // portrait (phones): stack the gestures down the sheet
+      const q = Math.min(1, W / 420);
+      return [
+        { pigment: 0, raw: S.wave(W * 0.42, H * 0.2, 170 * q, 18 * q, 1.6, 360, -0.2), caption: '疾笔一挥' },
+        { pigment: 4, raw: S.comma(W * 0.62, H * 0.3, 60 * q, 260, 760), caption: '驻笔，再一挑' },
+        { pigment: 2, raw: S.loop(W * 0.32, H * 0.42, 40 * q, 1500, 420), caption: '圆笔成环' },
+        { pigment: 3, raw: S.sCurve(W * 0.58, H * 0.53, 190 * q, 1700), caption: '缓笔如山' },
+        { pigment: 1, raw: S.zigzag(W * 0.45, H * 0.65, 170 * q, 28 * q, 4, 620, 0.3), caption: '折笔生牙' },
+      ];
+    }
+    return [
+      { pigment: 0, raw: S.wave(W * 0.30, H * 0.36, 210 * k, 22 * k, 1.6, 360, -0.25), caption: '疾笔一挥' },
+      { pigment: 4, raw: S.comma(W * 0.64, H * 0.30, 70 * k, 260, 760), caption: '驻笔，再一挑' },
+      { pigment: 2, raw: S.loop(W * 0.42, H * 0.66, 52 * k, 1500, 420), caption: '圆笔成环' },
+      { pigment: 3, raw: S.sCurve(W * 0.70, H * 0.62, 230 * k, 1700), caption: '缓笔如山' },
+      { pigment: 1, raw: S.zigzag(W * 0.55, H * 0.47, 190 * k, 34 * k, 4, 620, 0.35), caption: '折笔生牙' },
+    ];
+  }
+
+  Ink.strokes = { trace, demoSet, ...S };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+/* ---- js/world.js ---- */
+/* 墨迹生态 · world — the ecosystem simulation.
+ * DOM-free so it can run headless under Node for balance testing.
+ *
+ * 苔 moss dots grow where the drifting "water-vapour" field is damp and where
+ * dead creatures have dissolved into the paper (fertility). Creatures graze,
+ * hunt, flee, court, age, and reproduce by copying their stroke with small
+ * edits; when a lineage drifts far enough from its founder it becomes a new
+ * species with its own name and colour. */
+(function (G) {
+  'use strict';
+  const Ink = G.Ink;
+  const U = Ink.util, Gm = Ink.genome;
+  const { clamp, rand, gauss, lerp, smoothstep, wrapAngle, fbm01, noise3 } = U;
+
+  const CFG = {
+    dt: 1 / 30,
+    cap: 230,               // creature population ceiling (performance + balance)
+    plantValue: 4.4,        // energy in a fully grown moss dot
+    plantGrow: 0.12,        // growth per second (0..1)
+    plantRate: 40,          // spawn attempts per second per megapixel
+    plantCapPerMpx: 560,
+    plantCapMax: 1500,
+    fertCell: 40,
+    specThreshold: 0.28,    // genome distance from founder → new species
+    mateDist: 0.2,          // max genome distance to court within a species
+    hybridDist: 0.1,        // max distance to court a *different* species
+  };
+
+  /* ---------- uniform grid for neighbour queries ---------- */
+  class Grid {
+    constructor(cell) { this.cell = cell; this.cols = 1; this.rows = 1; this.head = new Int32Array(1); this.next = new Int32Array(16); }
+    reset(w, h, n) {
+      this.cols = Math.max(1, Math.ceil(w / this.cell) + 1);
+      this.rows = Math.max(1, Math.ceil(h / this.cell) + 1);
+      const sz = this.cols * this.rows;
+      if (this.head.length < sz) this.head = new Int32Array(sz);
+      this.head.fill(-1, 0, sz);
+      if (this.next.length < n) this.next = new Int32Array(Math.max(n, this.next.length * 2));
+    }
+    insert(i, x, y) {
+      const cx = clamp((x / this.cell) | 0, 0, this.cols - 1), cy = clamp((y / this.cell) | 0, 0, this.rows - 1);
+      const k = cy * this.cols + cx;
+      this.next[i] = this.head[k];
+      this.head[k] = i;
+    }
+    query(x, y, r, fn) {
+      const c = this.cell;
+      const x0 = clamp(((x - r) / c) | 0, 0, this.cols - 1), x1 = clamp(((x + r) / c) | 0, 0, this.cols - 1);
+      const y0 = clamp(((y - r) / c) | 0, 0, this.rows - 1), y1 = clamp(((y + r) / c) | 0, 0, this.rows - 1);
+      for (let gy = y0; gy <= y1; gy++) {
+        for (let gx = x0; gx <= x1; gx++) {
+          for (let i = this.head[gy * this.cols + gx]; i !== -1; i = this.next[i]) fn(i);
+        }
+      }
+    }
+  }
+
+  /* ---------- derived physiology from traits ---------- */
+  function derive(c) {
+    const tr = c.g.tr;
+    const s = c.g.R / 20, s2 = s * s;
+    c.R = c.g.R;
+    c.maxE = 26 * s2 + 10;
+    c.maxSpeed = (30 + 92 * tr.swift) * (1.1 - 0.42 * tr.shell) * Math.pow(s, 0.25) * (1 - 0.1 * tr.diet);
+    c.turn = 1.4 + 4.4 * tr.agile;
+    c.senseR = c.R * 1.4 + 72 + 160 * tr.sense;
+    c.diet = tr.diet;
+    c.herbEff = c.diet > 0.94 ? 0 : Math.pow(1 - c.diet, 1.3);
+    c.meatEff = 0.9 * Math.pow(c.diet, 0.6);
+    c.atk = (0.3 + 1.25 * tr.fang) * s;
+    c.armor = tr.shell;
+    c.basal = 0.2 * s2 * (1 + 0.55 * tr.sense + 0.45 * tr.fang + 0.35 * tr.shell) + 0.06;
+    c.moveCost = 0.32 * s2 * (0.55 + 0.8 * tr.swift);
+    c.mature = 10 + 9 * tr.size + 3 * tr.diet;
+    c.maxAge = 75 + 65 * tr.size + rand() * 25;
+  }
+
+  class World {
+    constructor(w, h) {
+      this.cfg = CFG;
+      this.w = w; this.h = h;
+      this.t = 0;
+      this.creatures = [];
+      this.pending = [];
+      this.nextId = 1;
+      this.species = new Map();
+      this.speciesOrder = [];
+      this.nextSpecies = 1;
+      this.PMAX = CFG.plantCapMax;
+      this.px = new Float32Array(this.PMAX);
+      this.py = new Float32Array(this.PMAX);
+      this.pe = new Float32Array(this.PMAX);
+      this.ps = new Uint16Array(this.PMAX);
+      this.pa = new Float32Array(this.PMAX); // age; moss withers after its lifespan
+      this.pn = 0;
+      this.plantAcc = 0;
+      this.cgrid = new Grid(56);
+      this.pgrid = new Grid(40);
+      this.events = [];
+      this.history = [];
+      this.histInterval = 1;
+      this.histAcc = 0;
+      this.secAcc = 0;
+      this.stats = { births: 0, deaths: 0, kills: 0, maxGen: 0, speciations: 0, hybrids: 0, drawn: 0, peakPop: 0, peakAlive: 0 };
+      this.initFert();
+    }
+
+    initFert() {
+      const c = CFG.fertCell;
+      this.fc = Math.ceil(this.w / c) + 1;
+      this.fr = Math.ceil(this.h / c) + 1;
+      this.fert = new Float32Array(this.fc * this.fr);
+      this.fertTmp = new Float32Array(this.fc * this.fr);
+      this.food = new Float32Array(this.fc * this.fr);
+      this.foodTmp = new Float32Array(this.fc * this.fr);
+    }
+    resize(w, h) {
+      const oldF = this.fert, ofc = this.fc, ofr = this.fr;
+      this.w = w; this.h = h;
+      this.initFert();
+      for (let y = 0; y < Math.min(ofr, this.fr); y++)
+        for (let x = 0; x < Math.min(ofc, this.fc); x++) this.fert[y * this.fc + x] = oldF[y * ofc + x];
+      for (const c of this.creatures) { c.x = clamp(c.x, 4, w - 4); c.y = clamp(c.y, 4, h - 4); }
+      let k = 0;
+      for (let i = 0; i < this.pn; i++) {
+        if (this.px[i] < w && this.py[i] < h) {
+          this.px[k] = this.px[i]; this.py[k] = this.py[i]; this.pe[k] = this.pe[i]; this.ps[k] = this.ps[i]; this.pa[k] = this.pa[i]; k++;
+        }
+      }
+      this.pn = k;
+    }
+    fertAt(x, y) {
+      const c = CFG.fertCell;
+      return this.fert[clamp((y / c) | 0, 0, this.fr - 1) * this.fc + clamp((x / c) | 0, 0, this.fc - 1)];
+    }
+    foodAt(x, y) {
+      const c = CFG.fertCell;
+      return this.food[clamp((y / c) | 0, 0, this.fr - 1) * this.fc + clamp((x / c) | 0, 0, this.fc - 1)];
+    }
+    addFert(x, y, amount, radius) {
+      const c = CFG.fertCell;
+      const r = Math.max(1, Math.ceil(radius / c));
+      const cx = (x / c) | 0, cy = (y / c) | 0;
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          const gx = cx + dx, gy = cy + dy;
+          if (gx < 0 || gy < 0 || gx >= this.fc || gy >= this.fr) continue;
+          const f = Math.exp(-(dx * dx + dy * dy) / (r * r * 0.6));
+          const k = gy * this.fc + gx;
+          this.fert[k] = Math.min(2, this.fert[k] + amount * f);
+        }
+      }
+    }
+
+    /* ---------- species ---------- */
+    addSpecies(genome, pigment, parent, opts) {
+      opts = opts || {};
+      const id = this.nextSpecies++;
+      const p = parent ? this.species.get(parent) : null;
+      let name = Gm.nameFor(genome.tr, pigment, Gm.nameSeed(genome));
+      name = this.uniqueName(name);
+      const sp = {
+        id, name, pigment,
+        dh: p ? clamp(p.dh + gauss() * 13, -55, 55) : 0,
+        dl: p ? clamp(p.dl + gauss() * 4.5, -14, 14) : 0,
+        parent: parent || 0,
+        parent2: opts.parent2 || 0,
+        founder: Gm.clone(genome),
+        rep: genome,
+        born: this.t,
+        extinct: null,
+        count: 0, peak: 0, total: 0, maxGen: 0, minGen: opts.gen || 0, kills: 0,
+        fromUser: !!opts.fromUser,
+        hybrid: !!opts.parent2,
+        firstKill: false,
+        milestones: {},
+      };
+      this.species.set(id, sp);
+      this.speciesOrder.push(id);
+      return sp;
+    }
+    uniqueName(name) {
+      const taken = new Set();
+      for (const s of this.species.values()) taken.add(s.name);
+      if (!taken.has(name)) return name;
+      const stems = '乙丙丁戊己庚辛壬癸';
+      for (const ch of stems) if (!taken.has(name + '·' + ch)) return name + '·' + ch;
+      return name + '·' + (this.nextSpecies);
+    }
+    color(sp) { return sp; } // colour resolved by the renderer per theme
+
+    /* ---------- creatures ---------- */
+    makeCreature(g, sp, x, y, a, gen) {
+      const c = {
+        id: this.nextId++, sp: sp.id, gen: gen || 0, g,
+        x, y, a, v: 0, e: 0, age: 0,
+        phase: rand() * Math.PI * 2, angVel: 0, bend: 0,
+        wanderA: a, thinkT: rand() * 0.2, state: 'wander',
+        tx: 0, ty: 0, prey: null, mate: null, fleeA: 0,
+        ready: false, readyT: 0, cd: 0, eatCD: 0, hurt: 0, biteT: 0,
+        digest: 0, chaseT: 0, tired: 0, searching: false,
+        fx: 0, fy: 0, dead: false, birth: 0, drawn: null, trailT: rand() * 0.2,
+        selected: false,
+      };
+      derive(c);
+      return c;
+    }
+    register(c) {
+      const sp = this.species.get(c.sp);
+      sp.count++; sp.total++;
+      sp.peak = Math.max(sp.peak, sp.count);
+      sp.maxGen = Math.max(sp.maxGen, c.gen);
+      sp.rep = c.g;
+      this.stats.maxGen = Math.max(this.stats.maxGen, c.gen);
+      this.pending.push(c);
+    }
+    /* a creature the player just painted: founder of a new species */
+    spawnDrawn(g, pigment, x, y) {
+      const sp = this.addSpecies(g, pigment, 0, { fromUser: true });
+      const c = this.makeCreature(g, sp, x, y, g.angle, 0);
+      c.e = c.maxE * 0.8;
+      c.birth = 1; // birth animation running (render morphs from the drawn stroke)
+      c.drawn = g.drawn || null;
+      this.stats.drawn++;
+      this.register(c);
+      this.events.push({ type: 'drawn', c, sp });
+      return c;
+    }
+    spawnCode(g, pigment, x, y) {
+      const sp = this.addSpecies(g, pigment, 0, { fromUser: true });
+      const c = this.makeCreature(g, sp, x, y, rand() * Math.PI * 2, 0);
+      c.e = c.maxE * 0.8;
+      this.register(c);
+      this.events.push({ type: 'drawn', c, sp, imported: true });
+      return c;
+    }
+
+    reproduce(c, mate) {
+      const parentSp = this.species.get(c.sp);
+      let g, hybrid = false;
+      if (mate) {
+        g = Gm.cross(c.g, mate.g);
+        hybrid = mate.sp !== c.sp;
+      } else {
+        g = Gm.mutate(c.g, 1);
+      }
+      const gen = Math.max(c.gen, mate ? mate.gen : 0) + 1;
+      let sp = parentSp;
+      if (hybrid) {
+        sp = this.addSpecies(g, parentSp.pigment, c.sp, { parent2: mate.sp, gen });
+        this.stats.hybrids++;
+        this.stats.speciations++;
+        this.events.push({ type: 'speciate', sp, parent: parentSp, parent2: this.species.get(mate.sp), hybrid: true, x: c.x, y: c.y });
+      } else if (Gm.genomeDist(parentSp.founder, g) > CFG.specThreshold) {
+        sp = this.addSpecies(g, parentSp.pigment, c.sp, { gen });
+        this.stats.speciations++;
+        this.events.push({ type: 'speciate', sp, parent: parentSp, x: c.x, y: c.y });
+      }
+      const tailX = c.x - Math.cos(c.a) * c.R * 0.9, tailY = c.y - Math.sin(c.a) * c.R * 0.9;
+      const child = this.makeCreature(g, sp, clamp(tailX, 6, this.w - 6), clamp(tailY, 6, this.h - 6), c.a + Math.PI + gauss() * 0.8, gen);
+      const share = 0.4 * c.maxE;
+      c.e -= share + 0.1 * c.maxE;
+      let gift = share;
+      if (mate) {
+        mate.e -= 0.22 * mate.maxE;
+        gift += 0.16 * mate.maxE;
+        mate.cd = 8 + 6 * mate.g.tr.size;
+        mate.readyT = 0;
+        mate.state = 'wander';
+      }
+      child.e = Math.min(child.maxE * 0.9, gift);
+      c.cd = 9 + 7 * c.g.tr.size + 4 * c.diet + rand() * 3;
+      c.readyT = 0;
+      c.state = 'wander';
+      this.stats.births++;
+      this.register(child);
+      this.events.push({ type: 'birth', c: child, parent: c, sexual: !!mate, hybrid, x: child.x, y: child.y });
+      return child;
+    }
+
+    die(c, cause, killer) {
+      if (c.dead) return;
+      c.dead = true;
+      c.cause = cause;
+      const sp = this.species.get(c.sp);
+      sp.count--;
+      this.stats.deaths++;
+      this.addFert(c.x, c.y, 0.35 + c.R / 40, c.R * 2.2);
+      this.events.push({ type: 'death', c, cause, killer, x: c.x, y: c.y });
+      if (killer) {
+        this.stats.kills++;
+        const ks = this.species.get(killer.sp);
+        ks.kills++;
+        this.events.push({ type: 'kill', killer, victim: c, first: !ks.firstKill, x: c.x, y: c.y });
+        ks.firstKill = true;
+      }
+      if (sp.count <= 0) {
+        sp.count = 0;
+        sp.extinct = this.t;
+        this.events.push({ type: 'extinct', sp, x: c.x, y: c.y });
+      }
+    }
+
+    /* ---------- plants ---------- */
+    addPlant(x, y, e) {
+      if (this.pn >= this.PMAX) return false;
+      const i = this.pn++;
+      this.px[i] = x; this.py[i] = y; this.pe[i] = e === undefined ? 0.15 : e;
+      this.ps[i] = (rand() * 65535) | 0;
+      this.pa[i] = -rand() * 40;
+      return true;
+    }
+    removePlant(i) {
+      const j = --this.pn;
+      if (i !== j) { this.px[i] = this.px[j]; this.py[i] = this.py[j]; this.pe[i] = this.pe[j]; this.ps[i] = this.ps[j]; this.pa[i] = this.pa[j]; }
+    }
+    plantCap() { return Math.min(this.PMAX, Math.round(CFG.plantCapPerMpx * (this.w * this.h) / 1e6)); }
+    dampAt(x, y) { return smoothstep(0.42, 0.7, fbm01(x * 0.0032, y * 0.0032, this.t * 0.011)); }
+    seedPlants(n) {
+      let tries = 0;
+      while (n > 0 && tries++ < n * 30) {
+        const x = rand() * this.w, y = rand() * this.h;
+        if (rand() < 0.08 + 0.92 * this.dampAt(x, y)) {
+          const k = 2 + ((rand() * 5) | 0);
+          for (let j = 0; j < k && n > 0; j++, n--) this.addPlant(clamp(x + gauss() * 14, 2, this.w - 2), clamp(y + gauss() * 14, 2, this.h - 2), 0.4 + rand() * 0.6);
+        }
+      }
+    }
+    sprayMoss(x, y, r, n) {
+      for (let k = 0; k < n; k++) {
+        const a = rand() * Math.PI * 2, d = Math.sqrt(rand()) * r;
+        const px = x + Math.cos(a) * d, py = y + Math.sin(a) * d;
+        if (px > 2 && py > 2 && px < this.w - 2 && py < this.h - 2) this.addPlant(px, py, 0.25 + rand() * 0.5);
+      }
+      this.addFert(x, y, 0.25, r);
+    }
+    growPlants(dt) {
+      const cap = this.plantCap();
+      this.plantAcc += CFG.plantRate * (this.w * this.h) / 1e6 * dt;
+      while (this.plantAcc >= 1) {
+        this.plantAcc -= 1;
+        if (this.pn >= cap) { this.plantAcc = 0; break; }
+        let x, y;
+        if (this.pn > 0 && rand() < 0.6) {
+          const j = (rand() * this.pn) | 0;
+          x = this.px[j] + gauss() * 15; y = this.py[j] + gauss() * 15;
+        } else { x = rand() * this.w; y = rand() * this.h; }
+        if (x < 3 || y < 3 || x > this.w - 3 || y > this.h - 3) continue;
+        const p = 0.16 + 0.8 * this.dampAt(x, y) + 0.55 * this.fertAt(x, y);
+        if (rand() < p) this.addPlant(x, y, 0.12);
+      }
+      const g = CFG.plantGrow * dt;
+      for (let i = this.pn - 1; i >= 0; i--) {
+        this.pa[i] += dt;
+        if (this.pa[i] > 110 + (this.ps[i] % 90)) { this.removePlant(i); continue; }
+        if (this.pe[i] < 1) this.pe[i] = Math.min(1, this.pe[i] + g * (0.6 + 0.8 * Math.min(1, this.fertAt(this.px[i], this.py[i]) + 0.4)));
+      }
+    }
+    tickFert() {
+      // once per second: slow decay + diffusion
+      const f = this.fert, t = this.fertTmp, W = this.fc, H = this.fr;
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          const k = y * W + x;
+          const l = f[x > 0 ? k - 1 : k], r = f[x < W - 1 ? k + 1 : k], u = f[y > 0 ? k - W : k], d = f[y < H - 1 ? k + W : k];
+          t[k] = (f[k] * 0.6 + (l + r + u + d) * 0.1) * 0.985;
+        }
+      }
+      this.fert.set(t);
+      // moss density map, blurred so creatures can smell pastures from afar
+      const fd = this.food, ft = this.foodTmp, c = CFG.fertCell;
+      fd.fill(0);
+      for (let i = 0; i < this.pn; i++) {
+        const k = clamp((this.py[i] / c) | 0, 0, H - 1) * W + clamp((this.px[i] / c) | 0, 0, W - 1);
+        fd[k] += this.pe[i];
+      }
+      for (let pass = 0; pass < 3; pass++) {
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+          const k = y * W + x;
+          ft[k] = fd[k] * 0.4 + (fd[x > 0 ? k - 1 : k] + fd[x < W - 1 ? k + 1 : k] + fd[y > 0 ? k - W : k] + fd[y < H - 1 ? k + W : k]) * 0.15;
+        }
+        fd.set(ft);
+      }
+    }
+
+    /* ---------- player tools ---------- */
+    wash(x, y, r, dt) {
+      const r2 = r * r;
+      for (const c of this.creatures) {
+        if (c.dead || c.birth > 0) continue;
+        const dx = c.x - x, dy = c.y - y;
+        if (dx * dx + dy * dy < r2) {
+          c.e -= (14 + c.maxE * 0.9) * dt;
+          c.hurt = 0.3;
+          const d = Math.hypot(dx, dy) || 1;
+          c.x += (dx / d) * 40 * dt; c.y += (dy / d) * 40 * dt;
+          if (c.e <= 0) this.die(c, 'wash');
+        }
+      }
+      for (let i = this.pn - 1; i >= 0; i--) {
+        const dx = this.px[i] - x, dy = this.py[i] - y;
+        if (dx * dx + dy * dy < r2 && rand() < dt * 6) this.removePlant(i);
+      }
+    }
+    creatureAt(x, y, slack) {
+      let best = null, bd = 1e9;
+      for (const c of this.creatures) {
+        if (c.dead) continue;
+        const d = Math.hypot(c.x - x, c.y - y) - c.R - (slack || 0);
+        if (d < 0 && d < bd) { bd = d; best = c; }
+      }
+      return best;
+    }
+
+    /* ---------- the main step ---------- */
+    step(dt) {
+      this.t += dt;
+      const cs = this.creatures;
+      // spatial indices
+      this.cgrid.reset(this.w, this.h, cs.length + 8);
+      for (let i = 0; i < cs.length; i++) this.cgrid.insert(i, cs[i].x, cs[i].y);
+      this.pgrid.reset(this.w, this.h, this.pn + 8);
+      for (let i = 0; i < this.pn; i++) this.pgrid.insert(i, this.px[i], this.py[i]);
+
+      for (let i = 0; i < cs.length; i++) {
+        const c = cs[i];
+        if (c.dead) continue;
+        if (c.birth > 0) { c.birth = Math.max(0, c.birth - dt / 0.9); continue; }
+        this.updateCreature(c, dt);
+      }
+      this.separate();
+      this.growPlants(dt);
+
+      // compact & add newborns
+      let k = 0;
+      for (let i = 0; i < cs.length; i++) if (!cs[i].dead) cs[k++] = cs[i];
+      cs.length = k;
+      if (this.pending.length) { for (const c of this.pending) cs.push(c); this.pending.length = 0; }
+      this.stats.peakPop = Math.max(this.stats.peakPop, cs.length);
+
+      this.secAcc += dt;
+      if (this.secAcc >= 1) { this.secAcc -= 1; this.tickFert(); this.checkMilestones(); }
+      this.histAcc += dt;
+      if (this.histAcc >= this.histInterval) { this.histAcc -= this.histInterval; this.sample(); }
+    }
+
+    flushPending() {
+      if (this.pending.length) { for (const c of this.pending) this.creatures.push(c); this.pending.length = 0; }
+    }
+
+    checkMilestones() {
+      let alive = 0;
+      for (const sp of this.species.values()) {
+        if (sp.count <= 0) continue;
+        alive++;
+        for (const n of [20, 50, 100]) if (sp.count >= n && !sp.milestones['p' + n]) { sp.milestones['p' + n] = 1; this.events.push({ type: 'thrive', sp, n }); }
+        for (const g of [10, 25, 50, 100, 200]) if (sp.maxGen >= g && !sp.milestones['g' + g]) { sp.milestones['g' + g] = 1; this.events.push({ type: 'generation', sp, n: g }); }
+      }
+      this.stats.peakAlive = Math.max(this.stats.peakAlive, alive);
+    }
+
+    sample() {
+      const counts = {};
+      for (const sp of this.species.values()) if (sp.count > 0) counts[sp.id] = sp.count;
+      this.history.push({ t: this.t, counts });
+      if (this.history.length > 360) {
+        // halve resolution, keep the whole story
+        const h = [];
+        for (let i = 0; i + 1 < this.history.length; i += 2) {
+          const a = this.history[i], b = this.history[i + 1], m = {};
+          for (const id in a.counts) m[id] = a.counts[id];
+          for (const id in b.counts) m[id] = Math.max(m[id] || 0, b.counts[id]);
+          h.push({ t: b.t, counts: m });
+        }
+        this.history = h;
+        this.histInterval *= 2;
+      }
+    }
+
+    aliveSpecies() {
+      const out = [];
+      for (const sp of this.species.values()) if (sp.count > 0) out.push(sp);
+      return out;
+    }
+
+    /* ---------- behaviour ---------- */
+    think(c) {
+      const cs = this.creatures;
+      const R = c.R, senseR = c.senseR, s2 = senseR * senseR;
+      let fx = 0, fy = 0, threat = false;
+      let prey = null, preyScore = 0, mate = null, mateD = 1e9;
+      const hungry = c.e < c.maxE * 0.92;
+      const canHunt = c.diet > 0.3 && c.digest <= 0 && c.tired <= 0 && c.e < c.maxE * (0.45 + 0.25 * (1 - c.diet));
+      const sp = this.species.get(c.sp);
+      this.cgrid.query(c.x, c.y, senseR, (j) => {
+        const o = cs[j];
+        if (o === c || o.dead || o.birth > 0) return;
+        const dx = o.x - c.x, dy = o.y - c.y, d2 = dx * dx + dy * dy;
+        if (d2 > s2) return;
+        const d = Math.sqrt(d2) + 0.01;
+        if (o.sp !== c.sp && o.diet > 0.3 && o.R * 1.35 > R && d < senseR && o.diet > c.diet * 0.7) {
+          const w = (senseR - d) / senseR;
+          fx -= (dx / d) * w; fy -= (dy / d) * w;
+          threat = true;
+        }
+        if (canHunt && o.sp !== c.sp && o.R < R * 1.35) {
+          const score = ((0.6 + o.R / R) * (1 - 0.55 * o.armor)) / (d + 25);
+          if (score > preyScore) { preyScore = score; prey = o; }
+        }
+        if (c.ready && o.ready && d < mateD) {
+          const lim = o.sp === c.sp ? CFG.mateDist : CFG.hybridDist;
+          if (Gm.genomeDist(c.g, o.g) < lim) { mate = o; mateD = d; }
+        }
+      });
+      // food
+      let bestPlant = -1, bestPS = 0;
+      if (c.herbEff > 0.12 && hungry) {
+        const r = Math.min(senseR, 220);
+        const r2 = r * r;
+        this.pgrid.query(c.x, c.y, r, (j) => {
+          const dx = this.px[j] - c.x, dy = this.py[j] - c.y, d2 = dx * dx + dy * dy;
+          if (d2 > r2) return;
+          const sc = (this.pe[j] + 0.15) / (Math.sqrt(d2) + 18);
+          if (sc > bestPS) { bestPS = sc; bestPlant = j; }
+        });
+      }
+      // gentle drift current (curl noise)
+      const e = 30, ns = 0.0021, tz = this.t * 0.02;
+      const n1 = noise3(c.x * ns, (c.y + e) * ns, tz), n2 = noise3(c.x * ns, (c.y - e) * ns, tz);
+      const n3 = noise3((c.x + e) * ns, c.y * ns, tz), n4 = noise3((c.x - e) * ns, c.y * ns, tz);
+      c.fx = (n1 - n2) * 260; c.fy = -(n3 - n4) * 260;
+
+      c.prey = null; c.mate = null;
+      if (threat && !(c.state === 'hunt' && c.diet > 0.8)) {
+        c.state = 'flee';
+        c.fleeA = Math.atan2(fy, fx);
+      } else if (mate) {
+        c.state = 'mate'; c.mate = mate;
+      } else if (prey && (c.diet >= 0.55 || bestPlant < 0 || preyScore * 3 > bestPS)) {
+        c.state = 'hunt'; c.prey = prey;
+      } else if (bestPlant >= 0) {
+        c.state = 'graze'; c.tx = this.px[bestPlant]; c.ty = this.py[bestPlant];
+      } else {
+        c.state = 'wander';
+        if (c.herbEff > 0.12) {
+          // smell the paper: drift toward damp, fertile ground where moss grows
+          const look = 90 + c.R * 2;
+          const aL = c.a - 0.7, aR = c.a + 0.7;
+          const xL = clamp(c.x + Math.cos(aL) * look, 0, this.w), yL = clamp(c.y + Math.sin(aL) * look, 0, this.h);
+          const xR = clamp(c.x + Math.cos(aR) * look, 0, this.w), yR = clamp(c.y + Math.sin(aR) * look, 0, this.h);
+          const qL = this.foodAt(xL, yL), qR = this.foodAt(xR, yR), q0 = this.foodAt(c.x, c.y);
+          c.wanderA += clamp((qR - qL) / (0.3 + q0) * 0.8, -0.7, 0.7);
+          c.searching = hungry;
+        }
+      }
+      void sp;
+    }
+
+    updateCreature(c, dt) {
+      c.age += dt;
+      c.cd -= dt; c.eatCD -= dt; c.hurt = Math.max(0, c.hurt - dt); c.biteT -= dt;
+      c.digest -= dt; c.tired -= dt;
+      c.ready = c.age > c.mature && c.e > c.maxE * 0.72 && c.cd <= 0 && this.creatures.length + this.pending.length < CFG.cap;
+      c.thinkT -= dt;
+      if (c.thinkT <= 0) { this.think(c); c.thinkT = 0.16 + rand() * 0.12; }
+
+      // desired direction
+      let desired = c.a, speed = 0.45;
+      switch (c.state) {
+        case 'flee': desired = c.fleeA; speed = 1.12; break;
+        case 'hunt':
+          c.chaseT += dt;
+          if (c.chaseT > 5 + 3 * c.g.tr.sense) { c.tired = 4; c.chaseT = 0; c.state = 'wander'; c.prey = null; }
+          if (c.prey && !c.prey.dead) {
+            const lead = 0.25;
+            desired = Math.atan2(c.prey.y + Math.sin(c.prey.a) * c.prey.v * lead - c.y, c.prey.x + Math.cos(c.prey.a) * c.prey.v * lead - c.x);
+            speed = 1.15;
+          } else { c.state = 'wander'; c.chaseT = 0; }
+          break;
+        case 'mate':
+          if (c.mate && !c.mate.dead && c.mate.ready) { desired = Math.atan2(c.mate.y - c.y, c.mate.x - c.x); speed = 0.75; }
+          else c.state = 'wander';
+          break;
+        case 'graze': {
+          desired = Math.atan2(c.ty - c.y, c.tx - c.x);
+          const d = Math.hypot(c.tx - c.x, c.ty - c.y);
+          speed = d < c.R * 2 ? 0.35 : 0.7;
+          if (d < c.R * 0.5) c.thinkT = Math.min(c.thinkT, 0.05);
+          break;
+        }
+        default: {
+          c.wanderA += gauss() * dt * (c.searching ? 0.8 : 1.6);
+          desired = c.wanderA;
+          speed = (c.searching ? 0.62 : 0.4) + 0.15 * Math.sin(c.age * 0.5 + c.id);
+        }
+      }
+      // keep off the paper's edge
+      const m = 34 + c.R;
+      let dx = Math.cos(desired), dy = Math.sin(desired);
+      if (c.x < m) dx += (m - c.x) / m * 2.2;
+      if (c.x > this.w - m) dx -= (c.x - (this.w - m)) / m * 2.2;
+      if (c.y < m) dy += (m - c.y) / m * 2.2;
+      if (c.y > this.h - m) dy -= (c.y - (this.h - m)) / m * 2.2;
+      desired = Math.atan2(dy, dx);
+      if (c.state === 'wander') c.wanderA = lerp(c.wanderA, desired, 0.05);
+
+      const diff = wrapAngle(desired - c.a);
+      const maxT = c.turn * dt;
+      const turn = clamp(diff, -maxT, maxT);
+      c.a = wrapAngle(c.a + turn);
+      c.angVel = turn / dt;
+      c.bend = lerp(c.bend, clamp(c.angVel / 5, -1, 1), Math.min(1, dt * 6));
+
+      const tv = speed * c.maxSpeed * (c.e < c.maxE * 0.15 ? 0.6 : 1);
+      c.v += (tv - c.v) * Math.min(1, dt * 2.4);
+      const tr = c.g.tr;
+      c.phase += dt * (2.2 + 7 * (c.v / c.maxSpeed)) * Math.pow(24 / c.R, 0.3);
+      const pulse = tr.closed > 0.5 ? 0.3 + 1.1 * Math.pow(Math.max(0, Math.sin(c.phase)), 2) : 0.82 + 0.18 * Math.sin(c.phase);
+      const ve = c.v * pulse;
+      c.x += Math.cos(c.a) * ve * dt + c.fx * dt;
+      c.y += Math.sin(c.a) * ve * dt + c.fy * dt;
+      if (c.x < 3) { c.x = 3; c.a = Math.PI - c.a; }
+      if (c.x > this.w - 3) { c.x = this.w - 3; c.a = Math.PI - c.a; }
+      if (c.y < 3) { c.y = 3; c.a = -c.a; }
+      if (c.y > this.h - 3) { c.y = this.h - 3; c.a = -c.a; }
+
+      const sv = c.v / c.maxSpeed;
+      c.e -= (c.basal + c.moveCost * sv * sv) * dt;
+
+      // grazing at the mouth
+      const mx = c.x + Math.cos(c.a) * c.R * 0.7, my = c.y + Math.sin(c.a) * c.R * 0.7;
+      if (c.herbEff > 0.12 && c.eatCD <= 0 && c.e < c.maxE) {
+        const mr = c.R * 0.45 + 5, mr2 = mr * mr;
+        let eat = -1;
+        this.pgrid.query(mx, my, mr, (j) => {
+          if (eat >= 0 || j >= this.pn) return;
+          const ex = this.px[j] - mx, ey = this.py[j] - my;
+          if (ex * ex + ey * ey < mr2 && this.pe[j] > 0.05) eat = j;
+        });
+        if (eat >= 0) {
+          c.e = Math.min(c.maxE, c.e + this.pe[eat] * CFG.plantValue * c.herbEff);
+          this.pe[eat] = -1; // consumed; physically removed below (indices stay valid this step)
+          this.px[eat] = -9999; this.py[eat] = -9999;
+          this.eaten = (this.eaten || 0) + 1;
+          c.eatCD = 0.22;
+        }
+      }
+      // biting prey
+      if (c.state === 'hunt' && c.prey && !c.prey.dead) {
+        const p = c.prey;
+        const d = Math.hypot(p.x - mx, p.y - my);
+        if (d < p.R * 0.75 + c.R * 0.3) {
+          const dmg = c.atk * 7 * dt * (1 - 0.72 * p.armor);
+          p.e -= dmg;
+          p.hurt = 0.25;
+          c.e = Math.min(c.maxE, c.e + dmg * c.meatEff);
+          if (c.biteT <= 0) { this.events.push({ type: 'bite', x: p.x, y: p.y, killer: c, victim: p }); c.biteT = 0.5; }
+          if (p.e <= 0) {
+            c.e = Math.min(c.maxE, c.e + p.maxE * 0.35 * c.meatEff);
+            this.die(p, 'eaten', c);
+            c.digest = 5 + 4 * c.g.tr.size;
+            c.chaseT = 0;
+            c.state = 'wander';
+          }
+        }
+      }
+      // reproduction
+      if (c.ready) {
+        c.readyT += dt;
+        if (c.state === 'mate' && c.mate && !c.mate.dead && c.mate.ready && Math.hypot(c.mate.x - c.x, c.mate.y - c.y) < (c.R + c.mate.R) * 0.7) {
+          this.reproduce(c, c.mate);
+        } else if (c.readyT > 3.2) {
+          this.reproduce(c, null);
+        }
+      }
+      if (c.e <= 0) this.die(c, 'starve');
+      else if (c.age > c.maxAge) this.die(c, 'age');
+    }
+
+    separate() {
+      const cs = this.creatures;
+      for (let i = 0; i < cs.length; i++) {
+        const a = cs[i];
+        if (a.dead || a.birth > 0) continue;
+        this.cgrid.query(a.x, a.y, a.R * 1.2, (j) => {
+          if (j <= i) return;
+          const b = cs[j];
+          if (b.dead || b.sp !== a.sp || b.birth > 0) return;
+          const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) + 0.01;
+          const min = (a.R + b.R) * 0.55;
+          if (d < min) {
+            const push = (min - d) * 0.25;
+            a.x -= (dx / d) * push; a.y -= (dy / d) * push;
+            b.x += (dx / d) * push; b.y += (dy / d) * push;
+          }
+        });
+      }
+      // purge consumed plants (marked with pe < 0)
+      for (let i = this.pn - 1; i >= 0; i--) if (this.pe[i] < 0) this.removePlant(i);
+    }
+  }
+
+  Ink.World = World;
+  Ink.worldCfg = CFG;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+/* ---- js/render.js ---- */
+/* 墨迹生态 · render — ink on paper.
+ *
+ * Layers: procedural paper (rice paper, or indigo 磁青 paper flecked with gold
+ * in the dark theme) → a persistent trail layer where every creature leaves
+ * faint ink as it swims, so the ecosystem slowly paints its own history →
+ * moss dots (点苔) → creatures as tapered brush ribbons → effects.
+ */
+(function (G) {
+  'use strict';
+  const Ink = G.Ink;
+  const U = Ink.util;
+  const { clamp, lerp, smoothstep, rand, TAU, hsl } = U;
+  const N = Ink.genome.N;
+
+  const THEMES = {
+    light: {
+      key: 'light', dark: false,
+      paper: [44, 22, 89], fiber: 'rgba(120,104,78,', fleck: null,
+      pig: [[28, 10, 13], [6, 64, 43], [212, 44, 30], [38, 78, 40], [152, 34, 32], [338, 54, 37]],
+      moss: [[96, 20, 46], [100, 26, 27]],
+      ink: 'rgba(28,26,24,', paperCss: '#ebe6da', eye: '#f3efe4',
+      blend: 'multiply',
+    },
+    dark: {
+      key: 'dark', dark: true,
+      paper: [224, 40, 13], fiber: 'rgba(150,170,215,', fleck: [44, 70, 62],
+      pig: [[42, 60, 68], [12, 82, 67], [205, 50, 84], [46, 88, 64], [146, 44, 66], [334, 74, 77]],
+      moss: [[150, 22, 40], [140, 34, 60]],
+      ink: 'rgba(226,210,170,', paperCss: '#131a2b', eye: '#0f1524',
+      blend: 'screen',
+    },
+  };
+
+  const PREVIEW_W = 9; // px of brush width per unit of ink
+
+  class Renderer {
+    constructor(canvas) {
+      this.canvas = canvas;
+      this.ctx = canvas.getContext('2d');
+      this.dpr = 1;
+      this.w = 1; this.h = 1;
+      this.theme = THEMES.light;
+      this.paper = document.createElement('canvas');
+      this.trail = document.createElement('canvas');
+      this.tctx = this.trail.getContext('2d');
+      this.fx = [];
+      this.ghosts = [];
+      this.X = new Float32Array(N); this.Y = new Float32Array(N); this.HW = new Float32Array(N);
+      this.lx = new Float32Array(N); this.ly = new Float32Array(N); this.rx = new Float32Array(N); this.ry = new Float32Array(N);
+      this.colorCache = new Map();
+      this.fadeAcc = 0;
+      this.time = 0;
+    }
+
+    setTheme(name) {
+      this.theme = THEMES[name] || THEMES.light;
+      this.colorCache.clear();
+      this.buildPaper();
+      // trails were painted in the other palette; let them go
+      this.tctx.clearRect(0, 0, this.trail.width, this.trail.height);
+    }
+
+    resize(w, h, dpr) {
+      this.w = w; this.h = h; this.dpr = dpr;
+      this.canvas.width = Math.round(w * dpr);
+      this.canvas.height = Math.round(h * dpr);
+      const old = document.createElement('canvas');
+      old.width = this.trail.width; old.height = this.trail.height;
+      if (old.width && old.height) old.getContext('2d').drawImage(this.trail, 0, 0);
+      this.trail.width = Math.round(w * dpr);
+      this.trail.height = Math.round(h * dpr);
+      this.tctx = this.trail.getContext('2d');
+      if (old.width) this.tctx.drawImage(old, 0, 0);
+      this.tctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      this.buildPaper();
+    }
+
+    /* ---------- paper ---------- */
+    buildPaper() {
+      const T = this.theme, w = this.w, h = this.h, dpr = this.dpr;
+      const c = this.paper;
+      c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+      const x = c.getContext('2d');
+      x.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const [ph, ps, pl] = T.paper;
+      x.fillStyle = hsl(ph, ps, pl);
+      x.fillRect(0, 0, w, h);
+      const r = U.mulberry32(77);
+      // cloudy mottling of the pulp
+      for (let i = 0; i < 46; i++) {
+        const cx = r() * w, cy = r() * h, rr = 80 + r() * 320;
+        const g = x.createRadialGradient(cx, cy, 0, cx, cy, rr);
+        const dl = (r() - 0.5) * (T.dark ? 6 : 5);
+        g.addColorStop(0, hsl(ph + (r() - 0.5) * 8, ps, pl + dl, 0.35));
+        g.addColorStop(1, hsl(ph, ps, pl + dl, 0));
+        x.fillStyle = g;
+        x.fillRect(cx - rr, cy - rr, rr * 2, rr * 2);
+      }
+      // fibres
+      const fibres = Math.round((w * h) / 520);
+      x.lineCap = 'round';
+      for (let i = 0; i < fibres; i++) {
+        const fx = r() * w, fy = r() * h, len = 3 + r() * r() * 26, a = r() * TAU, bend = (r() - 0.5) * len * 0.8;
+        x.strokeStyle = T.fiber + (0.03 + r() * (T.dark ? 0.06 : 0.09)).toFixed(3) + ')';
+        x.lineWidth = 0.35 + r() * 0.7;
+        x.beginPath();
+        x.moveTo(fx, fy);
+        x.quadraticCurveTo(fx + Math.cos(a) * len * 0.5 - Math.sin(a) * bend, fy + Math.sin(a) * len * 0.5 + Math.cos(a) * bend, fx + Math.cos(a) * len, fy + Math.sin(a) * len);
+        x.stroke();
+      }
+      // speckles
+      const specks = Math.round((w * h) / 300);
+      for (let i = 0; i < specks; i++) {
+        x.fillStyle = T.fiber + (0.04 + r() * 0.08).toFixed(3) + ')';
+        x.fillRect(r() * w, r() * h, 0.6 + r(), 0.6 + r());
+      }
+      // 洒金: gold flakes on indigo paper
+      if (T.fleck) {
+        const n = Math.round((w * h) / 9000);
+        for (let i = 0; i < n; i++) {
+          const fx = r() * w, fy = r() * h, s = 0.6 + r() * r() * 3.2;
+          x.fillStyle = hsl(T.fleck[0] + (r() - 0.5) * 10, T.fleck[1], T.fleck[2] + (r() - 0.5) * 16, 0.25 + r() * 0.5);
+          x.beginPath();
+          const k = 3 + ((r() * 3) | 0);
+          for (let j = 0; j < k; j++) {
+            const aa = (j / k) * TAU + r() * 0.8, rr = s * (0.5 + r());
+            j ? x.lineTo(fx + Math.cos(aa) * rr, fy + Math.sin(aa) * rr) : x.moveTo(fx + Math.cos(aa) * rr, fy + Math.sin(aa) * rr);
+          }
+          x.fill();
+        }
+      }
+      // vignette: the sheet darkens toward its edges
+      const vg = x.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.max(w, h) * 0.75);
+      vg.addColorStop(0, 'rgba(0,0,0,0)');
+      vg.addColorStop(1, T.dark ? 'rgba(0,0,8,0.45)' : 'rgba(90,70,40,0.16)');
+      x.fillStyle = vg;
+      x.fillRect(0, 0, w, h);
+    }
+
+    /* ---------- colour ---------- */
+    spColor(sp) {
+      let c = this.colorCache.get(sp.id);
+      if (!c) {
+        const p = this.theme.pig[sp.pigment % 6];
+        const l = clamp(p[2] + (this.theme.dark ? -0.6 : 1) * sp.dl, 8, 92);
+        const h = p[0] + sp.dh, s = p[1];
+        c = { h, s, l, css: hsl(h, s, l), deep: hsl(h, s, l + (this.theme.dark ? 10 : -9)), soft: hsl(h, s * 0.8, l, 0.16) };
+        this.colorCache.set(sp.id, c);
+      }
+      return c;
+    }
+    pigmentCss(i) { const p = this.theme.pig[i % 6]; return hsl(p[0], p[1], p[2]); }
+
+    /* ---------- pose: genome + motion → world-space spine and widths ---------- */
+    pose(c, out) {
+      const g = c.g, s = g.s, w = g.w, n = w.length, tr = g.tr, R = c.R;
+      const X = out ? out.X : this.X, Y = out ? out.Y : this.Y, HW = out ? out.HW : this.HW;
+      const amp = 0.06 + 0.1 * tr.agile, k = 0.8 + 1.4 * tr.agile, ph = c.phase;
+      const co = Math.cos(c.a), si = Math.sin(c.a);
+      const hx = s[0];
+      const shake = c.hurt > 0 ? (rand() - 0.5) * 0.06 : 0;
+      const ring = tr.closed > 0.5;
+      for (let i = 0; i < n; i++) {
+        const u = i / (n - 1);
+        let x = s[2 * i], y = s[2 * i + 1];
+        if (ring) {
+          const sc = 1 + 0.12 * tr.closed * Math.sin(ph - u * 1.3);
+          x *= sc; y *= 1 + (sc - 1) * 0.6;
+        } else {
+          y += amp * Math.pow(u, 1.15) * Math.sin(ph - u * Math.PI * k);
+        }
+        const dx = x - hx;
+        y += c.bend * 0.16 * dx * dx + shake;
+        X[i] = c.x + (x * co - y * si) * R;
+        Y[i] = c.y + (x * si + y * co) * R;
+        HW[i] = w[i] * R * 0.15 * (1 - 0.74 * smoothstep(0.62, 1, u)) + 0.6;
+      }
+      if (c.birth > 0 && c.drawn) {
+        const t = U.easeInOut(1 - c.birth);
+        const d = c.drawn;
+        for (let i = 0; i < n; i++) {
+          X[i] = lerp(d.xs[i], X[i], t);
+          Y[i] = lerp(d.ys[i], Y[i], t);
+          HW[i] = lerp(d.ws[i] * PREVIEW_W * 0.5, HW[i], t);
+        }
+      }
+      return n;
+    }
+
+    /* outline of a tapered brush ribbon: blunt head (起笔), pointed tail (收锋) */
+    ribbon(ctx, X, Y, HW, n, grow, add) {
+      const lx = this.lx, ly = this.ly, rx = this.rx, ry = this.ry;
+      let n0x = 0, n0y = 0;
+      for (let i = 0; i < n; i++) {
+        const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
+        let tx = X[b] - X[a], ty = Y[b] - Y[a];
+        const l = Math.hypot(tx, ty) || 1;
+        tx /= l; ty /= l;
+        const nx = -ty, ny = tx, hw = HW[i] * grow + add;
+        lx[i] = X[i] + nx * hw; ly[i] = Y[i] + ny * hw;
+        rx[i] = X[i] - nx * hw; ry[i] = Y[i] - ny * hw;
+        if (i === 0) { n0x = nx; n0y = ny; }
+      }
+      ctx.moveTo(lx[0], ly[0]);
+      for (let i = 1; i < n - 1; i++) ctx.quadraticCurveTo(lx[i], ly[i], (lx[i] + lx[i + 1]) / 2, (ly[i] + ly[i + 1]) / 2);
+      // tail tip
+      const tdx = X[n - 1] - X[n - 2], tdy = Y[n - 1] - Y[n - 2], tl = Math.hypot(tdx, tdy) || 1;
+      ctx.lineTo(X[n - 1] + (tdx / tl) * (HW[n - 1] * grow + add) * 1.6, Y[n - 1] + (tdy / tl) * (HW[n - 1] * grow + add) * 1.6);
+      ctx.lineTo(rx[n - 1], ry[n - 1]);
+      for (let i = n - 2; i > 0; i--) ctx.quadraticCurveTo(rx[i], ry[i], (rx[i] + rx[i - 1]) / 2, (ry[i] + ry[i - 1]) / 2);
+      ctx.lineTo(rx[0], ry[0]);
+      const a0 = Math.atan2(n0y, n0x);
+      ctx.arc(X[0], Y[0], HW[0] * grow + add, a0 + Math.PI, a0, true);
+      ctx.closePath();
+    }
+
+    drawBody(ctx, c, sp, col, alpha, opts) {
+      opts = opts || {};
+      const n = this.pose(c);
+      const X = this.X, Y = this.Y, HW = this.HW, tr = c.g.tr;
+      // ink bleed halo
+      ctx.globalAlpha = alpha * (this.theme.dark ? 0.16 : 0.1);
+      ctx.fillStyle = col.css;
+      ctx.beginPath();
+      this.ribbon(ctx, X, Y, HW, n, 1.7, 1.6);
+      ctx.fill();
+      // shell wash inside closed bodies
+      if (tr.closed > 0.4) {
+        ctx.globalAlpha = alpha * 0.14 * tr.closed;
+        ctx.beginPath();
+        ctx.moveTo(X[0], Y[0]);
+        for (let i = 1; i < n; i++) ctx.lineTo(X[i], Y[i]);
+        ctx.closePath();
+        ctx.fill();
+      }
+      // body
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      this.ribbon(ctx, X, Y, HW, n, 1, 0);
+      ctx.fill();
+      // ink pools → sense organs
+      const pools = tr.pools;
+      if (pools.length) {
+        ctx.fillStyle = col.deep;
+        for (const i of pools) {
+          ctx.beginPath();
+          ctx.arc(X[i], Y[i], HW[i] * 1.12, 0, TAU);
+          ctx.fill();
+        }
+      }
+      const R = c.R, hx = X[0], hy = Y[0];
+      const dx = X[0] - X[Math.min(2, n - 1)], dy = Y[0] - Y[Math.min(2, n - 1)], dl = Math.hypot(dx, dy) || 1;
+      const fx = dx / dl, fy = dy / dl, nx = -fy, ny = fx;
+      // feelers for keen-sensed creatures
+      if (tr.sense > 0.42 && c.birth <= 0) {
+        ctx.strokeStyle = col.css;
+        ctx.lineWidth = 0.9;
+        ctx.globalAlpha = alpha * 0.8;
+        const L = R * (0.35 + 0.5 * tr.sense);
+        for (const side of [-1, 1]) {
+          const sw = Math.sin(this.time * 3 + c.id + side) * 0.25;
+          const bx = hx + nx * side * HW[0] * 0.5, by = hy + ny * side * HW[0] * 0.5;
+          const ex = bx + (fx * 0.9 + nx * side * (0.45 + sw)) * L, ey = by + (fy * 0.9 + ny * side * (0.45 + sw)) * L;
+          ctx.beginPath();
+          ctx.moveTo(bx, by);
+          ctx.quadraticCurveTo(bx + fx * L * 0.7, by + fy * L * 0.7, ex, ey);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(ex, ey, 1.1, 0, TAU);
+          ctx.fillStyle = col.css;
+          ctx.fill();
+        }
+      }
+      // mandibles for fanged hunters
+      if (tr.fang > 0.55 && c.birth <= 0) {
+        const open = c.state === 'hunt' ? 0.55 + 0.35 * Math.sin(this.time * 14 + c.id) : 0.25;
+        ctx.strokeStyle = col.deep;
+        ctx.lineWidth = Math.max(1.2, HW[0] * 0.45);
+        ctx.lineCap = 'round';
+        ctx.globalAlpha = alpha;
+        const L = R * 0.32;
+        for (const side of [-1, 1]) {
+          const bx = hx + fx * HW[0] * 0.6 + nx * side * HW[0] * 0.5, by = hy + fy * HW[0] * 0.6 + ny * side * HW[0] * 0.5;
+          ctx.beginPath();
+          ctx.moveTo(bx, by);
+          ctx.quadraticCurveTo(bx + (fx + nx * side * open) * L, by + (fy + ny * side * open) * L, bx + (fx * 0.8 - nx * side * 0.15) * L * 1.3, by + (fy * 0.8 - ny * side * 0.15) * L * 1.3);
+          ctx.stroke();
+        }
+      }
+      // eyes
+      if (HW[0] > 2.6) {
+        const er = Math.max(1, HW[0] * 0.34);
+        for (const side of [-1, 1]) {
+          const ex = hx + fx * HW[0] * 0.3 + nx * side * HW[0] * 0.48, ey = hy + fy * HW[0] * 0.3 + ny * side * HW[0] * 0.48;
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = this.theme.eye;
+          ctx.beginPath(); ctx.arc(ex, ey, er, 0, TAU); ctx.fill();
+          ctx.fillStyle = col.deep;
+          ctx.beginPath(); ctx.arc(ex + fx * er * 0.3, ey + fy * er * 0.3, er * 0.55, 0, TAU); ctx.fill();
+        }
+      }
+      ctx.globalAlpha = 1;
+      return n;
+    }
+
+    /* ---------- events from the world ---------- */
+    onEvent(e, world) {
+      const sp = (id) => world.species.get(id);
+      switch (e.type) {
+        case 'birth': {
+          const col = this.spColor(sp(e.c.sp));
+          this.fx.push({ k: 'ring', x: e.x, y: e.y, r: e.c.R * 1.8, t: 0, d: 0.9, col: col.css });
+          break;
+        }
+        case 'drawn': {
+          const col = this.spColor(e.sp);
+          this.fx.push({ k: 'ring', x: e.c.x, y: e.c.y, r: e.c.R * 3.2, t: 0, d: 1.4, col: col.css, w: 2 });
+          this.fx.push({ k: 'label', x: e.c.x, y: e.c.y - e.c.R - 18, t: 0, d: 2.6, text: e.sp.name, col: col.css, big: true });
+          break;
+        }
+        case 'death': {
+          const c = e.c, col = this.spColor(sp(c.sp));
+          // the body lingers, then dissolves into the paper
+          const g = { X: new Float32Array(N), Y: new Float32Array(N), HW: new Float32Array(N) };
+          this.pose(c, g);
+          this.ghosts.push({ ...g, n: N, t: 0, d: 1.6, col });
+          this.bloom(c.x, c.y, c.R, col, e.cause === 'eaten' ? 1.3 : 1);
+          break;
+        }
+        case 'kill': {
+          const col = this.spColor(sp(e.victim.sp));
+          for (let i = 0; i < 7; i++) {
+            const a = rand() * TAU, d = 6 + rand() * e.victim.R;
+            this.fx.push({ k: 'dot', x: e.x + Math.cos(a) * d, y: e.y + Math.sin(a) * d, r: 1 + rand() * 2.6, t: 0, d: 1.2 + rand(), col: col.css });
+          }
+          break;
+        }
+        case 'bite': {
+          const col = this.spColor(sp(e.victim.sp));
+          this.fx.push({ k: 'dot', x: e.x + (rand() - 0.5) * 10, y: e.y + (rand() - 0.5) * 10, r: 1 + rand() * 1.5, t: 0, d: 0.8, col: col.css });
+          break;
+        }
+        case 'speciate': {
+          const col = this.spColor(e.sp);
+          this.fx.push({ k: 'ring', x: e.x, y: e.y, r: 70, t: 0, d: 1.8, col: this.theme.dark ? hsl(44, 70, 66) : hsl(6, 64, 45), w: 1.6 });
+          this.fx.push({ k: 'label', x: e.x, y: e.y - 30, t: 0, d: 3.2, text: (e.hybrid ? '杂交 · ' : '新种 · ') + e.sp.name, col: col.css });
+          break;
+        }
+      }
+    }
+
+    /* an ink bloom stamped into the trail layer */
+    bloom(x, y, R, col, k) {
+      const t = this.tctx;
+      t.save();
+      for (let i = 0; i < 6; i++) {
+        const a = rand() * TAU, d = rand() * R * 0.6, rr = R * (0.25 + rand() * 0.4) * k;
+        const cx = x + Math.cos(a) * d, cy = y + Math.sin(a) * d;
+        const g = t.createRadialGradient(cx, cy, 0, cx, cy, rr);
+        g.addColorStop(0, hsl(col.h, col.s, col.l, this.theme.dark ? 0.07 : 0.05));
+        g.addColorStop(0.7, hsl(col.h, col.s, col.l, 0.018));
+        g.addColorStop(1, hsl(col.h, col.s, col.l, 0));
+        t.fillStyle = g;
+        t.beginPath(); t.arc(cx, cy, rr, 0, TAU); t.fill();
+      }
+      t.fillStyle = hsl(col.h, col.s, col.l, 0.22);
+      for (let i = 0; i < 5; i++) {
+        const a = rand() * TAU, d = R * (0.6 + rand() * 0.9);
+        t.beginPath(); t.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, 0.6 + rand() * 1.6, 0, TAU); t.fill();
+      }
+      t.restore();
+    }
+
+    washRipple(x, y, r) {
+      this.fx.push({ k: 'ring', x, y, r, t: 0, d: 0.7, col: this.theme.ink + '0.5)', w: 1.2, from: 0.6 });
+    }
+
+    /* ---------- frame ---------- */
+    draw(world, dt, ui) {
+      this.time += dt;
+      const ctx = this.ctx, T = this.theme, dpr = this.dpr;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(this.paper, 0, 0);
+      // trails: slowly fade, slowly accumulate
+      this.fadeAcc += dt;
+      if (this.fadeAcc > 1.5) {
+        this.fadeAcc = 0;
+        const t = this.tctx;
+        t.save();
+        t.globalCompositeOperation = 'destination-out';
+        t.fillStyle = 'rgba(0,0,0,0.016)';
+        t.fillRect(0, 0, this.w, this.h);
+        t.restore();
+      }
+      ctx.drawImage(this.trail, 0, 0);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      this.drawMoss(ctx, world);
+
+      // ghosts of the dead, bleeding out
+      for (let i = this.ghosts.length - 1; i >= 0; i--) {
+        const g = this.ghosts[i];
+        g.t += dt;
+        const k = g.t / g.d;
+        if (k >= 1) { this.ghosts.splice(i, 1); continue; }
+        ctx.fillStyle = g.col.css;
+        ctx.globalAlpha = (1 - k) * 0.55;
+        ctx.beginPath();
+        this.ribbon(ctx, g.X, g.Y, g.HW, g.n, 1 + k * 1.6, k * 3);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      // trail deposits + creatures
+      const hl = ui && ui.highlight;
+      const t = this.tctx;
+      for (const c of world.creatures) {
+        const sp = world.species.get(c.sp);
+        const col = this.spColor(sp);
+        c.trailT -= dt;
+        if (c.trailT <= 0 && c.birth <= 0) {
+          c.trailT = 0.22;
+          const tx = c.x - Math.cos(c.a) * c.R * 0.6, ty = c.y - Math.sin(c.a) * c.R * 0.6;
+          t.fillStyle = hsl(col.h, col.s, col.l, T.dark ? 0.04 : 0.03);
+          t.beginPath(); t.arc(tx, ty, 1.2 + c.R * 0.09, 0, TAU); t.fill();
+        }
+        if (hl && hl === c.sp) {
+          ctx.fillStyle = col.soft;
+          ctx.beginPath(); ctx.arc(c.x, c.y, c.R * 1.5, 0, TAU); ctx.fill();
+        }
+        const life = clamp(c.e / c.maxE * 2.6, 0, 1), old = 1 - smoothstep(0.85, 1, c.age / c.maxAge) * 0.5;
+        this.drawBody(ctx, c, sp, col, (0.45 + 0.55 * life) * old);
+      }
+
+      // selection
+      if (ui && ui.selected && !ui.selected.dead) {
+        const c = ui.selected;
+        ctx.strokeStyle = T.ink + '0.55)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 5]);
+        ctx.beginPath(); ctx.arc(c.x, c.y, c.R * 1.6 + 6 + Math.sin(this.time * 3) * 2, 0, TAU); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 0.25;
+        ctx.beginPath(); ctx.arc(c.x, c.y, c.senseR, 0, TAU); ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+
+      this.drawFx(ctx, dt);
+      if (ui && ui.stroke) this.drawStroke(ctx, ui.stroke, ui.strokeColor);
+      if (ui && ui.cursor) this.drawCursor(ctx, ui.cursor);
+    }
+
+    drawMoss(ctx, world) {
+      const T = this.theme;
+      const [a, b] = T.moss;
+      // two passes: young pale dots, then mature dark ones
+      for (let pass = 0; pass < 2; pass++) {
+        const m = pass ? b : a;
+        ctx.fillStyle = hsl(m[0], m[1], m[2], pass ? 0.78 : 0.42);
+        ctx.beginPath();
+        for (let i = 0; i < world.pn; i++) {
+          const e = world.pe[i];
+          if ((e > 0.6) !== !!pass) continue;
+          const s = world.ps[i];
+          const r = 0.7 + 2.3 * e;
+          const age = world.pa[i], life = 110 + (s % 90);
+          const wither = 1 - smoothstep(life - 12, life, age);
+          const rr = r * (0.4 + 0.6 * wither);
+          const x = world.px[i], y = world.py[i];
+          ctx.moveTo(x + rr, y);
+          ctx.ellipse(x, y, rr, rr * (0.55 + (s & 7) / 16), ((s >> 3) & 31) / 5, 0, TAU);
+        }
+        ctx.fill();
+      }
+    }
+
+    drawFx(ctx, dt) {
+      for (let i = this.fx.length - 1; i >= 0; i--) {
+        const f = this.fx[i];
+        f.t += dt;
+        const k = f.t / f.d;
+        if (k >= 1) { this.fx.splice(i, 1); continue; }
+        if (f.k === 'ring') {
+          ctx.strokeStyle = f.col;
+          ctx.globalAlpha = (1 - k) * 0.55;
+          ctx.lineWidth = (f.w || 1) * (1 - k * 0.6);
+          ctx.beginPath(); ctx.arc(f.x, f.y, f.r * ((f.from || 0.15) + U.easeOutCubic(k) * (1 - (f.from || 0.15))), 0, TAU); ctx.stroke();
+        } else if (f.k === 'dot') {
+          ctx.fillStyle = f.col;
+          ctx.globalAlpha = (1 - k) * 0.8;
+          ctx.beginPath(); ctx.arc(f.x, f.y, f.r * (1 + k * 0.6), 0, TAU); ctx.fill();
+        } else if (f.k === 'label') {
+          const fade = k < 0.12 ? k / 0.12 : 1 - smoothstep(0.65, 1, k);
+          ctx.globalAlpha = fade;
+          ctx.fillStyle = f.col;
+          ctx.font = `${f.big ? 26 : 19}px "Ma Shan Zheng", "STKaiti", "KaiTi", serif`;
+          ctx.textAlign = 'center';
+          ctx.fillText(f.text, f.x, f.y - k * 22);
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    /* the stroke being painted right now */
+    drawStroke(ctx, raw, color) {
+      if (raw.length < 2) {
+        if (raw.length === 1) {
+          ctx.fillStyle = color;
+          ctx.beginPath(); ctx.arc(raw[0].x, raw[0].y, 3, 0, TAU); ctx.fill();
+        }
+        return;
+      }
+      let L = 0;
+      for (let i = 1; i < raw.length; i++) L += Math.hypot(raw[i].x - raw[i - 1].x, raw[i].y - raw[i - 1].y);
+      const n = clamp(Math.round(L / 5), 2, 400);
+      const b = Ink.genome.binStroke(raw, n);
+      if (!b) return;
+      const X = b.xs, Y = b.ys, HW = new Float32Array(n);
+      for (let i = 0; i < n; i++) HW[i] = b.ws[i] * PREVIEW_W * 0.5;
+      if (this.lx.length < n) {
+        this.lx = new Float32Array(n * 2); this.ly = new Float32Array(n * 2); this.rx = new Float32Array(n * 2); this.ry = new Float32Array(n * 2);
+      }
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 0.12;
+      ctx.beginPath(); this.ribbon(ctx, X, Y, HW, n, 1.6, 1.5); ctx.fill();
+      ctx.globalAlpha = 0.92;
+      ctx.beginPath(); this.ribbon(ctx, X, Y, HW, n, 1, 0); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    drawCursor(ctx, cur) {
+      ctx.strokeStyle = this.theme.ink + '0.45)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash(cur.dash ? [2, 4] : []);
+      ctx.beginPath(); ctx.arc(cur.x, cur.y, cur.r, 0, TAU); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    /* ---------- standalone pictures ---------- */
+    thumbnail(g, sp, size, phase) {
+      const cv = document.createElement('canvas');
+      const d = Math.min(2, (typeof devicePixelRatio === 'number' && devicePixelRatio) || 1);
+      cv.width = cv.height = Math.round(size * d);
+      this.paintSpecimen(cv.getContext('2d'), g, sp, size, d, phase || 0);
+      return cv;
+    }
+    paintSpecimen(x, g, sp, size, d, phase, angle) {
+      x.setTransform(d, 0, 0, d, 0, 0);
+      x.clearRect(0, 0, size, size);
+      const R = size * 0.36;
+      const c = { g, R, x: size / 2, y: size / 2, a: angle === undefined ? -Math.PI / 2 + 0.5 : angle, phase, bend: 0, hurt: 0, birth: 0, id: 1, state: 'wander', e: 1, maxE: 1, age: 0, maxAge: 1 };
+      // shift so the centroid sits in the middle (the head drawn above)
+      const col = this.spColor(sp);
+      const saveTime = this.time;
+      this.time = phase;
+      this.drawBody(x, c, sp, col, 1);
+      this.time = saveTime;
+    }
+  }
+
+  Ink.Renderer = Renderer;
+  Ink.THEMES = THEMES;
+  Ink.PREVIEW_W = PREVIEW_W;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+/* ---- js/audio.js ---- */
+/* 墨迹生态 · audio — the ecosystem plays itself on a plucked-string pentatonic.
+ * Births pluck a note (bigger body → lower pitch, position → stereo pan),
+ * predation is a muffled drum, speciation a two-note chime, a new seal a gong. */
+(function (G) {
+  'use strict';
+  const Ink = G.Ink;
+  // D 宫调: 宫 商 角 徵 羽
+  const SCALE = [0, 2, 4, 7, 9];
+  const BASE = 146.83; // D3
+
+  class Audio {
+    constructor() {
+      this.ctx = null;
+      this.on = false;
+      this.budget = 0;
+      this.last = 0;
+    }
+    ensure() {
+      if (this.ctx) return true;
+      const AC = G.AudioContext || G.webkitAudioContext;
+      if (!AC) return false;
+      try {
+        this.ctx = new AC();
+      } catch (e) { return false; }
+      const c = this.ctx;
+      this.master = c.createGain();
+      this.master.gain.value = 0.55;
+      // a small hall: generated impulse response
+      const len = Math.round(c.sampleRate * 2.6);
+      const ir = c.createBuffer(2, len, c.sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = ir.getChannelData(ch);
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6);
+      }
+      this.verb = c.createConvolver();
+      this.verb.buffer = ir;
+      this.wet = c.createGain(); this.wet.gain.value = 0.32;
+      this.dry = c.createGain(); this.dry.gain.value = 0.8;
+      this.master.connect(this.dry).connect(c.destination);
+      this.master.connect(this.verb).connect(this.wet).connect(c.destination);
+      return true;
+    }
+    setOn(v) {
+      this.on = v;
+      if (v && this.ensure() && this.ctx.state === 'suspended') this.ctx.resume();
+    }
+    note(deg, oct) {
+      const o = Math.floor(deg / 5) + (oct || 0);
+      return BASE * Math.pow(2, o + SCALE[((deg % 5) + 5) % 5] / 12);
+    }
+    allow(cost) {
+      if (!this.on || !this.ctx) return false;
+      const now = this.ctx.currentTime;
+      this.budget = Math.min(6, this.budget + (now - this.last) * 5);
+      this.last = now;
+      if (this.budget < cost) return false;
+      this.budget -= cost;
+      return true;
+    }
+    pan(x) {
+      const p = this.ctx.createStereoPanner ? this.ctx.createStereoPanner() : null;
+      if (p) p.pan.value = Math.max(-0.9, Math.min(0.9, x * 2 - 1));
+      return p;
+    }
+    /* plucked string: FM shimmer on attack, low-pass closing as it decays */
+    pluck(freq, vel, xNorm, decay) {
+      const c = this.ctx, t = c.currentTime + 0.01;
+      const car = c.createOscillator(), mod = c.createOscillator(), mg = c.createGain();
+      const f = c.createBiquadFilter(), g = c.createGain();
+      car.type = 'triangle'; car.frequency.value = freq;
+      mod.type = 'sine'; mod.frequency.value = freq * 2.01;
+      mg.gain.setValueAtTime(freq * 2.2, t);
+      mg.gain.exponentialRampToValueAtTime(1, t + 0.35);
+      mod.connect(mg).connect(car.frequency);
+      f.type = 'lowpass';
+      f.frequency.setValueAtTime(Math.min(9000, freq * 9), t);
+      f.frequency.exponentialRampToValueAtTime(Math.max(200, freq * 1.5), t + (decay || 1.8));
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.22 * vel, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + (decay || 1.8));
+      const p = this.pan(xNorm === undefined ? 0.5 : xNorm);
+      car.connect(f).connect(g);
+      if (p) g.connect(p).connect(this.master); else g.connect(this.master);
+      car.start(t); mod.start(t);
+      car.stop(t + (decay || 1.8) + 0.05); mod.stop(t + (decay || 1.8) + 0.05);
+    }
+    thump(xNorm) {
+      const c = this.ctx, t = c.currentTime + 0.01;
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(120, t);
+      o.frequency.exponentialRampToValueAtTime(48, t + 0.25);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.35, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
+      const p = this.pan(xNorm);
+      o.connect(g);
+      if (p) g.connect(p).connect(this.master); else g.connect(this.master);
+      o.start(t); o.stop(t + 0.45);
+    }
+
+    /* ---- semantic hooks ---- */
+    birth(R, xNorm) {
+      if (!this.allow(1)) return;
+      const deg = Math.max(0, Math.round(14 - (R - 10) / 3.2) + ((Math.random() * 3) | 0) - 1);
+      this.pluck(this.note(deg), 0.55 + Math.random() * 0.3, xNorm, 1.6);
+    }
+    drawn(R, xNorm) {
+      if (!this.on || !this.ensure()) return;
+      const deg = Math.max(0, Math.round(12 - (R - 10) / 3.2));
+      this.pluck(this.note(deg), 0.9, xNorm, 2.6);
+      setTimeout(() => this.on && this.pluck(this.note(deg + 2), 0.6, xNorm, 2.4), 140);
+    }
+    kill(xNorm) { if (this.allow(1.5)) this.thump(xNorm); }
+    speciate(xNorm) {
+      if (!this.allow(2)) return;
+      this.pluck(this.note(10), 0.7, xNorm, 2.8);
+      setTimeout(() => this.on && this.pluck(this.note(13), 0.6, xNorm, 3), 180);
+    }
+    extinct() {
+      if (!this.allow(2)) return;
+      this.pluck(this.note(3, -1), 0.6, 0.5, 3.2);
+    }
+    seal() {
+      if (!this.on || !this.ensure()) return;
+      this.pluck(this.note(0, -1), 1, 0.5, 4);
+      this.pluck(this.note(4, -1), 0.6, 0.5, 4);
+      setTimeout(() => this.on && this.pluck(this.note(10), 0.5, 0.5, 3.5), 220);
+    }
+  }
+
+  Ink.Audio = Audio;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+/* ---- js/ui.js ---- */
+/* 墨迹生态 · ui — brush input, the live trait readout, codex, chronicle,
+ * seals, the river of species, the phylogeny scroll, mounting, share codes. */
+(function (G) {
+  'use strict';
+  const Ink = G.Ink;
+  const U = Ink.util, Gm = Ink.genome, S = Ink.strokes;
+  const { clamp, fmtTime, cnNum, hsl, TAU } = U;
+  const $ = (id) => document.getElementById(id);
+
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('inkeco.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem('inkeco.' + k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } },
+  };
+
+  const PIG_NAMES = { light: ['玄墨', '朱砂', '靛青', '藤黄', '石绿', '胭脂'], dark: ['泥金', '银朱', '月白', '藤黄', '石绿', '胭脂'] };
+  const STATE_CN = { wander: '游荡', graze: '觅食', hunt: '捕猎', flee: '逃逸', mate: '求偶' };
+
+  const SEALS = [
+    { id: 'first', a: '生灵', name: '落笔生灵', desc: '画出第一只生灵' },
+    { id: 'speciate', a: '分化', name: '青出于蓝', desc: '见证第一次物种分化' },
+    { id: 'kill', a: '捕食', name: '弱肉强食', desc: '第一次捕食发生' },
+    { id: 'gen10', a: '十代', name: '生生不息', desc: '任一谱系传至第十代' },
+    { id: 'gen40', a: '四十', name: '薪火相传', desc: '任一谱系传至第四十代' },
+    { id: 'six', a: '共生', name: '百族共生', desc: '同时存活六个物种' },
+    { id: 'pop150', a: '繁盛', name: '万物生长', desc: '生灵总数达到一百五十' },
+    { id: 'hybrid', a: '混沌', name: '混沌初开', desc: '两个物种杂交出新种' },
+    { id: 'relay', a: '天择', name: '物竞天择', desc: '一个物种绝迹，而它的后裔仍在' },
+    { id: 'long', a: '长卷', name: '浮生长卷', desc: '生态延续十五分钟光阴' },
+  ];
+
+  /* the six laws of the brush, each with a specimen painted from a real stroke */
+  const LAWS = [
+    { k: '疾笔 · 迅', d: '笔走得快，线细身轻，游得飞快', pig: 0, mk: () => S.wave(200, 200, 150, 14, 1.2, 220) },
+    { k: '驻笔 · 觉', d: '落笔停顿，墨聚成池，化作眼与触须', pig: 4, mk: () => S.sCurve(200, 200, 150, 1500) },
+    { k: '折笔 · 牙', d: '转折出棱角，生出獠牙，以捕食为生', pig: 1, mk: () => S.zigzag(200, 200, 160, 30, 4, 520) },
+    { k: '圆笔 · 甲', d: '首尾相接成环，长出甲壳，难被咬伤', pig: 2, mk: () => S.loop(200, 200, 60, 1200, 300) },
+    { k: '曲笔 · 敏', d: '线条蜿蜒盘绕，转身灵活', pig: 5, mk: () => S.spiral(200, 200, 70, 2, 900) },
+    { k: '笔势 · 体', d: '画得越大身躯越大，也越耗能', pig: 3, mk: () => S.wave(200, 200, 400, 36, 1, 900) },
+  ];
+
+  function sealSVG(chars, uid) {
+    const [a, b] = [chars[0], chars[1]];
+    return `<svg viewBox="0 0 100 100" aria-hidden="true">
+      <defs><filter id="rough${uid}" x="-5%" y="-5%" width="110%" height="110%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="${uid * 7 + 3}"/>
+        <feDisplacementMap in="SourceGraphic" scale="4"/></filter></defs>
+      <g filter="url(#rough${uid})">
+        <rect x="7" y="7" width="86" height="86" rx="7" style="fill:var(--seal)"/>
+        <rect x="13" y="13" width="74" height="74" rx="3" style="fill:none;stroke:var(--seal-ink);stroke-width:2.2"/>
+        <text x="50" y="47" text-anchor="middle" style="fill:var(--seal-ink);font-family:var(--f-brush);font-size:34px">${a}</text>
+        <text x="50" y="81" text-anchor="middle" style="fill:var(--seal-ink);font-family:var(--f-brush);font-size:34px">${b}</text>
+      </g></svg>`;
+  }
+
+  class UI {
+    constructor(app) {
+      this.app = app;
+      this.tool = 'brush';
+      this.pigment = 0;
+      this.ink = 100;
+      this.inkMax = 100;
+      this.stroke = null;
+      this.strokeCost = 0;
+      this.selected = null;
+      this.highlight = 0;
+      this.cursor = null;
+      this.ghost = null;
+      this.seals = new Set(store.get('seals', []));
+      this.chron = [];
+      this.rows = new Map();
+      this.thumbs = new Map();
+      this.timers = { stats: 0, codex: 0, river: 0, insp: 0, ro: 0 };
+      this.washing = null;
+      this.mossing = null;
+      this.everDrawn = false;
+      this.allGoneNoted = false;
+    }
+
+    get world() { return this.app.world; }
+    get strokeColor() { return this.R.pigmentCss(this.pigment); }
+    get R() { return this.app.renderer; }
+
+    init() {
+      this.buildPigments();
+      this.buildSeals();
+      this.bind();
+      this.setTool('brush');
+      this.setPigment(0);
+      this.updateInk();
+      this.buildLaws();
+      $('btnSound').setAttribute('aria-pressed', String(!!this.app.audio.on));
+    }
+
+    /* ---------- palette & tools ---------- */
+    buildPigments() {
+      const box = $('pigments');
+      box.innerHTML = '';
+      const names = PIG_NAMES[this.R.theme.key];
+      for (let i = 0; i < 6; i++) {
+        const b = document.createElement('button');
+        b.className = 'pig';
+        b.style.setProperty('--c', this.R.pigmentCss(i));
+        b.dataset.name = names[i];
+        b.title = names[i] + '（Q/E 切换）';
+        b.setAttribute('aria-label', names[i]);
+        b.setAttribute('aria-pressed', String(i === this.pigment));
+        b.addEventListener('click', () => this.setPigment(i));
+        box.appendChild(b);
+      }
+    }
+    setPigment(i) {
+      this.pigment = ((i % 6) + 6) % 6;
+      [...$('pigments').children].forEach((b, k) => b.setAttribute('aria-pressed', String(k === this.pigment)));
+    }
+    setTool(t) {
+      this.tool = t;
+      document.querySelectorAll('.tool').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tool === t)));
+      $('stage').className = 't-' + t;
+      if (t !== 'look') this.cursor = null;
+    }
+
+    buildLaws() {
+      const ol = $('laws');
+      ol.innerHTML = '';
+      this.lawSpecimens = [];
+      LAWS.forEach((L, i) => {
+        const g = Gm.fromStroke(L.mk());
+        const li = document.createElement('li');
+        const cv = document.createElement('canvas');
+        const d = Math.min(2, devicePixelRatio || 1);
+        cv.width = cv.height = 56 * d;
+        li.appendChild(cv);
+        const t = document.createElement('div');
+        t.innerHTML = `<span class="law-k">${L.k}</span><span class="law-d">${L.d}</span>`;
+        li.appendChild(t);
+        ol.appendChild(li);
+        this.lawSpecimens.push({ g, cv, sp: { id: -100 - i, pigment: L.pig, dh: 0, dl: 0 }, d, ph: i });
+      });
+    }
+    animateLaws(dt) {
+      if ($('intro').hidden || !this.lawSpecimens) return;
+      for (const s of this.lawSpecimens) {
+        s.ph += dt * 4;
+        this.R.paintSpecimen(s.cv.getContext('2d'), s.g, s.sp, 56, s.d, s.ph, -Math.PI / 2 + 0.6);
+      }
+    }
+
+    /* ---------- seals ---------- */
+    buildSeals() {
+      const box = $('seals');
+      box.innerHTML = '';
+      SEALS.forEach((s, i) => {
+        const d = document.createElement('div');
+        d.className = 'seal-card' + (this.seals.has(s.id) ? '' : ' locked');
+        d.id = 'seal-' + s.id;
+        d.innerHTML = sealSVG(s.a, i + 1) + `<span class="sn">${s.name}</span><span class="sd">${s.desc}</span>`;
+        box.appendChild(d);
+      });
+      $('sealCount').textContent = `已得 ${this.seals.size} / ${SEALS.length} 枚印`;
+    }
+    award(id) {
+      if (this.seals.has(id)) return;
+      const s = SEALS.find((x) => x.id === id);
+      if (!s) return;
+      this.seals.add(id);
+      store.set('seals', [...this.seals]);
+      this.buildSeals();
+      this.ink = Math.min(this.inkMax, this.ink + 25);
+      this.updateInk();
+      const el = document.createElement('div');
+      el.className = 'stamp';
+      el.innerHTML = sealSVG(s.a, 90 + SEALS.indexOf(s)) + `<span class="st-name">${s.name}</span><span class="st-desc">得印 · ${s.desc} · 墨 +25</span>`;
+      $('stampLayer').appendChild(el);
+      setTimeout(() => el.remove(), 3600);
+      this.app.audio.seal();
+      this.log(`得一方印：<b>${s.name}</b>。`);
+    }
+
+    /* ---------- chronicle ---------- */
+    log(html) {
+      const t = fmtTime(this.world.t);
+      this.chron.unshift({ t, html });
+      if (this.chron.length > 220) this.chron.length = 220;
+      const li = document.createElement('li');
+      li.innerHTML = `<time>光阴 ${t}</time>${html}`;
+      const ol = $('chron');
+      ol.insertBefore(li, ol.firstChild);
+      while (ol.children.length > 220) ol.removeChild(ol.lastChild);
+    }
+    nm(sp) { return `<b>${sp.name}</b>`; }
+
+    onEvent(e) {
+      const w = this.world, A = this.app.audio, xn = (x) => x / w.w;
+      switch (e.type) {
+        case 'drawn':
+          this.log(e.imported ? `${this.nm(e.sp)}自笔码引入，成为一族始祖。` : `${this.nm(e.sp)}落笔而生。${Gm.dietLabel(e.c.diet)}，${this.traitPhrase(e.c.g.tr)}。`);
+          A.drawn(e.c.R, xn(e.c.x));
+          this.award('first');
+          this.everDrawn = true;
+          this.allGoneNoted = false;
+          $('hint').hidden = true;
+          break;
+        case 'birth':
+          A.birth(e.c.R, xn(e.x));
+          break;
+        case 'speciate':
+          if (e.hybrid) {
+            this.log(`${this.nm(e.parent)}与${this.nm(e.parent2)}相合，诞下异种${this.nm(e.sp)}。`);
+            this.award('hybrid');
+          } else {
+            this.log(`${this.nm(e.parent)}一脉笔形渐变，分化出${this.nm(e.sp)}。`);
+          }
+          this.award('speciate');
+          A.speciate(xn(e.x));
+          break;
+        case 'kill':
+          if (e.first) {
+            const ks = w.species.get(e.killer.sp), vs = w.species.get(e.victim.sp);
+            this.log(`${this.nm(ks)}开始捕食${this.nm(vs)}。`);
+          }
+          this.award('kill');
+          A.kill(xn(e.x));
+          break;
+        case 'extinct': {
+          const sp = e.sp;
+          const span = fmtTime(sp.extinct - sp.born);
+          this.log(`${this.nm(sp)}最后一只消散，此种绝迹。存世 ${span}，传至第 ${sp.maxGen} 代。`);
+          A.extinct();
+          // 物竞天择: a descendant species outlives it
+          for (const o of w.species.values()) {
+            if (o.count <= 0) continue;
+            let p = o.parent, guard = 0;
+            while (p && guard++ < 200) {
+              if (p === sp.id) { this.award('relay'); break; }
+              const ps = w.species.get(p);
+              p = ps ? ps.parent : 0;
+            }
+          }
+          if (this.highlight === sp.id) this.highlight = 0;
+          break;
+        }
+        case 'thrive':
+          this.log(`${this.nm(e.sp)}繁盛，已有 ${e.n} 只。`);
+          break;
+        case 'generation':
+          this.log(`${this.nm(e.sp)}一脉传至第${cnNum(e.n)}代。`);
+          if (e.n >= 10) this.award('gen10');
+          if (e.n >= 40) this.award('gen40');
+          break;
+      }
+    }
+    traitPhrase(tr) {
+      const parts = [];
+      if (tr.swift > 0.6) parts.push('身轻善游');
+      if (tr.sense > 0.45) parts.push('目力深远');
+      if (tr.fang > 0.55) parts.push('棱角生牙');
+      if (tr.shell > 0.5) parts.push('环身为甲');
+      if (tr.agile > 0.6) parts.push('蜿蜒灵动');
+      if (tr.size > 0.6) parts.push('身躯庞大');
+      if (!parts.length) parts.push('笔意平和');
+      return parts.slice(0, 2).join('，');
+    }
+
+    /* ---------- input ---------- */
+    bind() {
+      const cv = $('stage');
+      cv.addEventListener('pointerdown', (e) => this.down(e));
+      cv.addEventListener('pointermove', (e) => this.move(e));
+      cv.addEventListener('pointerup', (e) => this.up(e));
+      cv.addEventListener('pointercancel', (e) => this.up(e));
+      cv.addEventListener('pointerleave', () => { if (!this.stroke) this.cursor = null; });
+      document.querySelectorAll('.tool').forEach((b) => b.addEventListener('click', () => this.setTool(b.dataset.tool)));
+      document.querySelectorAll('.speed button').forEach((b) => b.addEventListener('click', () => this.setSpeed(+b.dataset.speed)));
+      document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => this.setTab(b.dataset.tab)));
+      $('btnSound').addEventListener('click', () => {
+        const on = !this.app.audio.on;
+        this.app.audio.setOn(on);
+        $('btnSound').setAttribute('aria-pressed', String(on));
+        store.set('sound', on);
+        if (on) this.app.audio.drawn(20, 0.5);
+      });
+      $('btnTheme').addEventListener('click', () => this.app.setTheme(this.R.theme.key === 'dark' ? 'light' : 'dark', true));
+      $('btnHelp').addEventListener('click', () => { $('intro').hidden = false; });
+      $('btnDemo').addEventListener('click', () => this.startDemo());
+      $('btnStart').addEventListener('click', () => {
+        $('intro').hidden = true;
+        if (!this.everDrawn) $('hint').hidden = false;
+      });
+      $('btnPhylo').addEventListener('click', () => this.openPhylo());
+      $('btnImport').addEventListener('click', () => { $('codeErr').hidden = true; $('codeInput').value = ''; $('codeModal').hidden = false; $('codeInput').focus(); });
+      $('codeGo').addEventListener('click', () => this.importCode());
+      $('btnMount').addEventListener('click', () => this.openMount());
+      $('inspClose').addEventListener('click', () => this.select(null));
+      $('inTrace').addEventListener('click', () => {
+        if (!this.selected) return;
+        this.highlight = this.highlight === this.selected.sp ? 0 : this.selected.sp;
+        this.refreshInspector(true);
+      });
+      $('inCopy').addEventListener('click', () => this.copyCode());
+      $('scrollToggle').addEventListener('click', () => {
+        const open = !$('scroll').classList.contains('open');
+        $('scroll').classList.toggle('open', open);
+        $('scrollToggle').setAttribute('aria-expanded', String(open));
+      });
+      document.querySelectorAll('.modal').forEach((m) => {
+        m.addEventListener('click', (e) => { if (e.target === m && m.id !== 'intro') m.hidden = true; });
+        m.querySelectorAll('[data-close]').forEach((x) => x.addEventListener('click', () => { m.hidden = true; }));
+      });
+      const rc = $('riverCv');
+      rc.addEventListener('pointermove', (e) => this.riverHover(e));
+      rc.addEventListener('pointerleave', () => { $('riverTip').hidden = true; });
+      window.addEventListener('keydown', (e) => this.key(e));
+    }
+
+    key(e) {
+      if (e.target && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT')) return;
+      const k = e.key;
+      if (k === 'Escape') {
+        document.querySelectorAll('.modal').forEach((m) => { if (m.id !== 'intro') m.hidden = true; });
+        this.select(null);
+      } else if (k === ' ') {
+        e.preventDefault();
+        this.setSpeed(this.app.speed === 0 ? (this.lastSpeed || 1) : 0);
+      } else if (k >= '1' && k <= '4') {
+        this.setTool(['brush', 'moss', 'look', 'wash'][+k - 1]);
+      } else if (k === 'q' || k === 'Q') this.setPigment(this.pigment - 1);
+      else if (k === 'e' || k === 'E') this.setPigment(this.pigment + 1);
+    }
+
+    setSpeed(s) {
+      if (s > 0) this.lastSpeed = s;
+      this.app.speed = s;
+      document.querySelectorAll('.speed button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.speed === s)));
+    }
+    setTab(t) {
+      for (const id of ['codex', 'chron', 'seals']) {
+        $('pane-' + id).hidden = id !== t;
+        $('tabbtn-' + id).setAttribute('aria-selected', String(id === t));
+      }
+    }
+
+    pt(e) {
+      const r = $('stage').getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    }
+    down(e) {
+      if (this.ghost) return;
+      const p = this.pt(e);
+      if (this.app.audio.on) this.app.audio.ensure();
+      if (this.tool === 'brush') {
+        if (this.ink < 4) { this.lowInk(); return; }
+        $('stage').setPointerCapture(e.pointerId);
+        this.pid = e.pointerId;
+        const now = performance.now();
+        this.stroke = [{ x: p.x, y: p.y, t: now, p: e.pointerType === 'pen' ? e.pressure : 0 }];
+        this.strokeCost = 0;
+        this.lastMove = now;
+        this.penType = e.pointerType;
+        this.restTimer = setInterval(() => this.rest(), 40);
+        $('readout').hidden = false;
+        this.updateReadout(true);
+        $('hint').hidden = true;
+      } else if (this.tool === 'moss') {
+        $('stage').setPointerCapture(e.pointerId);
+        this.mossing = { x: p.x, y: p.y, acc: 1 };
+      } else if (this.tool === 'wash') {
+        $('stage').setPointerCapture(e.pointerId);
+        this.washing = { x: p.x, y: p.y, acc: 0 };
+      } else if (this.tool === 'look') {
+        this.select(this.world.creatureAt(p.x, p.y, 14));
+      }
+    }
+    move(e) {
+      const p = this.pt(e);
+      if (this.tool === 'moss') this.cursor = { x: p.x, y: p.y, r: 34, dash: true };
+      else if (this.tool === 'wash') this.cursor = { x: p.x, y: p.y, r: 60 };
+      if (this.mossing) { this.mossing.x = p.x; this.mossing.y = p.y; }
+      if (this.washing) { this.washing.x = p.x; this.washing.y = p.y; }
+      if (!this.stroke || e.pointerId !== this.pid) return;
+      const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+      const r = $('stage').getBoundingClientRect();
+      for (const ev of evs.length ? evs : [e]) {
+        const q = { x: ev.clientX - r.left, y: ev.clientY - r.top, t: performance.now(), p: this.penType === 'pen' ? ev.pressure : 0 };
+        const last = this.stroke[this.stroke.length - 1];
+        const d = Math.hypot(q.x - last.x, q.y - last.y);
+        if (d < 0.5) continue;
+        this.stroke.push(q);
+        this.spend(d / 9);
+      }
+      this.lastMove = performance.now();
+      if (this.ink <= 0) this.finish();
+    }
+    rest() {
+      // a resting brush keeps soaking ink into the paper
+      if (!this.stroke) return;
+      const now = performance.now();
+      if (now - this.lastMove >= 38) {
+        const last = this.stroke[this.stroke.length - 1];
+        this.stroke.push({ x: last.x, y: last.y, t: now, p: last.p });
+        this.spend(0.12);
+        if (this.ink <= 0) this.finish();
+      }
+    }
+    spend(v) {
+      this.strokeCost += v;
+      this.ink = Math.max(0, this.ink - v);
+    }
+    up(e) {
+      if (this.mossing) this.mossing = null;
+      if (this.washing) this.washing = null;
+      if (this.stroke && e.pointerId === this.pid) this.finish();
+    }
+    finish() {
+      if (!this.stroke) return;
+      clearInterval(this.restTimer);
+      const raw = this.stroke;
+      this.stroke = null;
+      $('readout').hidden = true;
+      const g = Gm.fromStroke(raw);
+      if (!g) {
+        this.ink = Math.min(this.inkMax, this.ink + this.strokeCost * 0.8);
+        this.toast('这一笔太短，再画长一些');
+      } else {
+        this.ink = Math.max(0, this.ink - 4);
+        this.world.spawnDrawn(g, this.pigment, g.cx, g.cy);
+      }
+      this.updateInk();
+    }
+    lowInk() {
+      const s = document.querySelector('.inkstone');
+      s.classList.remove('low'); void s.offsetWidth; s.classList.add('low');
+      this.toast('砚中墨尽，稍候墨回');
+    }
+    toast(msg) {
+      const t = $('toast');
+      t.textContent = msg;
+      t.hidden = false;
+      clearTimeout(this.toastT);
+      this.toastT = setTimeout(() => { t.hidden = true; }, 1800);
+    }
+    updateInk() {
+      const f = $('inkFill'), pct = (this.ink / this.inkMax) * 100;
+      f.style.height = pct + '%';
+      f.style.setProperty('--ink-w', pct + '%');
+      $('inkNum').textContent = Math.floor(this.ink);
+    }
+
+    /* ---------- the live trait readout ---------- */
+    updateReadout(force) {
+      const raw = this.stroke;
+      if (!raw) return;
+      const bars = $('roBars');
+      if (!bars.children.length) {
+        for (const [, k] of Gm.TRAITS) {
+          const d = document.createElement('div');
+          d.className = 'bar';
+          d.innerHTML = `<span class="bk">${k}</span><span class="bt"><span class="bf"></span></span>`;
+          bars.appendChild(d);
+        }
+      }
+      const g = Gm.fromStroke(raw);
+      if (!g) {
+        $('roName').textContent = '……';
+        $('roDiet').textContent = '笔意未成';
+        [...bars.children].forEach((d) => { d.querySelector('.bf').style.width = '0%'; });
+      } else {
+        $('roName').textContent = this.world.uniqueName(Gm.nameFor(g.tr, this.pigment, Gm.nameSeed(g)));
+        $('roDiet').textContent = Gm.dietLabel(g.tr.diet) + ' · ' + this.traitPhrase(g.tr);
+        Gm.TRAITS.forEach(([key], i) => { bars.children[i].querySelector('.bf').style.width = (g.tr[key] * 100).toFixed(0) + '%'; });
+      }
+      $('roCost').textContent = this.ghost ? '示范落笔' : `耗墨 ${Math.ceil(this.strokeCost + 4)} · 驻笔聚墨成目，折笔生牙，首尾相接成甲`;
+      void force;
+    }
+
+    /* ---------- the ghost brush demo ---------- */
+    startDemo() {
+      $('intro').hidden = true;
+      $('hint').hidden = true;
+      const set = S.demoSet(this.world.w, this.world.h);
+      this.ghost = { queue: set, cur: null, wait: 0.3 };
+    }
+    stepGhost(dt) {
+      const gh = this.ghost;
+      if (!gh) return;
+      if (!gh.cur) {
+        gh.wait -= dt;
+        if (gh.wait > 0) return;
+        const next = gh.queue.shift();
+        if (!next) { this.ghost = null; this.stroke = null; $('readout').hidden = true; return; }
+        gh.cur = next; gh.el = 0; gh.k = 0;
+        this.setPigment(next.pigment);
+        this.stroke = [];
+        this.strokeCost = 0;
+        $('readout').hidden = false;
+        this.R.fx.push({ k: 'label', x: next.raw[0].x, y: next.raw[0].y - 30, t: 0, d: 2.2, text: next.caption, col: this.R.pigmentCss(next.pigment) });
+      }
+      const cur = gh.cur;
+      gh.el += dt * 1000;
+      const t0 = cur.raw[0].t;
+      while (gh.k < cur.raw.length && cur.raw[gh.k].t - t0 <= gh.el) {
+        const p = cur.raw[gh.k++];
+        this.stroke.push({ x: p.x, y: p.y, t: p.t, p: 0 });
+      }
+      this.cursor = this.stroke.length ? { x: this.stroke[this.stroke.length - 1].x, y: this.stroke[this.stroke.length - 1].y, r: 6 } : null;
+      if (gh.k >= cur.raw.length) {
+        const g = Gm.fromStroke(cur.raw);
+        if (g) this.world.spawnDrawn(g, cur.pigment, g.cx, g.cy);
+        this.stroke = null;
+        this.cursor = null;
+        $('readout').hidden = true;
+        gh.cur = null;
+        gh.wait = 0.55;
+      }
+    }
+
+    /* ---------- selection & inspector ---------- */
+    select(c) {
+      if (this.selected) this.selected.selected = false;
+      this.selected = c;
+      $('inspector').hidden = !c;
+      $('inCode').hidden = true;
+      if (c) { c.selected = true; this.refreshInspector(true); }
+    }
+    refreshInspector(full) {
+      const c = this.selected;
+      if (!c) return;
+      if (c.dead) {
+        $('inMeta').textContent = { eaten: '已被捕食', starve: '饥饿而亡', age: '寿终', wash: '被清水洗去' }[c.cause] || '已逝';
+        $('inFacts').style.opacity = 0.5;
+        return;
+      }
+      $('inFacts').style.opacity = 1;
+      const sp = this.world.species.get(c.sp);
+      const tr = c.g.tr;
+      $('inName').textContent = sp.name;
+      $('inName').style.color = this.R.spColor(sp).css;
+      $('inMeta').textContent = `第 ${c.gen} 代 · ${Gm.dietLabel(c.diet)} · ${STATE_CN[c.state] || c.state}${c.digest > 0 ? '（消化中）' : ''}`;
+      const ePct = clamp(c.e / c.maxE, 0, 1) * 100;
+      $('inFacts').innerHTML =
+        `<dt>精力</dt><dd><span class="ebar"><i style="width:${ePct.toFixed(0)}%"></i></span></dd>` +
+        `<dt>年岁</dt><dd>${c.age.toFixed(0)} / ${c.maxAge.toFixed(0)} 息</dd>` +
+        `<dt>游速</dt><dd>${c.maxSpeed.toFixed(0)}</dd>` +
+        `<dt>目力</dt><dd>${c.senseR.toFixed(0)}</dd>` +
+        `<dt>同族</dt><dd>${sp.count} 只</dd>` +
+        `<dt>族中捕食</dt><dd>${sp.kills} 次</dd>`;
+      $('inTrace').textContent = this.highlight === c.sp ? '取消标出' : '标出同族';
+      if (full) {
+        this.drawRadar(tr, this.R.spColor(sp).css);
+        const d = Math.min(2, devicePixelRatio || 1);
+        for (const [id, g] of [['inFounder', sp.founder], ['inSelf', c.g]]) {
+          const cv = $(id);
+          cv.width = cv.height = 64 * d;
+          this.R.paintSpecimen(cv.getContext('2d'), g, sp, 64, d, 0.8, -Math.PI / 2 + 0.5);
+        }
+        $('inSelfCap').textContent = sp.fromUser && c.gen === 0 ? '此身（始祖）' : '此身';
+      }
+    }
+    drawRadar(tr, color) {
+      const cv = $('inRadar'), d = Math.min(2, devicePixelRatio || 1);
+      cv.width = cv.height = 150 * d;
+      const x = cv.getContext('2d');
+      x.setTransform(d, 0, 0, d, 0, 0);
+      const cs = getComputedStyle(document.documentElement);
+      const ink = cs.getPropertyValue('--ink').trim(), rule = cs.getPropertyValue('--rule').trim();
+      const cx = 75, cy = 77, R = 50;
+      x.strokeStyle = rule; x.lineWidth = 1;
+      for (const k of [0.33, 0.66, 1]) {
+        x.beginPath();
+        for (let i = 0; i <= 6; i++) {
+          const a = -Math.PI / 2 + (i % 6) * TAU / 6;
+          i ? x.lineTo(cx + Math.cos(a) * R * k, cy + Math.sin(a) * R * k) : x.moveTo(cx + Math.cos(a) * R * k, cy + Math.sin(a) * R * k);
+        }
+        x.stroke();
+      }
+      x.beginPath();
+      Gm.TRAITS.forEach(([key], i) => {
+        const a = -Math.PI / 2 + i * TAU / 6, v = 0.08 + 0.92 * tr[key];
+        i ? x.lineTo(cx + Math.cos(a) * R * v, cy + Math.sin(a) * R * v) : x.moveTo(cx + Math.cos(a) * R * v, cy + Math.sin(a) * R * v);
+      });
+      x.closePath();
+      x.fillStyle = color; x.globalAlpha = 0.28; x.fill();
+      x.globalAlpha = 1; x.strokeStyle = color; x.lineWidth = 1.6; x.stroke();
+      x.fillStyle = ink;
+      x.font = '15px "Ma Shan Zheng", "KaiTi", serif';
+      x.textAlign = 'center'; x.textBaseline = 'middle';
+      Gm.TRAITS.forEach(([, k], i) => {
+        const a = -Math.PI / 2 + i * TAU / 6;
+        x.fillText(k, cx + Math.cos(a) * (R + 14), cy + Math.sin(a) * (R + 13));
+      });
+    }
+    copyCode() {
+      const c = this.selected;
+      if (!c) return;
+      const sp = this.world.species.get(c.sp);
+      const code = Gm.encode(c.g, sp.pigment);
+      const ta = $('inCode');
+      ta.value = code;
+      const show = () => { ta.hidden = false; ta.focus(); ta.select(); };
+      try {
+        navigator.clipboard.writeText(code).then(() => this.toast('笔码已抄录'), show);
+      } catch (e) { show(); }
+      show();
+    }
+    importCode() {
+      const r = Gm.decode($('codeInput').value);
+      if (!r) {
+        $('codeErr').textContent = '读不出这串笔码。请确认它完整，并以 INK1. 开头。';
+        $('codeErr').hidden = false;
+        return;
+      }
+      const w = this.world;
+      w.spawnCode(r.genome, r.pigment, w.w * (0.35 + Math.random() * 0.3), w.h * (0.35 + Math.random() * 0.3));
+      $('codeModal').hidden = true;
+    }
+
+    /* ---------- codex ---------- */
+    refreshCodex() {
+      const w = this.world;
+      const alive = w.aliveSpecies().sort((a, b) => b.count - a.count);
+      const ol = $('codex');
+      $('codexEmpty').hidden = alive.length > 0;
+      const max = alive.length ? alive[0].count : 1;
+      const keep = new Set();
+      for (const sp of alive) {
+        keep.add(sp.id);
+        let row = this.rows.get(sp.id);
+        if (!row) {
+          const li = document.createElement('li');
+          li.innerHTML = `<span class="cx-thumb"></span><span class="cx-main"><span class="cx-name"></span><span class="cx-meta"></span><span class="cx-bar"></span></span><span class="cx-count"></span>`;
+          li.addEventListener('click', () => {
+            this.highlight = this.highlight === sp.id ? 0 : sp.id;
+            this.refreshCodex();
+          });
+          row = { li, t: -99 };
+          this.rows.set(sp.id, row);
+        }
+        const col = this.R.spColor(sp);
+        if (w.t - row.t > 8 || row.theme !== this.R.theme.key) {
+          row.t = w.t; row.theme = this.R.theme.key;
+          const th = row.li.querySelector('.cx-thumb');
+          th.innerHTML = '';
+          th.appendChild(this.R.thumbnail(sp.rep, sp, 44, 0.6));
+        }
+        const name = row.li.querySelector('.cx-name');
+        name.innerHTML = `${sp.name}<span class="tag${sp.rep.tr.diet > 0.7 ? ' meat' : ''}">${Gm.dietLabel(sp.rep.tr.diet)}</span>`;
+        name.style.color = col.css;
+        row.li.querySelector('.cx-meta').textContent = `${sp.fromUser ? '落笔所生' : sp.hybrid ? '杂交而来' : '分化而来'} · 第 ${sp.minGen}–${sp.maxGen} 代`;
+        row.li.querySelector('.cx-count').textContent = sp.count;
+        const bar = row.li.querySelector('.cx-bar');
+        bar.style.width = ((sp.count / max) * 100).toFixed(0) + '%';
+        bar.style.setProperty('--c', col.css);
+        row.li.classList.toggle('on', this.highlight === sp.id);
+        ol.appendChild(row.li);
+      }
+      for (const [id, row] of this.rows) if (!keep.has(id)) { row.li.remove(); this.rows.delete(id); }
+    }
+
+    /* ---------- river of species (streamgraph) ---------- */
+    drawRiver() {
+      const cv = $('riverCv');
+      const box = cv.getBoundingClientRect();
+      if (box.width < 10) return;
+      const d = Math.min(2, devicePixelRatio || 1);
+      const W = Math.round(box.width), H = Math.round(box.height);
+      if (cv.width !== W * d || cv.height !== H * d) { cv.width = W * d; cv.height = H * d; }
+      const x = cv.getContext('2d');
+      x.setTransform(d, 0, 0, d, 0, 0);
+      x.clearRect(0, 0, W, H);
+      const hist = this.world.history;
+      const cs = getComputedStyle(document.documentElement);
+      const ink3 = cs.getPropertyValue('--ink-3').trim();
+      const left = 22;
+      x.strokeStyle = cs.getPropertyValue('--rule').trim();
+      x.beginPath(); x.moveTo(left, H / 2); x.lineTo(W, H / 2); x.stroke();
+      if (hist.length < 2) {
+        x.fillStyle = ink3; x.font = '12px "Noto Serif SC", serif';
+        x.fillText('生灵出现后，这里会流出一条物种的长河', left + 8, H / 2 - 6);
+        this.riverGeo = null;
+        return;
+      }
+      let maxT = 1;
+      for (const h of hist) { let s = 0; for (const k in h.counts) s += h.counts[k]; maxT = Math.max(maxT, s); }
+      const ids = this.world.speciesOrder.filter((id) => hist.some((h) => h.counts[id]));
+      const n = hist.length, sx = (W - left - 4) / (n - 1), sy = (H - 10) / maxT;
+      const base = new Float32Array(n);
+      for (let i = 0; i < n; i++) { let s = 0; for (const k in hist[i].counts) s += hist[i].counts[k]; base[i] = H / 2 - (s * sy) / 2; }
+      const geo = [];
+      for (const id of ids) {
+        const sp = this.world.species.get(id);
+        const top = new Float32Array(n), bot = new Float32Array(n);
+        for (let i = 0; i < n; i++) { const v = (hist[i].counts[id] || 0) * sy; top[i] = base[i]; bot[i] = base[i] + v; base[i] += v; }
+        x.fillStyle = this.R.spColor(sp).css;
+        x.globalAlpha = this.highlight && this.highlight !== id ? 0.25 : 0.82;
+        x.beginPath();
+        x.moveTo(left, top[0]);
+        for (let i = 1; i < n; i++) x.lineTo(left + i * sx, top[i]);
+        for (let i = n - 1; i >= 0; i--) x.lineTo(left + i * sx, bot[i]);
+        x.closePath(); x.fill();
+        geo.push({ sp, top, bot });
+      }
+      x.globalAlpha = 1;
+      x.fillStyle = ink3; x.font = '11px "Noto Serif SC", serif'; x.textAlign = 'right';
+      x.fillText(fmtTime(this.world.t), W - 2, H - 2);
+      this.riverGeo = { geo, left, sx, n, hist };
+    }
+    riverHover(e) {
+      const g = this.riverGeo, tip = $('riverTip');
+      if (!g) { tip.hidden = true; return; }
+      const r = $('riverCv').getBoundingClientRect();
+      const mx = e.clientX - r.left, my = e.clientY - r.top;
+      const i = clamp(Math.round((mx - g.left) / g.sx), 0, g.n - 1);
+      for (const b of g.geo) {
+        if (my >= b.top[i] - 1 && my <= b.bot[i] + 1 && b.bot[i] - b.top[i] > 0) {
+          tip.hidden = false;
+          tip.style.left = mx + 'px';
+          tip.textContent = `${b.sp.name} · ${g.hist[i].counts[b.sp.id] || 0} 只 · 光阴 ${fmtTime(g.hist[i].t)}`;
+          return;
+        }
+      }
+      tip.hidden = true;
+    }
+
+    /* ---------- phylogeny scroll ---------- */
+    openPhylo() {
+      const w = this.world;
+      const all = w.speciesOrder.map((id) => w.species.get(id));
+      $('phyloSub').textContent = all.length ? `共 ${all.length} 种 · 存世 ${w.aliveSpecies().length} 种 · 落笔 ${w.stats.drawn} 次` : '尚无物种';
+      $('phylo').hidden = false;
+      const wrap = document.querySelector('.phylo-wrap');
+      const cv = $('phyloCv');
+      const kids = new Map();
+      for (const sp of all) { const p = sp.parent || 0; if (!kids.has(p)) kids.set(p, []); kids.get(p).push(sp); }
+      const order = [];
+      const walk = (sp, depth) => { order.push({ sp, depth }); for (const k of kids.get(sp.id) || []) walk(k, depth + 1); };
+      for (const r of kids.get(0) || []) walk(r, 0);
+      const rowH = 46, top = 40;
+      const Wd = Math.max(wrap.clientWidth - 2, 720), Hd = Math.max(160, top + order.length * rowH + 20);
+      const d = Math.min(2, devicePixelRatio || 1);
+      cv.width = Wd * d; cv.height = Hd * d;
+      cv.style.width = Wd + 'px'; cv.style.height = Hd + 'px';
+      const x = cv.getContext('2d');
+      x.setTransform(d, 0, 0, d, 0, 0);
+      const cs = getComputedStyle(document.documentElement);
+      const ink = cs.getPropertyValue('--ink').trim(), ink3 = cs.getPropertyValue('--ink-3').trim(), rule = cs.getPropertyValue('--rule').trim();
+      const T = Math.max(10, w.t), x0 = 60, x1 = Wd - 150;
+      const X = (t) => x0 + (t / T) * (x1 - x0);
+      // time ruler
+      x.strokeStyle = rule; x.fillStyle = ink3; x.font = '11px "Noto Serif SC", serif'; x.textAlign = 'center';
+      for (let i = 0; i <= 6; i++) {
+        const t = (T * i) / 6;
+        x.beginPath(); x.moveTo(X(t), 24); x.lineTo(X(t), Hd - 8); x.stroke();
+        x.fillText(fmtTime(t), X(t), 16);
+      }
+      const rowOf = new Map();
+      order.forEach((o, i) => rowOf.set(o.sp.id, top + i * rowH + rowH / 2));
+      // branches
+      for (const { sp } of order) {
+        const y = rowOf.get(sp.id), col = this.R.spColor(sp);
+        const end = sp.extinct != null ? sp.extinct : w.t;
+        if (sp.parent && rowOf.has(sp.parent)) {
+          const py = rowOf.get(sp.parent), bx = X(sp.born);
+          x.strokeStyle = col.css; x.globalAlpha = 0.55; x.lineWidth = 1.4;
+          x.beginPath(); x.moveTo(bx, py); x.bezierCurveTo(bx + 14, py, bx - 6, y, bx + 10, y); x.stroke();
+        }
+        if (sp.parent2 && rowOf.has(sp.parent2)) {
+          const py = rowOf.get(sp.parent2), bx = X(sp.born);
+          x.setLineDash([3, 4]); x.strokeStyle = col.css; x.globalAlpha = 0.5;
+          x.beginPath(); x.moveTo(bx, py); x.bezierCurveTo(bx + 14, py, bx - 6, y, bx + 10, y); x.stroke();
+          x.setLineDash([]);
+        }
+        x.globalAlpha = sp.count > 0 ? 0.95 : 0.4;
+        x.strokeStyle = col.css; x.lineWidth = sp.count > 0 ? 4 : 2; x.lineCap = 'round';
+        x.beginPath(); x.moveTo(X(sp.born) + 10, y); x.lineTo(Math.max(X(sp.born) + 11, X(end)), y); x.stroke();
+        x.globalAlpha = 1;
+        const th = this.R.thumbnail(sp.founder, sp, 34, 0.6);
+        x.drawImage(th, X(sp.born) - 30, y - 17, 34, 34);
+        x.fillStyle = sp.count > 0 ? col.css : ink3;
+        x.font = '17px "Ma Shan Zheng", "KaiTi", serif'; x.textAlign = 'left';
+        const lx = Math.max(X(end), X(sp.born) + 12) + 8;
+        x.fillText(sp.name, lx, y + 2);
+        x.font = '11px "Noto Serif SC", serif'; x.fillStyle = ink3;
+        x.fillText(sp.count > 0 ? `${sp.count} 只 · 第 ${sp.maxGen} 代` : `绝迹 · 传 ${sp.maxGen} 代`, lx, y + 16);
+        if (sp.fromUser) {
+          x.fillStyle = ink; x.font = '11px "Noto Serif SC", serif'; x.textAlign = 'right';
+          x.fillText('落笔', X(sp.born) - 32, y + 4);
+        }
+      }
+    }
+
+    /* ---------- mounting the present moment as a scroll ---------- */
+    openMount() {
+      const R = this.R, w = this.world;
+      const src = R.canvas;
+      const scale = Math.min(1, 1800 / src.width);
+      const iw = Math.round(src.width * scale), ih = Math.round(src.height * scale);
+      const pad = Math.round(iw * 0.05), col = Math.round(iw * 0.09);
+      const cv = document.createElement('canvas');
+      cv.width = iw + pad * 3 + col; cv.height = ih + pad * 2;
+      const x = cv.getContext('2d');
+      const dark = R.theme.dark;
+      // silk mounting
+      x.fillStyle = dark ? '#0b1020' : '#cbbd9f';
+      x.fillRect(0, 0, cv.width, cv.height);
+      const r = U.mulberry32(5);
+      for (let i = 0; i < 2400; i++) {
+        x.fillStyle = dark ? `rgba(120,140,200,${0.02 + r() * 0.04})` : `rgba(90,70,40,${0.02 + r() * 0.05})`;
+        x.fillRect(r() * cv.width, r() * cv.height, 1 + r() * 18, 1);
+      }
+      x.fillStyle = dark ? '#d9c38a' : '#8a6d3b';
+      x.fillRect(pad - 3, pad - 3, iw + 6, ih + 6);
+      x.drawImage(src, pad, pad, iw, ih);
+      // the inscription column (题跋), vertical
+      const px = pad * 2 + iw, pw = col + pad - pad / 2;
+      x.fillStyle = dark ? '#141b2e' : '#ece6d8';
+      x.fillRect(px, pad, pw - pad / 2, ih);
+      const inkc = dark ? '#e7d8ae' : '#1f1d1a';
+      const fs = Math.round(col * 0.42);
+      x.fillStyle = inkc;
+      x.font = `${fs}px "Ma Shan Zheng", "KaiTi", serif`;
+      x.textAlign = 'center';
+      const title = '墨迹生态';
+      const cxp = px + (pw - pad / 2) / 2;
+      let y = pad + fs * 1.3;
+      for (const ch of title) { x.fillText(ch, cxp, y); y += fs * 1.15; }
+      const alive = w.aliveSpecies().sort((a, b) => b.count - a.count);
+      const lines = [
+        `光阴${cnNum(Math.floor(w.t / 60))}分`,
+        `存${cnNum(alive.length)}种 · 传${cnNum(w.stats.maxGen)}代`,
+        alive[0] ? `${alive[0].name}最盛` : '万物寂灭',
+      ];
+      const fs2 = Math.round(fs * 0.42);
+      x.font = `${fs2}px "Ma Shan Zheng", "KaiTi", serif`;
+      y += fs * 0.4;
+      lines.forEach((ln, k) => {
+        let yy = y;
+        const lx = cxp - (k - 1) * fs2 * 1.5;
+        for (const ch of ln) { if (ch !== ' ') { x.fillText(ch === '·' ? '︰' : ch, lx, yy); } yy += fs2 * 1.12; }
+      });
+      // seals stamped at the foot of the column
+      const earned = SEALS.filter((s) => this.seals.has(s.id)).slice(-2);
+      let sy = pad + ih - 10;
+      const sz = Math.round(col * 0.5);
+      for (const s of earned.length ? earned : [{ a: '墨生' }]) {
+        sy -= sz + 8;
+        x.save();
+        x.translate(cxp, sy + sz / 2);
+        x.rotate(-0.04);
+        x.fillStyle = dark ? '#d2543e' : '#b5372b';
+        x.fillRect(-sz / 2, -sz / 2, sz, sz);
+        x.fillStyle = dark ? '#131a2b' : '#f6efe3';
+        x.font = `${Math.round(sz * 0.38)}px "Ma Shan Zheng", "KaiTi", serif`;
+        x.textBaseline = 'middle';
+        x.fillText(s.a[0], 0, -sz * 0.2);
+        x.fillText(s.a[1], 0, sz * 0.22);
+        x.restore();
+      }
+      let url = '';
+      try { url = cv.toDataURL('image/png'); } catch (e) { this.toast('此处无法生成画卷'); return; }
+      $('mountImg').src = url;
+      const acts = $('mountActions');
+      acts.innerHTML = '';
+      if (!G.INK_ARTIFACT) {
+        const a = document.createElement('a');
+        a.className = 'btn primary';
+        a.href = url;
+        a.download = `墨迹生态-${fmtTime(w.t).replace(':', '')}.png`;
+        a.textContent = '存为 PNG';
+        acts.appendChild(a);
+      }
+      $('mount').hidden = false;
+    }
+
+    /* ---------- per-frame upkeep ---------- */
+    frame(dt, simDt) {
+      const w = this.world;
+      this.stepGhost(dt);
+      this.animateLaws(dt);
+      // ink returns faster when the paper is alive and diverse
+      if (simDt > 0 && !this.stroke) {
+        const regen = (2 + 0.5 * w.aliveSpecies().length) * simDt;
+        if (this.ink < this.inkMax) { this.ink = Math.min(this.inkMax, this.ink + regen); }
+      }
+      if (this.mossing) {
+        this.mossing.acc += dt;
+        if (this.mossing.acc > 0.06) {
+          this.mossing.acc = 0;
+          if (this.ink > 0.6) { w.sprayMoss(this.mossing.x, this.mossing.y, 34, 5); this.ink -= 0.6; } else this.lowInk();
+        }
+      }
+      if (this.washing) {
+        w.wash(this.washing.x, this.washing.y, 60, Math.max(dt, simDt));
+        this.washing.acc += dt;
+        if (this.washing.acc > 0.18) { this.washing.acc = 0; this.R.washRipple(this.washing.x, this.washing.y, 64); }
+      }
+      const T = this.timers;
+      T.stats += dt; T.codex += dt; T.river += dt; T.insp += dt; T.ro += dt;
+      if (T.ro > 0.08 && this.stroke) { T.ro = 0; this.updateReadout(); }
+      if (T.stats > 0.25) {
+        T.stats = 0;
+        this.updateInk();
+        const alive = w.aliveSpecies();
+        $('st-time').textContent = fmtTime(w.t);
+        $('st-pop').textContent = w.creatures.length;
+        $('st-sp').textContent = alive.length;
+        $('st-gen').textContent = w.stats.maxGen;
+        if (alive.length >= 6) this.award('six');
+        if (w.creatures.length >= 150) this.award('pop150');
+        if (w.t >= 900 && w.creatures.length > 0 && this.everDrawn) this.award('long');
+        if (this.everDrawn && w.creatures.length === 0 && !this.allGoneNoted && !this.ghost) {
+          this.allGoneNoted = true;
+          this.log('纸上万物寂灭。砚中墨已回，可再落一笔。');
+        }
+      }
+      if (T.codex > 0.7) { T.codex = 0; this.refreshCodex(); }
+      if (T.river > 1) { T.river = 0; this.drawRiver(); }
+      if (T.insp > 0.25 && this.selected) { T.insp = 0; this.refreshInspector(false); }
+    }
+
+    onTheme() {
+      this.buildPigments();
+      this.setPigment(this.pigment);
+      for (const row of this.rows.values()) row.theme = null;
+      this.refreshCodex();
+      this.drawRiver();
+      if (this.selected) this.refreshInspector(true);
+      $('btnTheme').textContent = this.R.theme.dark ? '昼' : '夜';
+      $('btnTheme').title = this.R.theme.dark ? '换宣纸' : '换磁青纸';
+    }
+  }
+
+  Ink.UI = UI;
+  Ink.store = store;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+/* ---- js/main.js ---- */
+/* 墨迹生态 · main — boot, theme, resize, and the fixed-step loop. */
+(function (G) {
+  'use strict';
+  const Ink = G.Ink;
+  const store = Ink.store;
+  const canvas = document.getElementById('stage');
+
+  const app = {
+    speed: 1,
+    world: null,
+    renderer: new Ink.Renderer(canvas),
+    audio: new Ink.Audio(),
+    ui: null,
+    themePref: store.get('theme', null), // null = follow the system
+  };
+  G.inkApp = app;
+
+  const mq = G.matchMedia ? G.matchMedia('(prefers-color-scheme: dark)') : null;
+  function resolvedTheme() {
+    const attr = document.documentElement.getAttribute('data-theme');
+    if (attr === 'dark' || attr === 'light') return attr;
+    return mq && mq.matches ? 'dark' : 'light';
+  }
+  app.setTheme = function (name, explicit) {
+    if (explicit) {
+      document.documentElement.setAttribute('data-theme', name);
+      store.set('theme', name);
+    }
+    app.renderer.setTheme(name);
+    if (app.ui) app.ui.onTheme();
+  };
+  if (app.themePref) document.documentElement.setAttribute('data-theme', app.themePref);
+  if (mq && mq.addEventListener) mq.addEventListener('change', () => app.setTheme(resolvedTheme()));
+
+  function size() {
+    const r = canvas.getBoundingClientRect();
+    return { w: Math.max(320, Math.round(r.width)), h: Math.max(320, Math.round(r.height)) };
+  }
+  const dpr = () => Math.min(2, G.devicePixelRatio || 1);
+
+  const s0 = size();
+  app.world = new Ink.World(s0.w, s0.h);
+  app.renderer.theme = Ink.THEMES[resolvedTheme()];
+  app.renderer.resize(s0.w, s0.h, dpr());
+  app.world.seedPlants(Math.round(app.world.plantCap() * 0.5));
+  // let the moss settle a little before anyone arrives
+  for (let i = 0; i < 90; i++) app.world.growPlants(1 / 3);
+
+  app.ui = new Ink.UI(app);
+  app.audio.on = false;
+  app.ui.init();
+  app.ui.onTheme();
+
+  let resizeT = 0;
+  G.addEventListener('resize', () => {
+    clearTimeout(resizeT);
+    resizeT = setTimeout(() => {
+      const s = size();
+      app.world.resize(s.w, s.h);
+      app.renderer.resize(s.w, s.h, dpr());
+      app.ui.drawRiver();
+    }, 120);
+  });
+
+  // fonts arrive late: repaint text that lives on canvases
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { app.ui.drawRiver(); });
+
+  const STEP = Ink.worldCfg.dt;
+  let last = performance.now(), acc = 0;
+  function frame(now) {
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    let simDt = 0;
+    if (app.speed > 0) {
+      acc += dt * app.speed;
+      let steps = 0;
+      const maxSteps = 14;
+      while (acc >= STEP && steps < maxSteps) {
+        app.world.step(STEP);
+        acc -= STEP;
+        simDt += STEP;
+        steps++;
+      }
+      if (steps === maxSteps) acc = 0; // fall behind gracefully instead of spiralling
+    } else {
+      // keep birth animations moving while paused
+      app.world.flushPending();
+      for (const c of app.world.creatures) if (c.birth > 0) c.birth = Math.max(0, c.birth - dt / 0.9);
+    }
+    const evs = app.world.events;
+    if (evs.length) {
+      for (const e of evs) { app.renderer.onEvent(e, app.world); app.ui.onEvent(e); }
+      evs.length = 0;
+    }
+    app.ui.frame(dt, simDt);
+    app.renderer.draw(app.world, dt, app.ui);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})(window);
+
+</script>

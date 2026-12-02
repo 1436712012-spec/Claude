@@ -395,6 +395,8 @@
     const suf = SUFFIX[body][(h >>> 8) % 4];
     return pre + PIGMENT_CHARS[pigment % 6] + suf;
   }
+  /* a name seed read off the shape itself, so the preview name matches the birth name */
+  const nameSeed = (g) => U.hash32((Math.round(g.tr.curv * 1000) * 31 + Math.round(g.R * 10) * 7 + Math.round(g.tr.meanW * 500)) >>> 0);
   const dietLabel = (d) => (d < 0.3 ? '食草' : d > 0.7 ? '食肉' : '杂食');
 
   /* ------------------------------------------------------------------
@@ -441,6 +443,6 @@
   Ink.genome = {
     N, MIN_STROKE, TRAITS, TRAIT_KEYS, PIGMENT_CHARS,
     binStroke, fromStroke, normalize, analyze, mutate, cross, clone,
-    traitDist, shapeDist, genomeDist, nameFor, dietLabel, encode, decode, bodyRadius,
+    traitDist, shapeDist, genomeDist, nameFor, nameSeed, dietLabel, encode, decode, bodyRadius,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

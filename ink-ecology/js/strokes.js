@@ -94,6 +94,17 @@
   function demoSet(W, H) {
     const m = Math.min(W, H);
     const k = m / 800; // scale gestures with the viewport
+    if (H > W * 1.15) {
+      // portrait (phones): stack the gestures down the sheet
+      const q = Math.min(1, W / 420);
+      return [
+        { pigment: 0, raw: S.wave(W * 0.42, H * 0.2, 170 * q, 18 * q, 1.6, 360, -0.2), caption: '疾笔一挥' },
+        { pigment: 4, raw: S.comma(W * 0.62, H * 0.3, 60 * q, 260, 760), caption: '驻笔，再一挑' },
+        { pigment: 2, raw: S.loop(W * 0.32, H * 0.42, 40 * q, 1500, 420), caption: '圆笔成环' },
+        { pigment: 3, raw: S.sCurve(W * 0.58, H * 0.53, 190 * q, 1700), caption: '缓笔如山' },
+        { pigment: 1, raw: S.zigzag(W * 0.45, H * 0.65, 170 * q, 28 * q, 4, 620, 0.3), caption: '折笔生牙' },
+      ];
+    }
     return [
       { pigment: 0, raw: S.wave(W * 0.30, H * 0.36, 210 * k, 22 * k, 1.6, 360, -0.25), caption: '疾笔一挥' },
       { pigment: 4, raw: S.comma(W * 0.64, H * 0.30, 70 * k, 260, 760), caption: '驻笔，再一挑' },
