@@ -1,0 +1,19 @@
+{
+  "name": "wechat-miniprogram-prompt-reference-taro",
+  "private": true,
+  "description": "Taro 专版提示词「标准件」源码与验证：类型检查、运行时测试、提示词事实核验、提示词内嵌代码一致性检查",
+  "scripts": {
+    "sync": "node ../reference/scripts/sync-prompt.js --write --prompt ../prompt-taro.md --root . --dirs src",
+    "verify": "tsc -p tsconfig.json && node --test test/*.test.js && node ../reference/scripts/sync-prompt.js --check --prompt ../prompt-taro.md --root . --dirs src"
+  },
+  "devDependencies": {
+    "@tarojs/components": "4.3.3",
+    "@tarojs/components-advanced": "4.3.3",
+    "@tarojs/taro": "4.3.3",
+    "@types/react": "18.3.32",
+    "react": "18.3.1",
+    "react-test-renderer": "18.3.1",
+    "sass": "1.108.2",
+    "typescript": "5.6.3"
+  }
+}

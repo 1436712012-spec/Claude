@@ -98,7 +98,7 @@ project.config.json       # miniprogramRoot 指向编译产物目录
 - 小程序 API 统一用 `Taro.xxx`；不传回调时返回 Promise，用 `async/await`。
 - 网络请求一律走统一封装（标准件 A）；页面中不直接调用 `Taro.request`。
 - **渲染数据放 state，不渲染的数据放 ref**：页码、加载锁、定时器 ID 等放在 `useRef` 中，修改时不会触发渲染。
-- **生命周期回调里读 ref**：`useReachBottom`、`usePageScroll` 等回调中需要读取最新状态时，读 ref 而不是 state，避免闭包拿到旧值。
+- **回调里需要最新状态时读 ref**：Taro 的页面 Hooks 每次渲染都会换成最新的回调，但 `setState` 之后、重新渲染之前触发的事件，执行的仍是上一次渲染的回调，读到的是旧 state；在 `useEffect(..., [])` 中只注册一次的 `Taro.onXxx` 监听，则始终读到首次渲染时的 state。这两种情况都读 ref，并在更新 state 的同时同步更新 ref。
 - 状态更新规则：
   - 列表追加用 `setList(prev => [...prev, ...items])`，不重新创建已有元素；
   - 一次交互内的多次状态修改合并，避免连续触发多轮渲染；
@@ -421,7 +421,8 @@ export default function OrderList() {
   const pageRef = useRef(1);
   const loadingRef = useRef(false);
   const countRef = useRef(0);
-  // 生命周期回调中读取 ref，避免闭包拿到旧的 hasMore
+  // 触底回调读 ref 而不是 state：setHasMore 之后、重新渲染之前触发的触底事件，
+  // 执行的仍是上一次渲染的回调，读到的 hasMore 是旧值；ref 同步更新，不受影响
   const hasMoreRef = useRef(true);
 
   const fetchList = useCallback(async (reset: boolean) => {

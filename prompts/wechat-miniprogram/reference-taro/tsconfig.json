@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "target": "ES2020",
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "jsx": "react-jsx",
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "lib": ["ES2020", "DOM"],
+    "types": [],
+    "rootDir": "src",
+    "outDir": ".out"
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx", "types/global.d.ts"]
+}

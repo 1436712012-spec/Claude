@@ -1,0 +1,47 @@
+// 路径: src/pages/order-list/index.scss
+.card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 88px;
+  margin: 24px 32px 0;
+  padding: 32px;
+  box-sizing: border-box;
+  background: #ffffff;
+  border-radius: 16px;
+
+  &--active { opacity: 0.7; }
+  &__title { font-size: 30px; color: #1f2329; }
+  &__amount { font-size: 32px; font-weight: 600; color: #e8590c; }
+}
+
+.footer {
+  padding: 32px 0 calc(32px + env(safe-area-inset-bottom));
+  text-align: center;
+  font-size: 24px;
+  color: #8f959e;
+}
+
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 240px;
+
+  &__text { font-size: 28px; color: #8f959e; }
+  &__btn { margin-top: 32px; }
+}
+
+.skeleton__card {
+  height: 152px;
+  margin: 24px 32px 0;
+  border-radius: 16px;
+  background: linear-gradient(90deg, #eceef0 25%, #f6f7f8 37%, #eceef0 63%);
+  background-size: 400% 100%;
+  animation: shimmer 1.4s ease infinite;
+}
+
+@keyframes shimmer {
+  0% { background-position: 100% 50%; }
+  100% { background-position: 0 50%; }
+}
