@@ -2,10 +2,11 @@
 
 import { parse, formatValue, nodeLabel } from './lang/parser.js';
 import { lineCol } from './lang/lexer.js';
-import { perform } from './lang/interpreter.js';
+import { perform, countNaiveCalls } from './lang/interpreter.js';
 import { EXAMPLES, DEFAULT_EXAMPLE } from './lang/examples.js';
 import { schedule, eventAt, DUR } from './stage/schedule.js';
 import { Renderer } from './stage/renderer.js';
+import { pairFrames, morphBounds } from './stage/morph.js';
 import { Camera } from './stage/camera.js';
 import { THEMES } from './stage/themes.js';
 import { SigilAtlas } from './stage/atlas.js';
@@ -20,6 +21,7 @@ const store = {
   get(k) { try { return localStorage.getItem(`arcana:${k}`); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(`arcana:${k}`, v); } catch { /* storage unavailable */ } },
 };
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const inFrame = (() => { try { return window.self !== window.top; } catch { return true; } })();
 
@@ -37,6 +39,8 @@ const S = {
   overview: false,
   labels: false,
   sound: store.get('sound') !== 'off',
+  memo: store.get('memo') === 'on',
+  morph: null,
   lastEvent: -2,
   soundEvent: -1,
   exampleId: DEFAULT_EXAMPLE,
@@ -127,7 +131,9 @@ function compileAndPerform({ autoplay = true } = {}) {
   const source = editor.value;
   const program = compile(source);
   if (!program) return false;
-  const ritual = perform(program);
+  S.morph = null;
+  const ritual = perform(program, {}, { memo: S.memo });
+  ritual.naiveCalls = ritual.stats.echoes ? countNaiveCalls(program) : null;
   const script = schedule(ritual, program);
   S.program = program; S.ritual = ritual; S.script = script;
   S.compiledSource = source;
@@ -137,9 +143,11 @@ function compileAndPerform({ autoplay = true } = {}) {
   S.soundEvent = -1;
   chooseAutoSpeed();
   renderShelf();
-  const calls = ritual.frames.length - 1;
+  const calls = ritual.stats.calls;
+  const echoes = ritual.stats.echoes;
   if (ritual.error) setStatus(`施放到一半出错了：${ritual.error.message}`, 'bad');
-  else if (ritual.truncated) setStatus(`法阵太大：只展示了前 ${calls} 次召唤，完整结果 = ${formatValue(ritual.result)}`, 'good');
+  else if (ritual.truncated) setStatus(`法阵太大：只展示了前 ${ritual.frames.length - 1} 次召唤，完整结果 = ${formatValue(ritual.result)}${S.memo ? '' : '。试试打开“忆”'}`, 'good');
+  else if (echoes) setStatus(`${calls} 次召唤 + ${echoes} 次回响，结果 = ${formatValue(ritual.result)}；不记忆要召唤 ${bigNumber(ritual.naiveCalls)} 次`, 'good');
   else setStatus(`共 ${calls} 次召唤，最深 ${ritual.stats.maxDepth} 层，结果 = ${formatValue(ritual.result)}`, 'good');
   $('result').hidden = true;
 
@@ -188,6 +196,7 @@ $('code').addEventListener('input', () => {
 // ------------------------------------------------------------------ playback
 function play(fromCast = false) {
   if (!S.script) return;
+  S.morph = null;
   if (S.t >= S.script.total - 1e-6 && !fromCast) S.t = 0;
   S.playing = true;
   $('btnPlay').classList.add('playing');
@@ -232,6 +241,40 @@ $('tgSound').addEventListener('click', () => {
   store.set('sound', S.sound ? 'on' : 'off');
 });
 setToggle('tgSound', S.sound); chimes.setEnabled(S.sound);
+
+// Memoisation. Toggling it on a compiled spell plays the memory collapse:
+// the plain mandala folds into the memoised one (or unfolds back).
+setToggle('tgMemo', S.memo);
+$('tgMemo').addEventListener('click', () => {
+  S.memo = !S.memo;
+  setToggle('tgMemo', S.memo);
+  store.set('memo', S.memo ? 'on' : 'off');
+  const same = S.program && editor.value === S.compiledSource && renderer.data;
+  const before = same ? { ritual: S.ritual, mandala: renderer.data.mandala } : null;
+  if (!compileAndPerform({ autoplay: false })) return;
+  if (!before || reducedMotion) return;
+  const after = { ritual: S.ritual, mandala: renderer.data.mandala };
+  const plain = S.memo ? before : after, memo = S.memo ? after : before;
+  if (!memo.ritual.stats.echoes || plain.ritual.error || memo.ritual.error) return;
+  S.morph = { start: performance.now(), dur: 3.4, dir: S.memo ? 1 : -1, plain, memo, pairs: pairFrames(plain.ritual.frames, memo.ritual.frames) };
+  if (S.sound) chimes.play('echo', { depth: 2 });
+});
+
+const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+function bigNumber(n) {
+  if (n === null || n === undefined) return '?';
+  if (n < 1e7) return Math.round(n).toLocaleString('zh-CN');
+  const e = Math.floor(Math.log10(n));
+  return `${(n / 10 ** e).toFixed(1)} × 10${String(e).split('').map((c) => SUP[c]).join('')}`;
+}
+function longTime(sec) {
+  const units = [[31557600, '年'], [86400, '天'], [3600, '小时'], [60, '分钟']];
+  for (const [u, name] of units) if (sec >= u) {
+    const v = sec / u;
+    return v >= 1e6 ? `${bigNumber(v)} ${name}` : `${v >= 100 ? Math.round(v).toLocaleString('zh-CN') : v.toFixed(1)} ${name}`;
+  }
+  return `${Math.round(sec)} 秒`;
+}
 setToggle('tgRotate', S.rotate);
 
 // ------------------------------------------------------------------ panel
@@ -256,6 +299,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === 'o' || e.key === 'O') $('btnOverview').click();
   else if (e.key === 'l' || e.key === 'L') $('tgLabels').click();
   else if (e.key === 'm' || e.key === 'M') $('tgSound').click();
+  else if (e.key === 'y' || e.key === 'Y') $('tgMemo').click();
 });
 
 // ------------------------------------------------------------------ stage pointer
@@ -374,6 +418,7 @@ function describe(i) {
     case 'exit': return `${where} ${snippet(sg.nodes[e.node])} → ${formatValue(e.value)}`;
     case 'call': return `${where} 召唤 ${frameTitle(e.child)}`;
     case 'return': return `〔${frameTitle(e.frame)}〕 回归 → ${formatValue(e.value)}`;
+    case 'echo': return `〔${frameTitle(e.frame)}〕 回响：答案早已算过 = ${formatValue(e.value)}（第 ${S.ritual.frames[e.source].order} 次召唤记得它）`;
     case 'error': return `${where} 法阵崩裂：${e.message}`;
     default: return '';
   }
@@ -387,17 +432,17 @@ function updateHud(i) {
   const r = S.ritual, s = S.script;
   if (!r) return;
   $('hudStep').textContent = describe(i);
-  let calls = 0, depth = 0;
+  let calls = 0, echoes = 0, depth = 0;
   if (i >= 0) {
-    for (let k = 1; k < r.frames.length; k++) if (s.frames[k].callT <= S.t) calls++;
+    for (let k = 1; k < r.frames.length; k++) if (s.frames[k].callT <= S.t) { if (r.frames[k].status === 'echo') echoes++; else calls++; }
     const e = r.events[i];
     depth = r.frames[e.type === 'call' ? e.child : e.frame].depth;
   }
-  $('chipCalls').textContent = `召唤 ${calls} / ${r.frames.length - 1}`;
+  $('chipCalls').textContent = `召唤 ${calls} / ${r.frames.length - 1 - r.stats.echoes}${r.stats.echoes ? ` · 回响 ${echoes}` : ''}`;
   $('chipDepth').textContent = `深度 ${depth}`;
   $('chipStep').textContent = `第 ${Math.max(0, i + 1)} / ${r.events.length} 步`;
   const res = $('result');
-  const finished = S.t >= s.end - 1e-6;
+  const finished = S.t >= s.end - 1e-6 && !S.morph;
   if (finished) {
     res.hidden = false;
     if (r.error) {
@@ -410,7 +455,15 @@ function updateHud(i) {
       res.querySelector('.r-value').textContent = formatValue(r.result);
       res.querySelector('.r-note').textContent = r.truncated
         ? `完整运行共 ${r.stats.full?.calls ?? '?'} 次召唤`
-        : `${r.frames.length - 1} 次召唤 · 最深 ${r.stats.maxDepth} 层 · ${r.events.length} 步`;
+        : `${r.stats.calls} 次召唤${r.stats.echoes ? ` · ${r.stats.echoes} 次回响` : ''} · 最深 ${r.stats.maxDepth} 层 · ${r.events.length} 步`;
+      if (r.stats.echoes && r.naiveCalls) {
+        // what forgetting would have cost, in ritual time at 1x
+        const perCall = s.end / Math.max(1, r.stats.calls);
+        const memo = document.createElement('span');
+        memo.className = 'r-memo';
+        memo.textContent = `不记忆要召唤 ${bigNumber(r.naiveCalls)} 次${r.naiveCalls > 50 * r.stats.calls ? `，这场仪式要演约 ${longTime(r.naiveCalls * perCall)}` : ''}`;
+        res.appendChild(memo);
+      }
     }
   } else res.hidden = true;
 }
@@ -554,6 +607,7 @@ function frame(now) {
           if (e.type === 'call') chimes.play('call', { depth: S.ritual.frames[e.child].depth });
           else if (e.type === 'return') chimes.play('return', { depth: S.ritual.frames[e.frame].depth });
           else if (e.type === 'error') chimes.play('error');
+          else if (e.type === 'echo') chimes.play('echo', { depth: S.ritual.frames[e.frame].depth });
           else if (e.type === 'exit' && S.speed <= 4) chimes.play('exit', { ring: S.program.sigils[S.ritual.frames[e.frame].sigil].nodes[e.node].depth });
         }
       }
@@ -576,8 +630,17 @@ function frame(now) {
       if (editor.value === S.compiledSource) { editor.setLive(liveSpan); if (S.playing) editor.reveal(liveSpan); }
       else editor.setLive(null);
     }
-    updateCamera(dt);
-    renderer.render(S.t, camera, { ambient: now / 1000, labels: S.labels, reduced: reducedMotion });
+    if (S.morph) {
+      const p = clamp01((now - S.morph.start) / 1000 / S.morph.dur);
+      const pp = S.morph.dir > 0 ? p : 1 - p;
+      camera.fit(S.morph.box || morphBounds(S.morph, pp), 0.74);
+      if (p === 0) camera.snap(); else camera.update(dt, 0.25);
+      renderer.renderMorph(S.morph, pp, camera, { ambient: now / 1000, reduced: reducedMotion });
+      if (p >= 1) { S.morph = null; S.lastEvent = -2; }
+    } else {
+      updateCamera(dt);
+      renderer.render(S.t, camera, { ambient: now / 1000, labels: S.labels, reduced: reducedMotion });
+    }
     timeline.draw(S.t);
     $('clock').textContent = `${S.t.toFixed(1)}s / ${S.script.total.toFixed(1)}s · ${S.speed}×`;
   }
@@ -610,4 +673,4 @@ window.addEventListener('hashchange', () => {
 boot();
 
 // exposed for automated checks
-window.__arcana = { S, camera, renderer, seek, play, pause, loadExample };
+window.__arcana = { S, camera, renderer, seek, play, pause, loadExample, toggleMemo: () => $('tgMemo').click() };

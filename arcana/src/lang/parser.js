@@ -161,6 +161,13 @@ export function parse(source) {
   let cast = null;
   while (peek().type !== 'eof') {
     const t = peek();
+    // `memo spell f(...)` (忆 咒): the spell remembers answers it has already given
+    let memo = false;
+    if (isKw('memo')) {
+      next();
+      if (!isKw('spell')) throw new SpellError('memo（忆）只能写在 spell（咒）前面', t.start, peek().end);
+      memo = true;
+    }
     if (isKw('spell')) {
       next();
       const name = expectIdent('咒语的名字');
@@ -177,7 +184,7 @@ export function parse(source) {
       expectOp(')', '参数列表需要闭合');
       expectOp('=', '参数之后用 = 引出咒语本体');
       const body = parseExpr(0);
-      spells.push({ kind: 'spell', name: name.value, nameStart: name.start, nameEnd: name.end, params, body, start: t.start, end: body.end });
+      spells.push({ kind: 'spell', name: name.value, nameStart: name.start, nameEnd: name.end, params, body, memo, start: t.start, end: body.end });
       continue;
     }
     if (isKw('cast')) {

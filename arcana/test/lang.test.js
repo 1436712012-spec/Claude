@@ -38,7 +38,7 @@ test('comparison chains are rejected', () => {
 test('every example compiles and yields its known answer', () => {
   const expected = {
     fib: 13, hanoi: 31, factorial: 479001600, collatz: 111, pascal: 20,
-    mutual: false, ackermann: 7, power: 1594323, gcd: 21, prime: true, hanzi: 8,
+    mutual: false, ackermann: 7, power: 1594323, gcd: 21, prime: true, hanzi: 8, memo: 832040,
   };
   for (const ex of EXAMPLES) {
     const r = run(ex.code);
@@ -125,4 +125,22 @@ test('oversized rituals are truncated but still report the true result', () => {
   assert.equal(r.truncated, true);
   assert.equal(r.result, 6765);
   assert.ok(r.frames.length <= 1500);
+});
+
+test('memo keyword, Chinese alias, and exact naive-call counting', async () => {
+  const { countNaiveCalls } = await import('../src/lang/interpreter.js');
+  const a = parse('memo spell fib(n) = if n < 2 then n else fib(n - 1) + fib(n - 2)\ncast fib(15)');
+  assert.equal(a.spellMap.get('fib').memo, true);
+  const b = parse('忆 咒 斐波(数) = 若 数 < 2 则 数 否则 斐波(数 - 1) + 斐波(数 - 2)\n施 斐波(15)');
+  assert.equal(b.spellMap.get('斐波').memo, true);
+  const ra = perform(a), rb = perform(b);
+  assert.equal(ra.result, 610); assert.equal(rb.result, 610);
+  assert.equal(ra.stats.calls, 16); assert.equal(ra.stats.echoes, 13);
+  // naive fib(n) makes 2*fib(n+1)-1 calls
+  assert.equal(countNaiveCalls(a), 2 * 987 - 1);
+  const plain = parse('spell fib(n) = if n < 2 then n else fib(n - 1) + fib(n - 2)\ncast fib(12)');
+  assert.equal(perform(plain).stats.calls, 2 * 233 - 1);
+  assert.equal(countNaiveCalls(plain), 2 * 233 - 1);
+  assert.equal(perform(plain, {}, { memo: true }).stats.echoes, 10);
+  assert.throws(() => parse('memo cast 1'), /memo/);
 });

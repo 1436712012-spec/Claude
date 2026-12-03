@@ -68,6 +68,12 @@ export class Chimes {
       case 'call': this.bell(noteFreq(5 + Math.min(14, info.depth || 0)), 0.42, 1.8); break;
       case 'return': this.bell(noteFreq(3 + Math.min(14, info.depth || 0)) / 2, 0.3, 1.1, 2.0); break;
       case 'exit': this.bell(noteFreq(10 + ((info.ring || 0) % 6)), 0.07, 0.35, 3.0); break;
+      case 'echo': { // a remembered answer: a glassy note and its fainter repeat
+        const f = noteFreq(12 + Math.min(8, info.depth || 0) % 5);
+        this.bell(f, 0.22, 1.4, 4.2);
+        setTimeout(() => this.ready() && this.bell(f, 0.09, 1.6, 4.2), 170);
+        break;
+      }
       case 'finale': [0, 2, 4, 5, 7, 10].forEach((s, i) => setTimeout(() => this.ready() && this.bell(noteFreq(5 + s), 0.38, 3.2), i * 110)); break;
       case 'error': {
         const { ctx } = this;

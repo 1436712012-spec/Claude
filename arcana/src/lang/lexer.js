@@ -20,10 +20,10 @@ export class SpellError extends Error {
 export const KEYWORDS = new Map(Object.entries({
   spell: 'spell', cast: 'cast', if: 'if', then: 'then', else: 'else',
   let: 'let', in: 'in', and: 'and', or: 'or', not: 'not',
-  true: 'true', false: 'false',
+  true: 'true', false: 'false', memo: 'memo',
   // Chinese aliases: the same language, written the way a library spirit would.
   咒: 'spell', 施: 'cast', 若: 'if', 则: 'then', 否则: 'else', 令: 'let', 于: 'in',
-  且: 'and', 或: 'or', 非: 'not', 真: 'true', 假: 'false',
+  且: 'and', 或: 'or', 非: 'not', 真: 'true', 假: 'false', 忆: 'memo',
 }));
 
 // Full-width punctuation typed through a CJK input method is accepted as-is.
@@ -106,7 +106,7 @@ export function tokenize(src, opts = {}) {
 
 // Single-character CJK keywords. These are reserved: an identifier never
 // contains them, which is what lets Chinese code be written without spaces.
-const CJK_KW = new Set(['咒', '施', '若', '则', '令', '于', '且', '或', '非', '真', '假']);
+const CJK_KW = new Set(['咒', '施', '若', '则', '令', '于', '且', '或', '非', '真', '假', '忆']);
 function isCjkKeyword(ch) { return CJK_KW.has(ch); }
 
 /** Convert a source offset to 1-based line/column. */

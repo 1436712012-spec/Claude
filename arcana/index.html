@@ -36,7 +36,10 @@
     </div>
 
     <div class="cast-row">
-      <button class="cast" id="cast" type="button">施放<span class="kbd">Ctrl ↵</span></button>
+      <div class="cast-line">
+        <button class="cast" id="cast" type="button">施放<span class="kbd">Ctrl ↵</span></button>
+        <button class="memo-toggle" id="tgMemo" type="button" aria-pressed="false" title="记忆化：算过的答案不再重算，重复的召唤变成回响 (Y)"><span class="memo-glyph">忆</span><span class="memo-text">记忆</span></button>
+      </div>
       <p class="status" id="status" role="status" aria-live="polite"></p>
     </div>
 
@@ -56,6 +59,7 @@
         <dt>内圈节点</dt><dd>运算，一圈代表语法树的一层；◇ 是 if，□ 是 let，双圈是召唤。</dd>
         <dt>阵心</dt><dd>整个表达式，它的值就是咒语的返回值。</dd>
         <dt>衔尾蛇</dt><dd>标记咒语召唤了自己，也就是递归。</dd>
+        <dt>回响</dt><dd>打开“忆”或写 <code>memo spell</code> 后，算过的召唤不再重算：它变成一个镜像的空心环，用虚线丝连回最初算出答案的法阵，那张法阵的边上会多一颗记忆珠。</dd>
       </dl>
       <p>能量从外环流向阵心，顺序就是求值顺序。if 只点亮选中的分支，and / or 短路时右侧保持黯淡。</p>
     </details>

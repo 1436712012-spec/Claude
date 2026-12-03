@@ -15,6 +15,19 @@ spell fib(n) =
 cast fib(7)`,
   },
   {
+    id: 'memo',
+    title: '记忆之链',
+    shape: '记忆化 · 回响',
+    blurb: 'memo 让咒语记住算过的答案。不加记忆的 fib(30) 要召唤一百多万次，加了只要 31 次，其余全是回响。点“忆”按钮可以来回切换，看曼荼罗坍缩与展开。',
+    code: `# memo（忆）让咒语记住算过的答案：
+# 第二次被问到同一个问题时，它不再召唤，只留下一个回响
+memo spell fib(n) =
+  if n < 2 then n
+  else fib(n - 1) + fib(n - 2)
+
+cast fib(30)`,
+  },
+  {
     id: 'hanoi',
     title: '汉诺塔',
     shape: '完美曼荼罗',

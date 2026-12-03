@@ -3,7 +3,7 @@
 
 export const DUR = {
   enterLeaf: 0.14, enter: 0.09, exit: 0.26,
-  call: 0.9, return: 0.72, error: 1.8, finale: 3.2,
+  call: 0.9, echo: 0.95, return: 0.72, error: 1.8, finale: 3.2,
 };
 
 const LEAF = new Set(['Num', 'Bool', 'Var']);
@@ -22,6 +22,7 @@ export function schedule(ritual, program) {
       returnT: Infinity,
       errorT: Infinity,
       errorNode: -1,
+      echoT: Infinity,
     };
   });
   const depthSteps = []; // [t, depth, frameId] whenever the top of stack changes
@@ -58,6 +59,10 @@ export function schedule(ritual, program) {
         d = DUR.return;
         break;
       }
+      case 'echo':
+        fs[e.frame].echoT = t;
+        d = DUR.echo;
+        break;
       case 'error':
         fs[e.frame].errorT = t;
         fs[e.frame].errorNode = e.node;

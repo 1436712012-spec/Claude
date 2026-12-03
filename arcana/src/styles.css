@@ -11,6 +11,7 @@
   --muted: #a3967a;
   --gold: #e2bd6b;
   --mana: #7ff3e4;
+  --echo: #c7b4ff;
   --mana-ink: #05211e;
   --error: #ff6b78;
   --code-bg: rgba(4, 7, 16, 0.62);
@@ -42,6 +43,7 @@
     --muted: #6c5032;
     --gold: #8a1d10;
     --mana: #b3231a;
+    --echo: #1f3f86;
     --mana-ink: #fff4dc;
     --error: #4b1d86;
     --code-bg: rgba(255, 249, 226, 0.62);
@@ -66,6 +68,7 @@
   --muted: #6c5032;
   --gold: #8a1d10;
   --mana: #b3231a;
+  --echo: #1f3f86;
   --mana-ink: #fff4dc;
   --error: #4b1d86;
   --code-bg: rgba(255, 249, 226, 0.62);
@@ -182,6 +185,27 @@ select {
 .err { text-decoration: underline wavy var(--error); text-underline-offset: 3px; }
 
 .cast-row { display: grid; gap: 8px; }
+.cast-line { display: flex; gap: 8px; }
+.cast-line .cast { flex: 1; }
+.memo-toggle {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 0.2s, border-color 0.2s, box-shadow 0.3s, background 0.3s;
+}
+.memo-glyph { font: 600 21px/1 var(--f-cn); }
+.memo-text { font-size: 12px; letter-spacing: 0.15em; }
+.memo-toggle:hover { color: var(--fg); border-color: var(--line-strong); }
+.memo-toggle[aria-pressed="true"] {
+  color: var(--echo);
+  border-color: color-mix(in srgb, var(--echo) 60%, transparent);
+  background: color-mix(in srgb, var(--echo) 10%, transparent);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--echo) 28%, transparent);
+}
 .cast {
   display: inline-flex; align-items: center; justify-content: center; gap: 10px;
   padding: 10px 16px;
@@ -278,6 +302,7 @@ select {
 .result .r-label { display: block; font: 13px var(--f-cn); color: var(--muted); letter-spacing: 0.1em; }
 .result .r-value { display: block; font: 600 34px/1.15 var(--f-mono); color: var(--gold); overflow-wrap: anywhere; }
 .result .r-note { display: block; font-size: 12px; color: var(--muted); }
+.result .r-memo { display: block; margin-top: 3px; font-size: 12px; color: var(--echo); }
 .result.bad { border-color: var(--error); box-shadow: 0 0 40px color-mix(in srgb, var(--error) 22%, transparent); }
 .result.bad .r-value { font-size: 17px; color: var(--error); font-family: var(--f-ui); }
 @keyframes rise { from { opacity: 0; transform: translateY(-6px); } }

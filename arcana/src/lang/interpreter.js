@@ -20,15 +20,20 @@ class TraceLimit extends Error {}
 class StepLimit extends Error {}
 
 /**
- * @typedef {{type:'enter'|'exit'|'call'|'return'|'error', frame:number, node:number, value?:any, child?:number, args?:any[], message?:string}} TraceEvent
- * @typedef {{id:number, sigil:number, spell:string, parent:number, depth:number, callNode:number, args:any[], children:number[], value:any, status:'open'|'returned'|'broken', order:number}} Frame
+ * @typedef {{type:'enter'|'exit'|'call'|'echo'|'return'|'error', frame:number, node:number, value?:any, child?:number, args?:any[], message?:string}} TraceEvent
+ * @typedef {{id:number, sigil:number, spell:string, parent:number, depth:number, callNode:number, args:any[], children:number[], value:any, status:'open'|'returned'|'broken'|'echo', order:number, echoOf?:number, echoes?:number[]}} Frame
  */
 
 /**
  * Perform the program's cast. Returns the full ritual (trace + frames).
  */
-export function perform(program, limits = {}) {
+export function perform(program, limits = {}, options = {}) {
   const L = { ...DEFAULT_LIMITS, ...limits };
+  // Memoisation: a remembered call does not summon a new circle. It produces an
+  // *echo* frame, a hollow ring tied back to the frame that first computed it.
+  const memoAll = !!options.memo;
+  const memo = new Map(); // key -> frame id of the first (completed) evaluation
+  let echoes = 0;
   const frames = [];
   const events = [];
   let steps = 0;
@@ -142,11 +147,27 @@ export function perform(program, limits = {}) {
     if (parent.depth + 1 > L.maxDepth) {
       fail(`递归超过 ${L.maxDepth} 层：法阵之塔坍塌了（是否缺少终止条件？）`, callNode, parentId);
     }
+    const remember = memoAll || spell.memo;
+    const key = remember ? memoKey(spell.name, args) : null;
+    if (remember && memo.has(key)) {
+      const src = frames[memo.get(key)];
+      const fr = newFrame(spell.index, spell.name, parentId, callNode.idx, args);
+      fr.status = 'echo';
+      fr.echoOf = src.id;
+      fr.value = src.value;
+      (src.echoes ||= []).push(fr.id);
+      echoes++;
+      emit({ type: 'call', frame: parentId, node: callNode.idx, child: fr.id, args });
+      emit({ type: 'echo', frame: fr.id, node: -1, source: src.id, value: src.value });
+      emit({ type: 'return', frame: fr.id, node: -1, value: src.value });
+      return src.value;
+    }
     const fr = newFrame(spell.index, spell.name, parentId, callNode.idx, args);
     emit({ type: 'call', frame: parentId, node: callNode.idx, child: fr.id, args });
     const v = ev(spell.body, { args, lets: {} }, fr.id);
     fr.value = v;
     fr.status = 'returned';
+    if (remember) memo.set(key, fr.id);
     emit({ type: 'return', frame: fr.id, node: -1, value: v });
     return v;
   }
@@ -179,7 +200,7 @@ export function perform(program, limits = {}) {
   let fullResult = result;
   let fullStats = null;
   if (truncated) {
-    const fast = performFast(program, L);
+    const fast = performFast(program, L, options);
     fullResult = fast.result;
     fullStats = fast;
     if (fast.error) error = null; // the visible part did not fail; report in stats
@@ -189,7 +210,8 @@ export function perform(program, limits = {}) {
   return {
     frames, events, result: fullResult, error, truncated,
     stats: {
-      calls: frames.length - 1,
+      calls: frames.length - 1 - echoes,
+      echoes,
       maxDepth: maxDepthSeen,
       steps,
       full: fullStats,
@@ -198,8 +220,10 @@ export function perform(program, limits = {}) {
 }
 
 /** Untraced evaluation with the same semantics, used for oversized rituals. */
-export function performFast(program, limits = {}) {
+export function performFast(program, limits = {}, options = {}) {
   const L = { ...DEFAULT_LIMITS, ...limits };
+  const memoAll = !!options.memo;
+  const memo = new Map();
   let steps = 0, calls = 0, maxDepth = 0;
   const ev = (node, env, depth) => {
     if (++steps > L.maxSteps) throw new StepLimit();
@@ -228,8 +252,13 @@ export function performFast(program, limits = {}) {
         const args = node.args.map((a) => ev(a, env, depth));
         if (node.target === 'builtin') return BUILTINS[node.name].fn(...args);
         if (depth + 1 > L.maxDepth * 4) throw new SpellError('递归过深', node.start, node.end, 'runtime');
+        const sp = program.spellMap.get(node.name);
+        const key = memoAll || sp.memo ? memoKey(sp.name, args) : null;
+        if (key !== null && memo.has(key)) return memo.get(key);
         calls++; if (depth + 1 > maxDepth) maxDepth = depth + 1;
-        return ev(program.spellMap.get(node.name).body, { args, lets: {} }, depth + 1);
+        const v = ev(sp.body, { args, lets: {} }, depth + 1);
+        if (key !== null) memo.set(key, v);
+        return v;
       }
     }
     return undefined;
@@ -240,6 +269,72 @@ export function performFast(program, limits = {}) {
   } catch (e) {
     if (e instanceof StepLimit) return { result: undefined, calls, maxDepth, steps, error: '运算超过四百万步，已中止' };
     if (e instanceof SpellError || e instanceof RangeError) return { result: undefined, calls, maxDepth, steps, error: e.message };
+    throw e;
+  }
+}
+
+function memoKey(name, args) {
+  return name + '(' + args.map((a) => (typeof a === 'number' ? (Object.is(a, -0) ? '0' : String(a)) : a ? 'T' : 'F')).join(',') + ')';
+}
+
+/**
+ * How many summonings the cast would need *without* any memoisation, counted
+ * exactly but cheaply: a pure call's subtree size depends only on its
+ * arguments, so the count itself can be memoised. fib(80) answers instantly
+ * with ~4.7e16. Returns null if the spell fails or runs away.
+ */
+export function countNaiveCalls(program, limits = {}) {
+  const L = { ...DEFAULT_LIMITS, ...limits };
+  const table = new Map(); // key -> {v, sub}
+  let steps = 0;
+  const ev = (node, env, acc) => {
+    if (++steps > L.maxSteps) throw new StepLimit();
+    switch (node.type) {
+      case 'Num': case 'Bool': return node.value;
+      case 'Var': return node.bind.kind === 'param' ? env.args[node.bind.index] : env.lets[node.bind.id];
+      case 'Unary': { const a = ev(node.arg, env, acc); return node.op === '-' ? -a : !a; }
+      case 'Binary': {
+        const op = node.op;
+        if (op === 'and') return ev(node.left, env, acc) ? ev(node.right, env, acc) : false;
+        if (op === 'or') return ev(node.left, env, acc) ? true : ev(node.right, env, acc);
+        const l = ev(node.left, env, acc), r = ev(node.right, env, acc);
+        switch (op) {
+          case '==': return l === r; case '!=': return l !== r;
+          case '+': return l + r; case '-': return l - r; case '*': return l * r;
+          case '/': if (r === 0) throw new StepLimit(); return l / r;
+          case '%': if (r === 0) throw new StepLimit(); return ((l % r) + r) % r;
+          case '^': return Math.pow(l, r);
+          case '<': return l < r; case '<=': return l <= r; case '>': return l > r; case '>=': return l >= r;
+        }
+        return undefined;
+      }
+      case 'If': return ev(ev(node.cond, env, acc) ? node.then : node.else, env, acc);
+      case 'Let': return ev(node.body, { args: env.args, lets: { ...env.lets, [node.id]: ev(node.value, env, acc) } }, acc);
+      case 'Call': {
+        const args = node.args.map((a) => ev(a, env, acc));
+        if (node.target === 'builtin') return BUILTINS[node.name].fn(...args);
+        const sp = program.spellMap.get(node.name);
+        const key = memoKey(sp.name, args);
+        let hit = table.get(key);
+        if (!hit) {
+          if (acc.depth + 1 > L.maxDepth * 4) throw new StepLimit();
+          const inner = { n: 0, depth: acc.depth + 1 };
+          const v = ev(sp.body, { args, lets: {} }, inner);
+          hit = { v, sub: inner.n };
+          table.set(key, hit);
+        }
+        acc.n += 1 + hit.sub;
+        return hit.v;
+      }
+    }
+    return undefined;
+  };
+  try {
+    const acc = { n: 0, depth: 0 };
+    ev(program.cast.body, { args: [], lets: {} }, acc);
+    return acc.n;
+  } catch (e) {
+    if (e instanceof StepLimit || e instanceof SpellError || e instanceof RangeError) return null;
     throw e;
   }
 }

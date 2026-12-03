@@ -10,6 +10,11 @@
 // Chains (one child per frame, e.g. factorial) would make a straight line,
 // so while the sector is still the full turn they curl into a logarithmic
 // spiral instead: the angle advances in proportion to the radial step.
+//
+// Echoes (memoised calls) do not count as chain links. Beside a spiral link
+// they ride in the same annulus as the real child, in their own angular
+// wedge; every later circle lies in a strictly larger annulus, so the
+// non-overlap argument still holds.
 
 const TAU = Math.PI * 2;
 export const ROOT_R = 1000;
@@ -21,12 +26,26 @@ export function layoutMandala(frames, { alpha = 0.3, beta = 0.78 } = {}) {
   for (const f of frames) {
     const P = out[f.id];
     if (!P || !f.children.length) continue;
-    const span = P.a1 - P.a0;
-    const fullTurn = span >= TAU - 1e-9;
+    const fullTurn = P.a1 - P.a0 >= TAU - 1e-9;
     const kids = f.children.map((c) => frames[c]);
+    const real = kids.filter((k) => k.status !== 'echo');
+    if (real.length === 1 && kids.length > 1 && fullTurn) {
+      spiralWithEchoes(out, f, P, real[0], kids.filter((k) => k.status === 'echo'), W, alpha);
+      continue;
+    }
     const shares = kids.map((k) => Math.pow(k.weight, beta));
     const total = shares.reduce((a, b) => a + b, 0);
     let cur = P.a0;
+    let span = P.a1 - P.a0;
+    if (fullTurn && P.rho > 0 && kids.length > 1) {
+      // A fork at the end of a spiral: the whole turn is ours, but splitting
+      // it would fling the children to opposite sides of the mandala. Take
+      // only the wedge they need, centred on the parent (a sub-wedge of our
+      // own sector, so the non-overlap argument is untouched).
+      const need = kids.reduce((a, k) => a + Math.max(4, ROOT_R * Math.pow(k.weight / W, alpha)), 0);
+      span = Math.min(TAU, (3.2 * need) / (P.rho + P.r));
+      cur = P.theta - span / 2;
+    }
     kids.forEach((k, i) => {
       let ca0 = cur, ca1 = cur + (span * shares[i]) / total;
       cur = ca1;
@@ -53,6 +72,34 @@ export function layoutMandala(frames, { alpha = 0.3, beta = 0.78 } = {}) {
     minY = Math.min(minY, p.y - p.r); maxY = Math.max(maxY, p.y + p.r);
   }
   return { nodes: out, bounds: { minX, minY, maxX, maxY } };
+}
+
+function spiralWithEchoes(out, f, P, child, echoes, W, alpha) {
+  const base = P.rho + P.r + 40;
+  const cap = (0.78 * base) / (1 - 1.25 * 0.78);
+  const r = Math.min(Math.max(4, ROOT_R * Math.pow(child.weight / W, alpha)), cap);
+  const rho = base + 1.25 * r;
+  const step = Math.min(0.9, Math.max(0.12, (1.1 * (rho - P.rho)) / rho));
+  const theta = (f.id === 0 ? -Math.PI / 2 - 0.35 : P.theta) + step;
+  const x = Math.cos(theta) * rho, y = Math.sin(theta) * rho;
+  out[child.id] = { x, y, r, rho, theta, a0: theta - Math.PI, a1: theta + Math.PI, rot: theta + Math.PI / 2, link: makeLink(P, { x, y, r, rho, theta }) };
+  // echoes trail behind the spiral, each in its own wedge
+  let edge = theta - Math.asin(Math.min(1, r / rho)) - 0.05;
+  const limit = theta - Math.PI + 0.05;
+  for (const e of echoes) {
+    let re = Math.min(0.42 * r, 0.32 * P.r, Math.max(4, ROOT_R * Math.pow(1 / W, alpha)));
+    let erho = base + 1.25 * re;
+    let half = Math.asin(Math.min(1, re / erho));
+    if (edge - 2 * half < limit) { // out of room: shrink to fit the remaining wedge
+      const room = Math.max(0.002, (edge - limit) / 2);
+      re = Math.max(2, Math.sin(room) * base / (1 - 1.25 * Math.sin(room)) * 0.95);
+      erho = base + 1.25 * re; half = Math.asin(Math.min(1, re / erho));
+    }
+    const et = edge - half;
+    edge = et - half - 0.05;
+    const ex = Math.cos(et) * erho, ey = Math.sin(et) * erho;
+    out[e.id] = { x: ex, y: ey, r: re, rho: erho, theta: et, a0: et - half, a1: et + half, rot: et + Math.PI / 2, link: makeLink(P, { x: ex, y: ey, r: re, rho: erho, theta: et }) };
+  }
 }
 
 /** A ley line from parent rim to child rim: leaves radially, bends toward the child. */

@@ -9,6 +9,7 @@ import { DUR, eventAt } from './schedule.js';
 import { formatValue } from '../lang/parser.js';
 import { hash01, mulberry32 } from '../sigil/random.js';
 import { spellTint } from './themes.js';
+import { echoThread, drawMorph } from './morph.js';
 
 const TAU = Math.PI * 2;
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -55,7 +56,8 @@ export class Renderer {
     script.frames.forEach((f, i) => { if (f.errorT < errorT) { errorT = f.errorT; errorFrame = i; } });
     let maxR = 0;
     for (const n of mandala.nodes) maxR = Math.max(maxR, n.rho + n.r);
-    this.data = { program, ritual, script, geos, mandala, errorT, errorFrame, maxR };
+    const threads = ritual.frames.filter((f) => f.status === 'echo').map((f) => echoThread(mandala.nodes[f.echoOf], mandala.nodes[f.id], f));
+    this.data = { program, ritual, script, geos, mandala, errorT, errorFrame, maxR, threads };
     this.atlases = geos.map((g) => new SigilAtlas(g, this.theme));
     return this.data;
   }
@@ -82,8 +84,18 @@ export class Renderer {
     };
     if (e.type === 'call') return mix(e.frame, e.child);
     if (e.type === 'return') return mix(e.frame, ritual.frames[e.frame].parent);
+    if (e.type === 'echo') {
+      // glance back at the circle that remembers, then settle on the echo
+      const A = nodes[e.frame], B = nodes[e.source];
+      const w = Math.sin(Math.PI * u) * 0.5;
+      const span = Math.hypot(B.x - A.x, B.y - A.y) / 2 + Math.max(A.r, B.r);
+      return { x: A.x + (B.x - A.x) * w, y: A.y + (B.y - A.y) * w, r: Math.max(A.r * 2.2, w * 2 * span * 0.95), rot: A.rot, id: e.frame };
+    }
     return { ...nodes[e.frame], id: e.frame };
   }
+
+  /** The memory collapse between two rituals of the same program (see morph.js). */
+  renderMorph(m, p, cam, opts) { drawMorph(this, m, p, cam, opts); }
 
   /** World position of node `idx` of frame `fid`. */
   nodeWorld(fid, idx) {
@@ -152,6 +164,9 @@ export class Renderer {
     ctx.strokeStyle = theme.link; ctx.lineWidth = 1.6 / zoom; ctx.stroke(settled);
     ctx.strokeStyle = rgba(theme.manaRGB, 0.55); ctx.lineWidth = 2.6 / zoom; ctx.stroke(stackLinks);
 
+    // ---- resonance threads: each echo is tied to the circle that remembers
+    if (d.threads.length) this.drawThreads(t, zoom, finaleT);
+
     // ---- frames
     const ei = eventAt(script, t);
     const ev = ei >= 0 ? ritual.events[ei] : null;
@@ -180,6 +195,11 @@ export class Renderer {
       const atlas = this.atlases[frames[i].sigil];
       const geo = geos[frames[i].sigil];
 
+      if (frames[i].status === 'echo') {
+        this.drawEcho(i, m, k, sr, alpha, summon, t, cam, labels, opts, ambient);
+        continue;
+      }
+
       ctx.save();
       ctx.translate(m.x, m.y);
       ctx.rotate(m.rot);
@@ -187,6 +207,7 @@ export class Renderer {
       ctx.globalAlpha = alpha;
 
       if (sr < 3.5) {
+        ctx.globalAlpha = alpha * (onStack ? 1 : 0.55);
         ctx.fillStyle = onStack ? theme.mana : theme.line;
         ctx.beginPath(); ctx.arc(0, 0, 1000, 0, TAU); ctx.fill();
         ctx.restore();
@@ -255,6 +276,7 @@ export class Renderer {
       }
 
       if (broken) this.drawCrack(i, geo, k * zoom, t);
+      if (frames[i].echoes && sr > 10) this.drawBeads(i, k * zoom, t);
       ctx.restore();
 
       // caption above the circle
@@ -378,6 +400,155 @@ export class Renderer {
       }
     }
     ctx.globalCompositeOperation = prevComp;
+  }
+
+  /** Threads from remembered circles to their echoes, and the pulse along them. */
+  drawThreads(t, zoom, finaleT) {
+    const { ctx, theme } = this;
+    const { script } = this.data;
+    const settled = new Path2D();
+    ctx.save();
+    for (const th of this.data.threads) {
+      const fs = script.frames[th.id];
+      if (fs.echoT > t) continue;
+      const u = clamp01((t - fs.echoT) / DUR.echo);
+      if (u >= 1) {
+        settled.moveTo(th.p0[0], th.p0[1]);
+        settled.quadraticCurveTo(th.c[0], th.c[1], th.p2[0], th.p2[1]);
+        continue;
+      }
+      // a bright filament grows from the source; an orb of memory rides its head
+      const head = easeInOut(u);
+      ctx.strokeStyle = theme.echo;
+      ctx.lineWidth = 2.8 / zoom;
+      ctx.globalAlpha = 0.95;
+      ctx.beginPath();
+      const N = 36;
+      for (let k = 0; k <= N; k++) {
+        const p = alongPolyline(th.pts, th.len, (head * k) / N);
+        if (k === 0) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]);
+      }
+      ctx.stroke();
+      this.orb(alongPolyline(th.pts, th.len, head), 10 / zoom, theme.echoRGB);
+      // the remembering circle answers with a ripple
+      const src = this.data.mandala.nodes[th.src];
+      const rip = clamp01(u / 0.7);
+      ctx.globalAlpha = (1 - rip) * 0.9;
+      ctx.lineWidth = 3 / zoom;
+      ctx.beginPath(); ctx.arc(src.x, src.y, src.r * (1.02 + 0.22 * easeOut(rip)), 0, TAU); ctx.stroke();
+    }
+    ctx.globalAlpha = finaleT >= 0 ? 0.62 : 0.45;
+    ctx.strokeStyle = theme.echo;
+    ctx.lineWidth = 1.3 / zoom;
+    ctx.setLineDash([7 / zoom, 6 / zoom]);
+    ctx.stroke(settled);
+    ctx.restore();
+  }
+
+  /**
+   * An echo: the spell's sigil seen in a mirror, hollow, holding only the
+   * remembered answer. It fills with light when the memory arrives.
+   */
+  drawEcho(i, m, k, sr, alpha, summon, t, cam, labels, opts, ambient) {
+    const { ctx, theme, dpr } = this;
+    const d = this.data;
+    const fs = d.script.frames[i];
+    const fr = d.ritual.frames[i];
+    const z = cam.zoom;
+    const fill = clamp01((t - fs.echoT) / DUR.echo);
+    const glowing = fs.echoT <= t && t < fs.echoT + DUR.echo * 1.4;
+    ctx.save();
+    ctx.translate(m.x, m.y);
+    ctx.rotate(m.rot);
+    ctx.scale(k, k);
+    ctx.globalAlpha = alpha;
+    if (sr < 3.5) {
+      ctx.fillStyle = theme.echo;
+      ctx.beginPath(); ctx.arc(0, 0, 1000, 0, TAU); ctx.fill();
+      ctx.restore();
+      return;
+    }
+    const s = k * z;
+    // mirrored ghost of the spell's rune band
+    if (sr > 9) {
+      const atlas = this.atlases[fr.sigil];
+      const dia = sr * 2 * dpr * (SPRITE_SPAN / 2000);
+      const H = SPRITE_SPAN / 2;
+      ctx.save();
+      ctx.scale(-1, 1);
+      ctx.rotate(opts.reduced ? 0 : -ambient * 0.05 - i * 0.7);
+      ctx.globalAlpha = alpha * (0.22 + 0.3 * fill);
+      ctx.drawImage(atlas.sprite('band', dia), -H, -H, SPRITE_SPAN, SPRITE_SPAN);
+      ctx.restore();
+    }
+    // the hollow, filled from the side the memory arrived on
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1000);
+    g.addColorStop(0, rgba(theme.echoRGB, 0.05 + 0.3 * fill * (glowing ? 1 : 0.55)));
+    g.addColorStop(0.7, rgba(theme.echoRGB, 0.04 + 0.12 * fill));
+    g.addColorStop(1, rgba(theme.echoRGB, 0));
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(0, 0, 960, 0, TAU); ctx.fill();
+    ctx.strokeStyle = theme.echo;
+    ctx.lineWidth = Math.max(10, 1.6 / s);
+    ctx.beginPath(); ctx.arc(0, 0, 1000, 0, TAU); ctx.stroke();
+    ctx.setLineDash([90, 70]);
+    ctx.lineWidth = Math.max(7, 1.1 / s);
+    ctx.beginPath(); ctx.arc(0, 0, 820, 0, TAU); ctx.stroke();
+    ctx.setLineDash([]);
+    if (fill > 0) {
+      // a ring of light sweeping round as the memory pours in
+      const a0 = -Math.PI / 2;
+      ctx.lineWidth = Math.max(16, 3 / s);
+      ctx.globalAlpha = alpha * (glowing ? 1 : 0.7);
+      ctx.beginPath(); ctx.arc(0, 0, 910, a0, a0 + easeOut(fill) * TAU); ctx.stroke();
+    }
+    if (summon < 1) {
+      ctx.globalAlpha = 1 - summon;
+      ctx.lineWidth = Math.max(10, 3 / s);
+      ctx.beginPath(); ctx.arc(0, 0, 1000 * (1.4 - 0.4 * summon), 0, TAU); ctx.stroke();
+    }
+    ctx.restore();
+
+    const [sx, sy] = cam.toScreen(m.x, m.y);
+    if (sx + sr < -40 || sx - sr > this.w + 40 || sy + sr < -40 || sy - sr > this.h + 40) return;
+    if (fill > 0 && sr > 14) {
+      labels.push({ kind: 'echoValue', x: sx, y: sy, text: formatValue(fr.value), size: Math.max(10, Math.min(30, sr * 0.36)), alpha: Math.max(0.5, alpha) * Math.min(1, fill * 2) });
+    }
+    if (sr > 20) {
+      labels.push({
+        kind: 'caption', x: sx, y: sy - sr - Math.min(10, sr * 0.08) - 4, size: Math.max(11, Math.min(18, sr * 0.075)),
+        text: `忆 ${fr.spell}(${fr.args.map(formatValue).join(', ')})`, value: fill >= 1 ? formatValue(fr.value) : null,
+        alpha: Math.max(0.45, alpha), echo: true, active: t < fs.returnT,
+      });
+    }
+  }
+
+  /** One bead on the rim of a circle for each time its answer was recalled. */
+  drawBeads(i, s, t) {
+    const { ctx, theme } = this;
+    const list = this.data.ritual.frames[i].echoes;
+    const sf = this.data.script.frames;
+    const n = list.length;
+    const step = Math.min(0.32, (TAU * 0.4) / n);
+    const R = 1075, size = Math.max(22, 2.6 / s);
+    ctx.save();
+    ctx.fillStyle = theme.echo;
+    for (let j = 0; j < n; j++) {
+      const et = sf[list[j]].echoT;
+      if (et > t) continue;
+      const a = Math.PI / 2 + (j - (n - 1) / 2) * step;
+      const x = Math.cos(a) * R, y = Math.sin(a) * R;
+      const pop = clamp01((t - et) / 0.35);
+      const r = size * (pop < 1 ? 0.6 + 0.9 * easeBack(pop) : 1);
+      ctx.beginPath();
+      ctx.moveTo(x + Math.cos(a) * r * 1.5, y + Math.sin(a) * r * 1.5);
+      ctx.lineTo(x + Math.cos(a + Math.PI / 2) * r, y + Math.sin(a + Math.PI / 2) * r);
+      ctx.lineTo(x - Math.cos(a) * r * 1.5, y - Math.sin(a) * r * 1.5);
+      ctx.lineTo(x - Math.cos(a + Math.PI / 2) * r, y - Math.sin(a + Math.PI / 2) * r);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   orb([x, y], r, rgb) {
@@ -509,8 +680,13 @@ export class Renderer {
         ctx.font = font('caption', L.size);
         ctx.globalAlpha = L.alpha;
         const full = L.value !== null ? `${L.text} = ${L.value}` : L.text;
-        ctx.fillStyle = L.broken ? theme.error : L.active ? theme.caption : theme.captionDim;
+        ctx.fillStyle = L.broken ? theme.error : L.echo ? theme.echo : L.active ? theme.caption : theme.captionDim;
         ctx.fillText(full, L.x, L.y);
+      } else if (L.kind === 'echoValue') {
+        ctx.font = font('value', L.size);
+        ctx.globalAlpha = L.alpha;
+        ctx.fillStyle = theme.echo;
+        ctx.fillText(L.text, L.x, L.y + 1);
       } else if (L.kind === 'value' || L.kind === 'beam' || L.kind === 'seal') {
         ctx.font = font('value', L.size);
         ctx.globalAlpha = 1;

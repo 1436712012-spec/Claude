@@ -67,9 +67,9 @@ test('Cistercian numerals: one stem plus the right number of strokes', () => {
   assert.equal(cistercianGlyph(1993).segs.length, 1 + 3 + 3 + 1 + 1); // 1000s:1, 900s:3, 90s:3, 3:1
 });
 
-function mandalaFor(code) {
+function mandalaFor(code, opts = {}) {
   const p = parse(code);
-  const r = perform(p);
+  const r = perform(p, {}, opts);
   return { p, r, m: layoutMandala(r.frames) };
 }
 
@@ -81,14 +81,21 @@ test('mandala circles never overlap (sector layout invariant)', () => {
     'spell f(n) = if n == 0 then 0 else 1 + f(n - 1)\ncast f(200)',
     'spell t(n) = if n == 0 then 0 else t(n - 1) + t(n - 1) + t(n - 1)\ncast t(5)',
   ];
-  for (const code of cases) {
-    const { m } = mandalaFor(code);
+  const memoCases = [
+    ...EXAMPLES.map((e) => e.code),
+    'spell fib(n) = if n < 2 then n else fib(n - 1) + fib(n - 2)\ncast fib(90)',
+    'spell t(n) = if n == 0 then 0 else t(n - 1) + t(n - 1) + t(n - 1) + t(n - 1) + t(n - 1) + t(n - 1)\ncast t(40)',
+    'spell C(n, k) = if k == 0 or k == n then 1 else C(n - 1, k - 1) + C(n - 1, k)\ncast C(14, 7)',
+  ];
+  const all = [...cases.map((c) => [c, {}]), ...memoCases.map((c) => [c, { memo: true }])];
+  for (const [code, opts] of all) {
+    const { m } = mandalaFor(code, opts);
     const nodes = m.nodes;
     for (let i = 0; i < nodes.length; i++) {
       for (let j = i + 1; j < nodes.length; j++) {
         const a = nodes[i], b = nodes[j];
         const d = Math.hypot(a.x - b.x, a.y - b.y);
-        assert.ok(d > a.r + b.r, `overlap between frame ${i} and ${j} in:\n${code}`);
+        assert.ok(d > a.r + b.r, `overlap between frame ${i} and ${j} (memo=${!!opts.memo}) in:\n${code}`);
       }
     }
   }
@@ -98,6 +105,22 @@ test('chains curl into a spiral instead of a straight line', () => {
   const { m } = mandalaFor('spell f(n) = if n == 0 then 0 else 1 + f(n - 1)\ncast f(30)');
   const thetas = m.nodes.slice(1).map((n) => n.theta);
   assert.ok(thetas[thetas.length - 1] - thetas[0] > Math.PI, 'spiral should wind at least half a turn');
+});
+
+test('memoised fib collapses to a spiral with one echo per link', () => {
+  const { r, m } = mandalaFor('memo spell fib(n) = if n < 2 then n else fib(n - 1) + fib(n - 2)\ncast fib(20)');
+  assert.equal(r.result, 6765);
+  assert.equal(r.stats.calls, 21);
+  assert.equal(r.stats.echoes, 18);
+  for (const f of r.frames) if (f.status === 'echo') {
+    const src = r.frames[f.echoOf];
+    assert.equal(src.value, f.value);
+    assert.equal(src.spell, f.spell);
+    assert.deepEqual(src.args, f.args);
+    assert.ok(src.order < f.order, 'an echo always comes after what it remembers');
+  }
+  const real = r.frames.filter((f) => f.status !== 'echo').slice(1).map((f) => m.nodes[f.id].theta);
+  assert.ok(real[real.length - 1] - real[0] > Math.PI, 'the surviving chain winds into a spiral');
 });
 
 test('schedule assigns monotone times and finds events by time', () => {
