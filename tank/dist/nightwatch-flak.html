@@ -1643,6 +1643,7 @@ function damageEnemy(w, e, dmg, hx, hy, o = {}) {
   if (e.state === 'dying' || e.hp <= 0) return false;
   const od = w.combo.odT > 0 ? 1.6 : 1;
   dmg *= o.noOD ? 1 : od;
+  if (e.spot > 0) dmg *= 1.25; // caught in the searchlight / under a flare
   e.hp -= dmg;
   e.flash = 1;
   const fx = w.fx;
@@ -1891,7 +1892,7 @@ function updateTracers(w, dt) {
 
 function fireMissiles(w, tank, n = 3, dmg = 80, sr = 66) {
   const rank = { bomber: 0, diver: 1, scout: 2 };
-  const cands = w.enemies.filter((e) => e.state !== 'dying').sort((a, b) => (rank[a.kind] - rank[b.kind]) * 400 + (Math.hypot(a.x - tank.x, a.y - tank.y) - Math.hypot(b.x - tank.x, b.y - tank.y)));
+  const cands = w.enemies.filter((e) => e.state !== 'dying' && (e.vis === undefined || e.vis > 0.32)).sort((a, b) => (rank[a.kind] - rank[b.kind]) * 400 + (Math.hypot(a.x - tank.x, a.y - tank.y) - Math.hypot(b.x - tank.x, b.y - tank.y)));
   for (let i = 0; i < n; i++) {
     const target = cands.length ? cands[i % cands.length] : null;
     const a = Math.PI / 2 + (i - (n - 1) / 2) * 0.28 + (tank.f > 0 ? -0.15 : 0.15);
@@ -2836,6 +2837,7 @@ function spawnEnemy(w, kind, side, o = {}) {
     speed: rr(K.speed[0], K.speed[1]),
   };
   if (kind === 'bomber') {
+    e.dark = !!(w.night && w.night.k > 0.5 && Math.random() < 0.55);
     e.y0 = o.y ?? rr(330, 410); e.y = e.y0; e.vx = dir * e.speed; e.bombs = (w.wave.n >= 4 ? 4 : 3) + (o.bombs || 0); e.bombCd = 0;
   } else if (kind === 'scout') {
     e.y0 = o.y ?? rr(210, 300); e.y = e.y0; e.vx = dir * e.speed; e.phase2 = 'in'; e.burst = 0; e.burstCd = 0; e.fireCd = rr(0.5, 1.4); e.tgtY = e.y0;
@@ -3089,12 +3091,15 @@ function drawEnemies(w, L0, LA) {
   const cam = w.camera;
   for (const e of w.enemies) {
     if (Math.abs(e.x - cam.x) > cam.halfW + 200) continue;
+    const n0 = L0.n, nA = LA.n;
     if (e.kind === 'bomber') drawBomber(w, e, L0, LA);
     else if (e.kind === 'scout') drawScout(w, e, L0, LA);
     else drawDiver(w, e, L0, LA);
+    if (w.night) w.night.shade(e, L0, n0, LA, nA);
+    if (e.spot > 0 && e.state !== 'dying') LA.push(e.x, e.y, e.r + 10, 1, 0, 0, SH.RING, 2.5, 0.8, 0.95, 1, 1, 0.9 * Math.min(1, e.spot * 3), 3, 0, 0);
   }
   for (const b of w.bombs) {
-    LA.glowDot(b.x, b.y, 12, 22, [1, 0.2, 0.2, 1], 1.0);
+    LA.glowDot(b.x, b.y, 8, 12, [1, 0.2, 0.2, 1], 0.8);
     L0.rbox(b.x, b.y, 11, 4.4, b.rot, 4, [0.16, 0.14, 0.22, 1], 3, 0, 0);
     L0.rbox(b.x + Math.cos(b.rot) * 10, b.y + Math.sin(b.rot) * 10, 3.5, 3.6, b.rot, 2, C.red, 2, 0.8, 0);
     L0.rbox(b.x - Math.cos(b.rot) * 10, b.y - Math.sin(b.rot) * 10, 2.5, 6, b.rot, 1, [0.12, 0.1, 0.18, 1], 1.5, 0, 0);
@@ -3103,7 +3108,7 @@ function drawEnemies(w, L0, LA) {
   for (const b of w.ebullets) {
     const a = Math.atan2(b.vy, b.vx);
     if (b.big) {
-      LA.glowDot(b.x, b.y, 6, 12, [1, 0.15, 0.4, 1], 2.6);
+      LA.glowDot(b.x, b.y, 5, 6, [1, 0.15, 0.4, 1], 1.8);
       LA.glowDot(b.x, b.y, 3.2, 3, [1, 0.9, 0.9, 1], 4);
       LA.push(b.x, b.y, 9, 1.2, 0, 0, SH.RING, 2, 1, 0.3, 0.5, 1, 2.2, 3, 0, 0);
     } else {
@@ -3210,12 +3215,131 @@ function drawDiver(w, e, L0, LA) {
 return { KINDS, spawnEnemy, updateEnemies, updateEnemyShots, drawEnemies };
 })();
 
+// ---- sim/night.js
+__M[20] = (() => {
+const { smoothstep, clamp } = __M[7];
+const { SH } = __M[4];
+
+const TAU = Math.PI * 2;
+const BEAM_LEN = 1100;
+const HALF = 0.13; // cone half-angle (rad)
+
+/**
+ * Night combat: how dark it is, the tank's searchlight, and how visible each aircraft is.
+ * Visibility (e.vis 0..1) drives both rendering (unlit planes are dark silhouettes) and targeting
+ * (auto weapons and the auto gunner only engage what they can see). Being caught in the searchlight
+ * or under a flare marks a plane as "spotted": +25% damage taken.
+ */
+class Night {
+  constructor() { this.k = 0; this.ang = 1.2; this.lock = null; this.sweep = 0; this.on = 0; }
+
+  static darkness(phase) { return smoothstep(0.28, 0.42, phase) * (1 - smoothstep(0.86, 0.96, phase)); }
+
+  lamp(w) { return w.tank.T(-14, 70); }
+
+  inCone(w, x, y) {
+    const p = this.lamp(w), dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy);
+    if (d > BEAM_LEN || d < 1) return false;
+    let da = Math.atan2(dy, dx) - this.ang;
+    while (da > Math.PI) da -= TAU; while (da < -Math.PI) da += TAU;
+    return Math.abs(da) < HALF + 18 / d;
+  }
+
+  update(w, dt) {
+    this.k = Night.darkness(w.skyPhase);
+    this.on += ((this.k > 0.12 && !w.tank.dead ? 1 : 0) - this.on) * Math.min(1, dt * 3);
+    const t = w.tank, p = this.lamp(w);
+    // --- aim the searchlight ---
+    let want;
+    const manual = w.ctrl === 'manual';
+    if (manual) want = Math.atan2(t.aimY - p.y, t.aimX - p.x);
+    else {
+      if (this.lock && (this.lock.state === 'dying' || !w.enemies.includes(this.lock) || Math.hypot(this.lock.x - p.x, this.lock.y - p.y) > BEAM_LEN)) this.lock = null;
+      if (!this.lock) {
+        // pick up whatever the sweeping beam touches, preferring bombers
+        for (const e of w.enemies) if (e.state !== 'dying' && this.inCone(w, e.x, e.y) && (!this.lock || e.kind === 'bomber')) this.lock = e;
+      }
+      if (this.lock) want = Math.atan2(this.lock.y - p.y, this.lock.x - p.x);
+      else { this.sweep += dt * 0.9; want = Math.PI / 2 + Math.sin(this.sweep) * 1.15; }
+    }
+    want = clamp(want < -Math.PI / 2 ? want + TAU : want, 0.08, Math.PI - 0.08);
+    let d = want - this.ang; while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU;
+    this.ang += d * Math.min(1, dt * (manual ? 14 : 5));
+
+    // --- visibility for every aircraft ---
+    const flares = w.arms.by.flare ? w.arms.by.flare.flares : [];
+    const lights = w.fx.lights;
+    for (const e of w.enemies) {
+      let v = 0;
+      e.spot = Math.max(0, (e.spot || 0) - dt);
+      if (this.on > 0.5 && this.inCone(w, e.x, e.y)) { v = 1; e.spot = 0.6; }
+      for (const f of flares) if (Math.hypot(e.x - f.x, e.y - f.y) < f.r) { v = 1; e.spot = Math.max(e.spot, 0.4); }
+      for (const L of lights) {
+        const r = L.r * 0.7, dd = Math.hypot(e.x - L.x, e.y - L.y);
+        if (dd < r) v = Math.max(v, Math.min(1, (L.i * (L.life / L.max)) / 3) * (1 - dd / r));
+      }
+      if (e.state === 'dying') v = 1;
+      if (e.hp < e.maxHp * 0.35) v = Math.max(v, 0.55);
+      if (e.inCloud > 0) v = Math.max(v, 0.5);
+      if (e.stun > 0) v = Math.max(v, 0.7);
+      if (!e.dark) v = Math.max(v, 0.3); // ordinary planes keep their running lights on
+      const target = Math.max(v, 1 - this.k);
+      e.vis = e.vis === undefined ? target : e.vis + (target - e.vis) * Math.min(1, dt * (target > e.vis ? 12 : 2.5));
+    }
+  }
+
+  lights(w, out) {
+    if (this.on < 0.05) return;
+    const p = this.lamp(w), c = Math.cos(this.ang), s = Math.sin(this.ang);
+    const i = 1.6 * this.on * (0.4 + 0.6 * this.k);
+    out.push({ x: p.x + c * 380, y: p.y + s * 380, z: 60, r: 300, col: [0.75, 0.9, 1], i });
+    out.push({ x: p.x + c * 760, y: p.y + s * 760, z: 60, r: 340, col: [0.75, 0.9, 1], i: i * 0.8 });
+  }
+
+  draw(w, L0, LA) {
+    const t = w.tank;
+    if (t.dead) return;
+    const p = this.lamp(w);
+    // lamp housing on the turret
+    L0.rbox(p.x, p.y, 6, 4.5, this.ang, 2.5, [0.14, 0.16, 0.24, 1], 2.5, 0, 0);
+    if (this.on < 0.05) return;
+    const k = this.on * (0.35 + 0.65 * this.k);
+    const c = Math.cos(this.ang), s = Math.sin(this.ang);
+    // volumetric cone: a soft additive triangle, apex at the lamp
+    const L = BEAM_LEN, hw = Math.tan(HALF) * L;
+    const cx = p.x + c * L / 2, cy = p.y + s * L / 2;
+    const rot = Math.atan2(-s, -c) - Math.PI / 2;
+    LA.push(cx, cy, hw, L / 2, rot, 0, SH.TRI, 40, 0.55, 0.75, 1, 1, 0.16 * k, 3, 0, 0);
+    LA.push(cx + c * L * 0.1, cy + s * L * 0.1, hw * 0.45, L * 0.4, rot, 0, SH.TRI, 16, 0.8, 0.9, 1, 1, 0.14 * k, 3, 0, 0);
+    LA.glowLine(p.x, p.y, p.x + c * L * 0.85, p.y + s * L * 0.85, 1, 6, [0.8, 0.92, 1, 1], 0.35 * k);
+    LA.glowDot(p.x + c * 5, p.y + s * 5, 5, 16, [0.9, 0.95, 1, 1], 3.2 * this.on);
+  }
+
+  /** after an aircraft has been drawn: dim it to a silhouette when it is in the dark */
+  shade(e, L0, n0, LA, nA) {
+    const v = e.vis === undefined ? 1 : e.vis;
+    if (v > 0.98) return;
+    const body = 0.08 + 0.92 * v, glow = e.dark ? v * v : 0.25 + 0.75 * v;
+    for (let i = n0; i < L0.n; i++) { const o = i * 16; L0.a[o + 8] *= body; L0.a[o + 9] *= body; L0.a[o + 10] *= body; L0.a[o + 12] *= body; }
+    for (let i = nA; i < LA.n; i++) LA.a[i * 16 + 12] *= glow;
+    // faint red rim so a hidden plane is never completely invisible
+    LA.glowDot(e.x, e.y, e.r * 0.9, e.r * 0.5, [0.7, 0.08, 0.2, 1], 0.22 * (1 - v) * this.k);
+  }
+}
+
+/** aircraft the auto systems are allowed to engage */
+const seen = (e) => e.state !== 'dying' && (e.vis === undefined || e.vis > 0.32);
+
+return { Night, seen };
+})();
+
 // ---- sim/arsenal.js
 __M[19] = (() => {
 const { C } = __M[12];
 const { SH } = __M[4];
 const { damageEnemy, splash } = __M[14];
 const { solveBallistic, WIND_ACC, fireMissiles } = __M[13];
+const { seen } = __M[20];
 
 const rr = (a, b) => a + (b - a) * Math.random();
 const TAU = Math.PI * 2;
@@ -3232,7 +3356,7 @@ const live = (w) => w.enemies.filter((e) => e.state !== 'dying');
 function nearest(w, x, y, range, skip) {
   let best = null, bd = range;
   for (const e of w.enemies) {
-    if (e.state === 'dying' || (skip && skip.has(e.id))) continue;
+    if (!seen(e) || (skip && skip.has(e.id))) continue;
     const d = Math.hypot(e.x - x, e.y - y);
     if (d < bd) { bd = d; best = e; }
   }
@@ -3242,7 +3366,7 @@ function nearest(w, x, y, range, skip) {
 function cluster(w, x, y, range, rad) {
   let best = null;
   for (const e of w.enemies) {
-    if (e.state === 'dying' || Math.hypot(e.x - x, e.y - y) > range) continue;
+    if (!seen(e) || Math.hypot(e.x - x, e.y - y) > range) continue;
     let sc = e.kind === 'bomber' ? 2 : 1, cx = e.x * sc, cy = e.y * sc, wt = sc, n = 1;
     for (const o of w.enemies) {
       if (o === e || o.state === 'dying') continue;
@@ -3409,7 +3533,7 @@ const DEFS = {
         const from = this.muzzle(w);
         let best = null, bw = 0;
         for (const e of w.enemies) {
-          if (e.state === 'dying') continue;
+          if (!seen(e)) continue;
           const ang = Math.atan2(e.y - from.y, e.x - from.x);
           if (Math.hypot(e.x - from.x, e.y - from.y) > 1500) continue;
           let wt = 0;
@@ -3945,6 +4069,64 @@ const DEFS = {
     },
   },
 
+  // ---- 照明弹 --------------------------------------------------------------------------------
+  flare: {
+    name: '照明弹', glyph: '照', col: [1, 0.92, 0.65], max: 5,
+    desc: '夜里向敌群上空打出缓降照明弹：照亮大片天空，被照到的敌机受到 +25% 伤害',
+    stat: (lv) => `半径 ${520 + 40 * lv} · 持续 ${6 + lv}s · 间隔 ${(6.6 - 0.6 * lv).toFixed(1)}s`,
+    init(s) { s.cd = 1; s.shells = []; s.flares = []; },
+    update(w, s, dt, rate) {
+      const t = w.tank, fx = w.fx;
+      s.cd -= dt * rate;
+      if (s.cd <= 0) {
+        // aims at the darkest, densest group (it can find planes the guns cannot see yet)
+        let best = null, bs = 0;
+        for (const e of w.enemies) {
+          if (e.state === 'dying' || Math.abs(e.x - t.x) > 1300) continue;
+          let sc = (1 - (e.vis ?? 1)) * 2 + (e.kind === 'bomber' ? 1 : 0.5);
+          for (const f of s.flares) if (Math.hypot(e.x - f.x, e.y - f.y) < f.r) sc -= 3;
+          if (sc > bs) { bs = sc; best = e; }
+        }
+        if (best && w.night.k > 0.2) {
+          const from = t.T(-20, 60), ty = Math.max(best.y + 140, 420);
+          s.shells.push({ x: from.x, y: from.y, tx: best.x + best.vx * 1.2, ty, t: 0 });
+          s.cd = 6.6 - 0.6 * s.lv;
+          fx.muzzle(from.x, from.y, Math.PI / 2, 0.4);
+          w.sfx('fwLaunch', t.x, {});
+        } else s.cd = 0.5;
+      }
+      for (let i = s.shells.length - 1; i >= 0; i--) {
+        const sh = s.shells[i];
+        sh.t += dt;
+        const dx = sh.tx - sh.x, dy = sh.ty - sh.y, d = Math.hypot(dx, dy), sp = 900 * dt;
+        fx.ember(sh.x, sh.y, rr(-30, 30), -40, 2.4, 0.5, [1, 0.85, 0.5]);
+        if (d <= sp || sh.t > 2) {
+          s.flares.push({ x: sh.tx, y: sh.ty, r: 520 + 40 * s.lv, life: 6 + s.lv, max: 6 + s.lv, ph: Math.random() * 6 });
+          fx.glow(sh.tx, sh.ty, 80, 0.3, [1, 0.95, 0.8], 3); fx.ring(sh.tx, sh.ty, 10, 260, 3, 0.5, [1, 0.9, 0.6], 1.6);
+          w.sfx('fwPop', sh.tx, {});
+          s.shells.splice(i, 1);
+        } else { sh.x += dx / d * sp; sh.y += dy / d * sp; }
+      }
+      for (let i = s.flares.length - 1; i >= 0; i--) {
+        const f = s.flares[i];
+        f.life -= dt; f.y -= 22 * dt; f.x += (Math.sin(w.time * 0.9 + f.ph) * 16 + w.wind.v * 30) * dt;
+        if (Math.random() < 0.7) fx.P.emit(f.x + rr(-4, 4), f.y - 6, rr(-40, 40), rr(-140, -40), rr(0.5, 1.2), rr(1.6, 2.6), 0, 1, 0.8, 0.45);
+        if (Math.random() < 0.25) fx.smoke(f.x, f.y + 8, rr(-10, 10), 30, 9, 2.2, false, [0.3, 0.27, 0.3]);
+        if (f.life <= 0) s.flares.splice(i, 1);
+      }
+    },
+    draw(w, s, L0, L1, LA) {
+      for (const sh of s.shells) LA.glowDot(sh.x, sh.y, 3, 9, [1, 0.9, 0.7, 1], 3);
+      for (const f of s.flares) {
+        const k = Math.min(1, f.life / 1.2) * (0.85 + 0.15 * Math.sin(w.time * 31 + f.ph));
+        L0.ell(f.x, f.y + 26, 13, 7, 0, [0.35, 0.33, 0.4, 0.9], 3, 0, 1);
+        L0.rbox(f.x, f.y + 13, 0.5, 12, 0, 0.4, [0.5, 0.5, 0.55, 1], 0.5, 0, 0);
+        LA.glowDot(f.x, f.y, 4, 10, [1, 1, 0.9, 1], 5 * k);
+        LA.glowDot(f.x, f.y, 30, 80, [1, 0.8, 0.5, 1], 0.35 * k);
+      }
+    },
+  },
+
   // ---- 高射弹幕 ------------------------------------------------------------------------------
   barrage: {
     name: '高射弹幕', glyph: '幕', col: [1, 0.5, 0.25], max: 5,
@@ -3979,7 +4161,7 @@ const DEFS = {
   },
 };
 
-const ORDER = ['cannon', 'mg', 'missiles', 'tesla', 'rail', 'gravity', 'prism', 'firework', 'drones', 'pulse', 'ion', 'barrage'];
+const ORDER = ['cannon', 'mg', 'missiles', 'tesla', 'rail', 'gravity', 'prism', 'firework', 'drones', 'pulse', 'ion', 'barrage', 'flare'];
 
 // ---------------------------------------------------------------------------------------------
 class Arsenal {
@@ -4007,6 +4189,10 @@ class Arsenal {
     for (let i = 0; i < arr.length && i < 16; i++) w.attr[i] = arr[i];
     w.attrCount = Math.min(4, n);
   }
+  lights(out) {
+    const f = this.by.flare;
+    if (f) for (const fl of f.flares) out.push({ x: fl.x, y: fl.y, z: 90, r: fl.r * 1.15, col: [1, 0.85, 0.6], i: 2.6 * Math.min(1, fl.life / 1.2) });
+  }
   draw(L0, L1, LA) {
     for (const s of this.list) { const d = DEFS[s.id]; if (d.draw) d.draw(this.w, s, L0, L1, LA); }
   }
@@ -4023,6 +4209,7 @@ class Arsenal {
     for (const id of ORDER) {
       const d = DEFS[id], lv = this.lv(id);
       if (lv >= d.max) continue;
+      if (id === 'flare' && (this.w.wave.n || 1) < 3) continue;
       pool.push({ id, lv, weight: lv === 0 ? 1.5 : (d.passive ? 0.6 : 1) });
     }
     const out = [];
@@ -4040,7 +4227,7 @@ return { DEFS, ORDER, Arsenal };
 })();
 
 // ---- data/consts.js
-__M[21] = (() => {
+__M[22] = (() => {
 const WORLD_W = 14000;
 const TOWN_X = 7000;
 const WAVES = 8;
@@ -4049,9 +4236,9 @@ return { WORLD_W, TOWN_X, WAVES };
 })();
 
 // ---- sim/gunner.js
-__M[20] = (() => {
+__M[21] = (() => {
 const { TIER, WIND_ACC } = __M[13];
-const { TOWN_X } = __M[21];
+const { TOWN_X } = __M[22];
 
 /**
  * Automatic gunner for the main cannon + machine gun. It picks the most dangerous target, leads it,
@@ -4068,7 +4255,7 @@ class Gunner {
     const t = g.tank, cam = g.camera;
     let best = null, bs = -1e9;
     for (const e of g.enemies) {
-      if (e.state === 'dying') continue;
+      if (e.state === 'dying' || (e.vis !== undefined && e.vis < 0.32)) continue;
       if (Math.abs(e.x - cam.x) > cam.halfW + 10 || e.y > cam.y + cam.halfH - 15) continue;
       const s = (e.kind === 'bomber' ? 260 : e.kind === 'diver' ? 200 : 120) - Math.abs(e.x - t.x) * 0.12 - Math.abs(e.x - TOWN_X) * 0.1;
       if (s > bs) { bs = s; best = e; }
@@ -4125,12 +4312,13 @@ const { computeSky } = __M[17];
 const { spawnEnemy, updateEnemies, updateEnemyShots, drawEnemies } = __M[18];
 const { updateShells, updateClouds, updateTracers, updateMissiles, drawShots } = __M[13];
 const { Arsenal, DEFS } = __M[19];
-const { Gunner } = __M[20];
+const { Gunner } = __M[21];
+const { Night } = __M[20];
 const { PT } = __M[5];
 const { C } = __M[12];
 const { SH } = __M[4];
 
-const { WORLD_W, TOWN_X, WAVES } = __M[21];
+const { WORLD_W, TOWN_X, WAVES } = __M[22];
 
 const B = [2, 3, 4, 5, 6, 7, 8, 10], S = [3, 5, 6, 7, 9, 10, 12, 14], D = [0, 1, 3, 4, 5, 6, 8, 10];
 const NAMES = ['黄昏', '暮色', '入夜', '深夜', '午夜', '夜半', '拂晓前', '黎明'];
@@ -4175,6 +4363,7 @@ class Game {
     this.fx.lights.length = 0; this.fx.glows.length = 0; this.fx.rings.length = 0; this.fx.shocks.length = 0; this.fx.texts.length = 0;
     this.fx.trauma = 0; this.fx.hitstop = 0; this.fx.slowT = 0; this.fx.slowScale = 1; this.fx.slowCur = 1;
     this.arms = new Arsenal(this);
+    this.night = new Night();
     this.tank = new Tank(this);
     this.camera.x = this.tank.x; this.camera.y = this.tank.y + 120;
     this.wave = { n: 0, state: 'idle', t: 0, events: [], idx: 0, prog: 0 };
@@ -4249,7 +4438,7 @@ class Game {
     for (let i = 0; i < D[n - 1]; i++) ev.push({ t: 7 + i * (span / Math.max(1, D[n - 1])) + r.range(0, 2), kind: 'diver', side: r.sign() });
     ev.sort((a, b) => a.t - b.t);
     W.events = ev;
-    this.banner = { text: '第 ' + n + ' 波', sub: NAMES[n - 1], t: 0, life: 3 };
+    this.banner = { text: '第 ' + n + ' 波', sub: NAMES[n - 1] + (n === 4 ? ' · 夜幕降临，探照灯开启' : ''), t: 0, life: n === 4 ? 4 : 3 };
   }
 
   /** test helper: spawn an aircraft at an exact position */
@@ -4352,6 +4541,7 @@ class Game {
       this.time += dtW;
       const tinp = this.state === 'over' ? NO_INPUT : inp;
       this.tank.update(this, dtW, tinp);
+      this.night.update(this, dtS);
       if (this.state !== 'over') this.arms.update(dtS);
       updateShells(this, dtS); updateTracers(this, dtS); updateMissiles(this, dtS); updateClouds(this, dtS);
       updateEnemies(this, dtE); updateEnemyShots(this, dtE);
@@ -4423,6 +4613,7 @@ class Game {
     this.town.draw(this, L0, LA);
     this.props.draw(this, L0, LA, false);
     this.tank.draw(this, L0, LA);
+    this.night.draw(this, L0, LA);
     drawEnemies(this, L0, LA);
     drawShots(this, L0, L1, LA);
     this.arms.draw(L0, L1, LA);
@@ -4437,6 +4628,8 @@ class Game {
     // lights
     const persistent = [];
     this.town.lights(this, persistent);
+    this.night.lights(this, persistent);
+    this.arms.lights(persistent);
     const t = this.tank;
     persistent.push({ x: t.x, y: t.y - 14, z: 26, r: 170, col: [0.3, 0.85, 1.0], i: 0.65 + this.combo.odBlend * 1.8 });
     const lightCount = fx.packLights(cam, persistent, this.lp, this.lc);
@@ -4466,9 +4659,9 @@ return { Game, WORLD_W, TOWN_X, WAVES };
 })();
 
 // ---- sim/bot.js
-__M[22] = (() => {
-const { TOWN_X } = __M[21];
-const { Gunner } = __M[20];
+__M[23] = (() => {
+const { TOWN_X } = __M[22];
+const { Gunner } = __M[21];
 
 /** Auto-pilot for the attract mode and automated tests: drives movement and uses the same Gunner as touch/auto-fire. */
 class Bot {
@@ -4494,10 +4687,10 @@ return { Bot };
 })();
 
 // ---- ui/hud.js
-__M[23] = (() => {
+__M[24] = (() => {
 const { THRESH } = __M[11];
 const { TIER, GRAV } = __M[13];
-const { WAVES } = __M[21];
+const { WAVES } = __M[22];
 const { DEFS } = __M[19];
 
 const FONT = "'Orbitron','Rajdhani','Segoe UI','Microsoft YaHei','PingFang SC',sans-serif";
@@ -4991,7 +5184,7 @@ return { Hud };
 })();
 
 // ---- audio/audio.js
-__M[24] = (() => {
+__M[25] = (() => {
 /**
  * Fully procedural audio (no sample files): layered cannon/explosion synthesis, generated convolution
  * reverb, stereo panning from world position, and an intensity-driven synthwave score.
@@ -5323,7 +5516,7 @@ return { AudioEngine, NullAudio };
 })();
 
 // ---- ui/settings.js
-__M[25] = (() => {
+__M[26] = (() => {
 const KEY = 'nightwatch-flak-settings-v1';
 const DEFAULTS = { ctrl: null, fx: 1, shake: 1, bloom: 1, rays: 1, reduceFlash: false, numbers: true, volume: 0.8, music: 0.5, quality: 'auto' };
 
@@ -5386,10 +5579,10 @@ __M[0] = (() => {
 const { Renderer } = __M[1];
 const { Input } = __M[6];
 const { Game } = __M[8];
-const { Bot } = __M[22];
-const { Hud } = __M[23];
-const { AudioEngine } = __M[24];
-const { loadSettings, saveSettings, buildPanel } = __M[25];
+const { Bot } = __M[23];
+const { Hud } = __M[24];
+const { AudioEngine } = __M[25];
+const { loadSettings, saveSettings, buildPanel } = __M[26];
 const { DEFS, ORDER } = __M[19];
 const { clamp } = __M[7];
 

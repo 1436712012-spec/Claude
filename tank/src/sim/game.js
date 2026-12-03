@@ -9,6 +9,7 @@ import { spawnEnemy, updateEnemies, updateEnemyShots, drawEnemies } from './enem
 import { updateShells, updateClouds, updateTracers, updateMissiles, drawShots } from './weapons.js';
 import { Arsenal, DEFS } from './arsenal.js';
 import { Gunner } from './gunner.js';
+import { Night } from './night.js';
 import { PT } from '../gfx/particles.js';
 import { C } from '../data/palette.js';
 import { SH } from '../gfx/shapes.js';
@@ -58,6 +59,7 @@ export class Game {
     this.fx.lights.length = 0; this.fx.glows.length = 0; this.fx.rings.length = 0; this.fx.shocks.length = 0; this.fx.texts.length = 0;
     this.fx.trauma = 0; this.fx.hitstop = 0; this.fx.slowT = 0; this.fx.slowScale = 1; this.fx.slowCur = 1;
     this.arms = new Arsenal(this);
+    this.night = new Night();
     this.tank = new Tank(this);
     this.camera.x = this.tank.x; this.camera.y = this.tank.y + 120;
     this.wave = { n: 0, state: 'idle', t: 0, events: [], idx: 0, prog: 0 };
@@ -132,7 +134,7 @@ export class Game {
     for (let i = 0; i < D[n - 1]; i++) ev.push({ t: 7 + i * (span / Math.max(1, D[n - 1])) + r.range(0, 2), kind: 'diver', side: r.sign() });
     ev.sort((a, b) => a.t - b.t);
     W.events = ev;
-    this.banner = { text: '第 ' + n + ' 波', sub: NAMES[n - 1], t: 0, life: 3 };
+    this.banner = { text: '第 ' + n + ' 波', sub: NAMES[n - 1] + (n === 4 ? ' · 夜幕降临，探照灯开启' : ''), t: 0, life: n === 4 ? 4 : 3 };
   }
 
   /** test helper: spawn an aircraft at an exact position */
@@ -235,6 +237,7 @@ export class Game {
       this.time += dtW;
       const tinp = this.state === 'over' ? NO_INPUT : inp;
       this.tank.update(this, dtW, tinp);
+      this.night.update(this, dtS);
       if (this.state !== 'over') this.arms.update(dtS);
       updateShells(this, dtS); updateTracers(this, dtS); updateMissiles(this, dtS); updateClouds(this, dtS);
       updateEnemies(this, dtE); updateEnemyShots(this, dtE);
@@ -306,6 +309,7 @@ export class Game {
     this.town.draw(this, L0, LA);
     this.props.draw(this, L0, LA, false);
     this.tank.draw(this, L0, LA);
+    this.night.draw(this, L0, LA);
     drawEnemies(this, L0, LA);
     drawShots(this, L0, L1, LA);
     this.arms.draw(L0, L1, LA);
@@ -320,6 +324,8 @@ export class Game {
     // lights
     const persistent = [];
     this.town.lights(this, persistent);
+    this.night.lights(this, persistent);
+    this.arms.lights(persistent);
     const t = this.tank;
     persistent.push({ x: t.x, y: t.y - 14, z: 26, r: 170, col: [0.3, 0.85, 1.0], i: 0.65 + this.combo.odBlend * 1.8 });
     const lightCount = fx.packLights(cam, persistent, this.lp, this.lc);

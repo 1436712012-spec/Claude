@@ -2,6 +2,7 @@ import { C } from '../data/palette.js';
 import { SH } from '../gfx/shapes.js';
 import { damageEnemy, splash } from './combat.js';
 import { solveBallistic, WIND_ACC, fireMissiles } from './weapons.js';
+import { seen } from './night.js';
 
 const rr = (a, b) => a + (b - a) * Math.random();
 const TAU = Math.PI * 2;
@@ -18,7 +19,7 @@ const live = (w) => w.enemies.filter((e) => e.state !== 'dying');
 function nearest(w, x, y, range, skip) {
   let best = null, bd = range;
   for (const e of w.enemies) {
-    if (e.state === 'dying' || (skip && skip.has(e.id))) continue;
+    if (!seen(e) || (skip && skip.has(e.id))) continue;
     const d = Math.hypot(e.x - x, e.y - y);
     if (d < bd) { bd = d; best = e; }
   }
@@ -28,7 +29,7 @@ function nearest(w, x, y, range, skip) {
 function cluster(w, x, y, range, rad) {
   let best = null;
   for (const e of w.enemies) {
-    if (e.state === 'dying' || Math.hypot(e.x - x, e.y - y) > range) continue;
+    if (!seen(e) || Math.hypot(e.x - x, e.y - y) > range) continue;
     let sc = e.kind === 'bomber' ? 2 : 1, cx = e.x * sc, cy = e.y * sc, wt = sc, n = 1;
     for (const o of w.enemies) {
       if (o === e || o.state === 'dying') continue;
@@ -195,7 +196,7 @@ export const DEFS = {
         const from = this.muzzle(w);
         let best = null, bw = 0;
         for (const e of w.enemies) {
-          if (e.state === 'dying') continue;
+          if (!seen(e)) continue;
           const ang = Math.atan2(e.y - from.y, e.x - from.x);
           if (Math.hypot(e.x - from.x, e.y - from.y) > 1500) continue;
           let wt = 0;
@@ -731,6 +732,64 @@ export const DEFS = {
     },
   },
 
+  // ---- 照明弹 --------------------------------------------------------------------------------
+  flare: {
+    name: '照明弹', glyph: '照', col: [1, 0.92, 0.65], max: 5,
+    desc: '夜里向敌群上空打出缓降照明弹：照亮大片天空，被照到的敌机受到 +25% 伤害',
+    stat: (lv) => `半径 ${520 + 40 * lv} · 持续 ${6 + lv}s · 间隔 ${(6.6 - 0.6 * lv).toFixed(1)}s`,
+    init(s) { s.cd = 1; s.shells = []; s.flares = []; },
+    update(w, s, dt, rate) {
+      const t = w.tank, fx = w.fx;
+      s.cd -= dt * rate;
+      if (s.cd <= 0) {
+        // aims at the darkest, densest group (it can find planes the guns cannot see yet)
+        let best = null, bs = 0;
+        for (const e of w.enemies) {
+          if (e.state === 'dying' || Math.abs(e.x - t.x) > 1300) continue;
+          let sc = (1 - (e.vis ?? 1)) * 2 + (e.kind === 'bomber' ? 1 : 0.5);
+          for (const f of s.flares) if (Math.hypot(e.x - f.x, e.y - f.y) < f.r) sc -= 3;
+          if (sc > bs) { bs = sc; best = e; }
+        }
+        if (best && w.night.k > 0.2) {
+          const from = t.T(-20, 60), ty = Math.max(best.y + 140, 420);
+          s.shells.push({ x: from.x, y: from.y, tx: best.x + best.vx * 1.2, ty, t: 0 });
+          s.cd = 6.6 - 0.6 * s.lv;
+          fx.muzzle(from.x, from.y, Math.PI / 2, 0.4);
+          w.sfx('fwLaunch', t.x, {});
+        } else s.cd = 0.5;
+      }
+      for (let i = s.shells.length - 1; i >= 0; i--) {
+        const sh = s.shells[i];
+        sh.t += dt;
+        const dx = sh.tx - sh.x, dy = sh.ty - sh.y, d = Math.hypot(dx, dy), sp = 900 * dt;
+        fx.ember(sh.x, sh.y, rr(-30, 30), -40, 2.4, 0.5, [1, 0.85, 0.5]);
+        if (d <= sp || sh.t > 2) {
+          s.flares.push({ x: sh.tx, y: sh.ty, r: 520 + 40 * s.lv, life: 6 + s.lv, max: 6 + s.lv, ph: Math.random() * 6 });
+          fx.glow(sh.tx, sh.ty, 80, 0.3, [1, 0.95, 0.8], 3); fx.ring(sh.tx, sh.ty, 10, 260, 3, 0.5, [1, 0.9, 0.6], 1.6);
+          w.sfx('fwPop', sh.tx, {});
+          s.shells.splice(i, 1);
+        } else { sh.x += dx / d * sp; sh.y += dy / d * sp; }
+      }
+      for (let i = s.flares.length - 1; i >= 0; i--) {
+        const f = s.flares[i];
+        f.life -= dt; f.y -= 22 * dt; f.x += (Math.sin(w.time * 0.9 + f.ph) * 16 + w.wind.v * 30) * dt;
+        if (Math.random() < 0.7) fx.P.emit(f.x + rr(-4, 4), f.y - 6, rr(-40, 40), rr(-140, -40), rr(0.5, 1.2), rr(1.6, 2.6), 0, 1, 0.8, 0.45);
+        if (Math.random() < 0.25) fx.smoke(f.x, f.y + 8, rr(-10, 10), 30, 9, 2.2, false, [0.3, 0.27, 0.3]);
+        if (f.life <= 0) s.flares.splice(i, 1);
+      }
+    },
+    draw(w, s, L0, L1, LA) {
+      for (const sh of s.shells) LA.glowDot(sh.x, sh.y, 3, 9, [1, 0.9, 0.7, 1], 3);
+      for (const f of s.flares) {
+        const k = Math.min(1, f.life / 1.2) * (0.85 + 0.15 * Math.sin(w.time * 31 + f.ph));
+        L0.ell(f.x, f.y + 26, 13, 7, 0, [0.35, 0.33, 0.4, 0.9], 3, 0, 1);
+        L0.rbox(f.x, f.y + 13, 0.5, 12, 0, 0.4, [0.5, 0.5, 0.55, 1], 0.5, 0, 0);
+        LA.glowDot(f.x, f.y, 4, 10, [1, 1, 0.9, 1], 5 * k);
+        LA.glowDot(f.x, f.y, 30, 80, [1, 0.8, 0.5, 1], 0.35 * k);
+      }
+    },
+  },
+
   // ---- 高射弹幕 ------------------------------------------------------------------------------
   barrage: {
     name: '高射弹幕', glyph: '幕', col: [1, 0.5, 0.25], max: 5,
@@ -765,7 +824,7 @@ export const DEFS = {
   },
 };
 
-export const ORDER = ['cannon', 'mg', 'missiles', 'tesla', 'rail', 'gravity', 'prism', 'firework', 'drones', 'pulse', 'ion', 'barrage'];
+export const ORDER = ['cannon', 'mg', 'missiles', 'tesla', 'rail', 'gravity', 'prism', 'firework', 'drones', 'pulse', 'ion', 'barrage', 'flare'];
 
 // ---------------------------------------------------------------------------------------------
 export class Arsenal {
@@ -793,6 +852,10 @@ export class Arsenal {
     for (let i = 0; i < arr.length && i < 16; i++) w.attr[i] = arr[i];
     w.attrCount = Math.min(4, n);
   }
+  lights(out) {
+    const f = this.by.flare;
+    if (f) for (const fl of f.flares) out.push({ x: fl.x, y: fl.y, z: 90, r: fl.r * 1.15, col: [1, 0.85, 0.6], i: 2.6 * Math.min(1, fl.life / 1.2) });
+  }
   draw(L0, L1, LA) {
     for (const s of this.list) { const d = DEFS[s.id]; if (d.draw) d.draw(this.w, s, L0, L1, LA); }
   }
@@ -809,6 +872,7 @@ export class Arsenal {
     for (const id of ORDER) {
       const d = DEFS[id], lv = this.lv(id);
       if (lv >= d.max) continue;
+      if (id === 'flare' && (this.w.wave.n || 1) < 3) continue;
       pool.push({ id, lv, weight: lv === 0 ? 1.5 : (d.passive ? 0.6 : 1) });
     }
     const out = [];

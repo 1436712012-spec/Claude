@@ -162,7 +162,7 @@ export function updateTracers(w, dt) {
 
 export function fireMissiles(w, tank, n = 3, dmg = 80, sr = 66) {
   const rank = { bomber: 0, diver: 1, scout: 2 };
-  const cands = w.enemies.filter((e) => e.state !== 'dying').sort((a, b) => (rank[a.kind] - rank[b.kind]) * 400 + (Math.hypot(a.x - tank.x, a.y - tank.y) - Math.hypot(b.x - tank.x, b.y - tank.y)));
+  const cands = w.enemies.filter((e) => e.state !== 'dying' && (e.vis === undefined || e.vis > 0.32)).sort((a, b) => (rank[a.kind] - rank[b.kind]) * 400 + (Math.hypot(a.x - tank.x, a.y - tank.y) - Math.hypot(b.x - tank.x, b.y - tank.y)));
   for (let i = 0; i < n; i++) {
     const target = cands.length ? cands[i % cands.length] : null;
     const a = Math.PI / 2 + (i - (n - 1) / 2) * 0.28 + (tank.f > 0 ? -0.15 : 0.15);

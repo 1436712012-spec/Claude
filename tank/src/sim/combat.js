@@ -5,6 +5,7 @@ export function damageEnemy(w, e, dmg, hx, hy, o = {}) {
   if (e.state === 'dying' || e.hp <= 0) return false;
   const od = w.combo.odT > 0 ? 1.6 : 1;
   dmg *= o.noOD ? 1 : od;
+  if (e.spot > 0) dmg *= 1.25; // caught in the searchlight / under a flare
   e.hp -= dmg;
   e.flash = 1;
   const fx = w.fx;

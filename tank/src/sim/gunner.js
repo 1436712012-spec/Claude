@@ -16,7 +16,7 @@ export class Gunner {
     const t = g.tank, cam = g.camera;
     let best = null, bs = -1e9;
     for (const e of g.enemies) {
-      if (e.state === 'dying') continue;
+      if (e.state === 'dying' || (e.vis !== undefined && e.vis < 0.32)) continue;
       if (Math.abs(e.x - cam.x) > cam.halfW + 10 || e.y > cam.y + cam.halfH - 15) continue;
       const s = (e.kind === 'bomber' ? 260 : e.kind === 'diver' ? 200 : 120) - Math.abs(e.x - t.x) * 0.12 - Math.abs(e.x - TOWN_X) * 0.1;
       if (s > bs) { bs = s; best = e; }

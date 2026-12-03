@@ -22,6 +22,7 @@ export function spawnEnemy(w, kind, side, o = {}) {
     speed: rr(K.speed[0], K.speed[1]),
   };
   if (kind === 'bomber') {
+    e.dark = !!(w.night && w.night.k > 0.5 && Math.random() < 0.55);
     e.y0 = o.y ?? rr(330, 410); e.y = e.y0; e.vx = dir * e.speed; e.bombs = (w.wave.n >= 4 ? 4 : 3) + (o.bombs || 0); e.bombCd = 0;
   } else if (kind === 'scout') {
     e.y0 = o.y ?? rr(210, 300); e.y = e.y0; e.vx = dir * e.speed; e.phase2 = 'in'; e.burst = 0; e.burstCd = 0; e.fireCd = rr(0.5, 1.4); e.tgtY = e.y0;
@@ -275,12 +276,15 @@ export function drawEnemies(w, L0, LA) {
   const cam = w.camera;
   for (const e of w.enemies) {
     if (Math.abs(e.x - cam.x) > cam.halfW + 200) continue;
+    const n0 = L0.n, nA = LA.n;
     if (e.kind === 'bomber') drawBomber(w, e, L0, LA);
     else if (e.kind === 'scout') drawScout(w, e, L0, LA);
     else drawDiver(w, e, L0, LA);
+    if (w.night) w.night.shade(e, L0, n0, LA, nA);
+    if (e.spot > 0 && e.state !== 'dying') LA.push(e.x, e.y, e.r + 10, 1, 0, 0, SH.RING, 2.5, 0.8, 0.95, 1, 1, 0.9 * Math.min(1, e.spot * 3), 3, 0, 0);
   }
   for (const b of w.bombs) {
-    LA.glowDot(b.x, b.y, 12, 22, [1, 0.2, 0.2, 1], 1.0);
+    LA.glowDot(b.x, b.y, 8, 12, [1, 0.2, 0.2, 1], 0.8);
     L0.rbox(b.x, b.y, 11, 4.4, b.rot, 4, [0.16, 0.14, 0.22, 1], 3, 0, 0);
     L0.rbox(b.x + Math.cos(b.rot) * 10, b.y + Math.sin(b.rot) * 10, 3.5, 3.6, b.rot, 2, C.red, 2, 0.8, 0);
     L0.rbox(b.x - Math.cos(b.rot) * 10, b.y - Math.sin(b.rot) * 10, 2.5, 6, b.rot, 1, [0.12, 0.1, 0.18, 1], 1.5, 0, 0);
@@ -289,7 +293,7 @@ export function drawEnemies(w, L0, LA) {
   for (const b of w.ebullets) {
     const a = Math.atan2(b.vy, b.vx);
     if (b.big) {
-      LA.glowDot(b.x, b.y, 6, 12, [1, 0.15, 0.4, 1], 2.6);
+      LA.glowDot(b.x, b.y, 5, 6, [1, 0.15, 0.4, 1], 1.8);
       LA.glowDot(b.x, b.y, 3.2, 3, [1, 0.9, 0.9, 1], 4);
       LA.push(b.x, b.y, 9, 1.2, 0, 0, SH.RING, 2, 1, 0.3, 0.5, 1, 2.2, 3, 0, 0);
     } else {
