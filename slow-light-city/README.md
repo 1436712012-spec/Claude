@@ -15,4 +15,7 @@ Open `index.html` in a browser. No build step and no dependencies.
 - **Doppler colour**: images approaching you shift toward blue and receding ones toward red.
 - **Alarms** spread at c, so you can outrun news of your own discovery.
 
-Files: `core.js` (optics, solver, audio), `levels.js`, `game.js` (simulation), `render.js`, `ui.js`.
+## Watcher's-eye replay
+After a level, rewatch the run through any watcher's eyes. The log is solved against the same light-cone equation, so you see exactly which out-of-date version of you each watcher was looking at.
+
+Files: `core.js` (optics, solver, audio), `levels.js`, `game.js` (simulation), `render.js`, `replay.js`, `ui.js`.

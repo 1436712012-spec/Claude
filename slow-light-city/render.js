@@ -18,7 +18,7 @@ const R = {
   },
   camera() {
     const G = Game, wd = G.world, touch = document.body.classList.contains('touch');
-    const top = G.mode === 'title' ? 0 : 64, bot = G.mode === 'title' ? 0 : (touch ? 200 : 76);
+    const top = G.mode === 'title' ? 0 : 64, bot = G.mode === 'title' ? 0 : G.mode === 'replay' ? 150 : (touch ? 200 : 76);
     const fit = Math.min(this.W / wd.pw, (this.H - top - bot) / wd.ph);
     let s = G.mode === 'title' ? Math.max(this.W / wd.pw, this.H / wd.ph) : Math.max(fit, Math.min(1.1, 22 / TILE));
     this.s = s;
@@ -86,6 +86,7 @@ const R = {
   frame() {
     const t0 = performance.now(), G = Game, x = this.x, c = cpx();
     if (!G.world) return;
+    if (G.mode === 'replay') { Replay.frame(); return; }
     this.camera();
     x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = '#060a16'; x.fillRect(0, 0, this.cv.width, this.cv.height);
     const S = this.s * this.dpr; x.setTransform(S, 0, 0, S, this.cx * this.dpr, this.cy * this.dpr);

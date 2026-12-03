@@ -72,7 +72,7 @@ const UI = {
     ];
     $('rTable').innerHTML = rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('');
     $('bNext').hidden = !(win && i < LEVELS.length - 1);
-    this.show('result'); this.hud(false); ($('bNext').hidden ? $('bRetry') : $('bNext')).focus();
+    this.show('result'); this.hud(false); $('tip').innerHTML = ''; ($('bNext').hidden ? $('bRetry') : $('bNext')).focus();
   },
   updateHud() {
     const G = Game, p = G.player; if (!p) return;
@@ -107,10 +107,17 @@ addEventListener('keydown', (e) => {
   if (live && (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'Space')) Game.tryDash();
   if (live && e.code === 'KeyQ') Game.tryWatch();
   if (live && e.code === 'KeyE') Game.tryBlink();
-  if (e.code === 'Escape') { if (Game.mode === 'play') UI.pause(true); else if (Game.mode === 'paused') UI.pause(false); else if (Game.mode === 'lab') UI.title(); }
+  if (e.code === 'Escape' && Game.mode !== 'replay') { if (Game.mode === 'play') UI.pause(true); else if (Game.mode === 'paused') UI.pause(false); else if (Game.mode === 'lab') UI.title(); }
   if (e.code === 'KeyR' && (Game.mode === 'play' || Game.mode === 'paused' || (Game.mode === 'over'))) { UI.pending = Game.lvIndex; UI.start(); }
   if (e.code === 'Enter' && Game.mode === 'intro') UI.start();
   if (e.code === 'KeyM') toggleMute();
+  if (Game.mode === 'replay') {
+    if (e.code === 'Space') { Replay.playing = !Replay.playing; if (Replay.playing && Replay.tau >= Replay.T) Replay.tau = 0; }
+    if (e.code === 'ArrowLeft') Replay.tau = Math.max(0, Replay.tau - 2);
+    if (e.code === 'ArrowRight') Replay.tau = Math.min(Replay.T, Replay.tau + 2);
+    if (e.code === 'Escape') Replay.close();
+    const d = /^Digit(\d)$/.exec(e.code); if (d) { const v = +d[1] - 1; if (v < Replay.W.length) Replay.setView(v); }
+  }
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
@@ -161,6 +168,11 @@ on('bNext', () => UI.intro(Game.lvIndex + 1));
 on('bMute', toggleMute);
 on('bPause', () => UI.pause(true));
 on('bLabExit', () => UI.title());
+on('bReplay', () => Replay.open());
+on('rpClose', () => Replay.close());
+on('rpPlay', () => { Replay.playing = !Replay.playing; if (Replay.playing && Replay.tau >= Replay.T) Replay.tau = 0; });
+on('rpSpeed', () => { const s = [0.25, 0.5, 1, 2]; Replay.speed = s[(s.indexOf(Replay.speed) + 1) % s.length]; });
+$('rpSlider').addEventListener('input', (e) => { Replay.tau = +e.target.value / 1000 * Replay.T; });
 $('sC').addEventListener('input', (e) => { PHYS.ct = +e.target.value; $('vC').textContent = PHYS.ct; });
 $('sW').addEventListener('input', (e) => { const v = +e.target.value; $('vW').textContent = v.toFixed(1); if (Game.tower) Game.tower.omega = v; });
 on('tPer', () => { Game.labTrue = false; $('tPer').classList.add('on'); $('tTrue').classList.remove('on'); });
@@ -171,9 +183,9 @@ let last = performance.now();
 function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   readInput();
-  try { Game.update(dt); R.frame(); if (Game.mode === 'play' || Game.mode === 'lab') UI.updateHud(); }
+  try { if (Game.mode === 'replay') Replay.step(dt); Game.update(dt); R.frame(); if (Game.mode === 'play' || Game.mode === 'lab') UI.updateHud(); }
   catch (err) { console.error(err); }
   requestAnimationFrame(loop);
 }
 R.init(); UI.title(); requestAnimationFrame(loop);
-window.SLC = { Game, R, UI, PHYS, LEVELS };
+window.SLC = { Game, R, UI, PHYS, LEVELS, Replay };

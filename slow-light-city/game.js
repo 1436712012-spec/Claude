@@ -38,6 +38,7 @@ const Game = {
     this.watchers = (def.watchers || []).map((wd, i) => this.makeWatcher(wd, i));
     this.pigeons = [];
     for (let i = 0; i < (def.pigeons || 0); i++) { const pg = { i, hist: new Hist(), x: 0, y: 0 }; this.pigeonPos(pg, -12); pg.hist.prefill(0, pg.x, pg.y, 0); this.pigeons.push(pg); }
+    if ((typeof Replay !== 'undefined')) Replay.reset(this);
     this.stats = { alarms: 0, watchUsed: 0, oldest: 0, maxBeta: 0, blinks: 0, confused: 0, seen: 0 };
   },
 
@@ -110,8 +111,8 @@ const Game = {
     return this.beamAt(x, y, te);
   },
 
-  flash(x, y, kind, extra) { const f = Object.assign({ x, y, t0: this.t, kind, heard: false, reached: new Set() }, extra || {}); this.flashes.push(f); return f; },
-  showTip(html) { this.tip = { html, t: this.t }; if (window.UI) UI.tip(html); },
+  flash(x, y, kind, extra) { const f = Object.assign({ x, y, t0: this.t, kind, heard: false, reached: new Set() }, extra || {}); this.flashes.push(f); if ((typeof Replay !== 'undefined') && (this.mode === 'play' || this.mode === 'over')) Replay.addFlash(f); return f; },
+  showTip(html) { this.tip = { html, t: this.t }; if (typeof UI !== 'undefined') UI.tip(html); },
 
   /* ---------- player ---------- */
   boxHit(x, y) {
@@ -276,13 +277,13 @@ const Game = {
   },
 
   caught(w) {
-    const p = this.player; p.alive = false; Audio.sfx('caught');
+    const p = this.player; p.alive = false; Audio.sfx('caught'); if ((typeof Replay !== 'undefined')) Replay.caughtBy = w.i;
     this.flash(p.x, p.y, 'alarm');
     this.end(false, w);
   },
   end(win, w) {
     this.mode = 'over'; this.overT = 0;
-    setTimeout(() => window.UI && UI.result(win, w), win ? 900 : 1100);
+    setTimeout(() => typeof UI !== 'undefined' && UI.result(win, w), win ? 900 : 1100);
   },
 
   /* ---------- per frame ---------- */
@@ -345,6 +346,7 @@ const Game = {
       if (r > (this.world.pw + this.world.ph) * 2.2) this.flashes.splice(i, 1);
     }
     if (p.trail.length && this.t - p.trail[p.trail.length - 1].t > 8) p.trail = [];
+    if ((this.mode === 'play' || this.mode === 'over') && (typeof Replay !== 'undefined')) Replay.rec(this);
   },
 
   /* title screen: a little courier wanders the lab on its own */
