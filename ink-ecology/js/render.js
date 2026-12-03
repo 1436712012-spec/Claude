@@ -50,6 +50,7 @@
       this.colorCache = new Map();
       this.fadeAcc = 0;
       this.time = 0;
+      this.flakes = [];
     }
 
     setTheme(name) {
@@ -395,6 +396,7 @@
       ctx.drawImage(this.trail, 0, 0);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+      this.seasonWash(ctx, world.season);
       this.drawMoss(ctx, world);
 
       // ghosts of the dead, bleeding out
@@ -445,9 +447,106 @@
         ctx.globalAlpha = 1;
       }
 
+      this.drawFlakes(ctx, world.season, dt);
       this.drawFx(ctx, dt);
       if (ui && ui.stroke) this.drawStroke(ctx, ui.stroke, ui.strokeColor);
       if (ui && ui.cursor) this.drawCursor(ctx, ui.cursor);
+    }
+
+    clearTrail() {
+      this.tctx.save();
+      this.tctx.setTransform(1, 0, 0, 1, 0, 0);
+      this.tctx.clearRect(0, 0, this.trail.width, this.trail.height);
+      this.tctx.restore();
+      this.ghosts.length = 0;
+      this.flakes.length = 0;
+    }
+
+    /* ---------- the turning year ---------- */
+    seasonWeights(S) {
+      // smooth weights for 春 夏 秋 冬 centred mid-season
+      const w = [0, 0, 0, 0];
+      let sum = 0;
+      for (let k = 0; k < 4; k++) {
+        let d = Math.abs(S.p - (k * 0.25 + 0.125));
+        d = Math.min(d, 1 - d);
+        w[k] = Math.exp(-Math.pow(d / 0.11, 2));
+        sum += w[k];
+      }
+      for (let k = 0; k < 4; k++) w[k] /= sum;
+      return w;
+    }
+    seasonWash(ctx, S) {
+      if (!S) return;
+      const [spr, , aut, win] = this.seasonWeights(S);
+      const dk = this.theme.dark;
+      const layers = dk
+        ? [[spr, 150, 40, 40, 0.05], [aut, 28, 60, 40, 0.07], [win, 212, 40, 72, 0.08]]
+        : [[spr, 96, 40, 58, 0.06], [aut, 32, 62, 52, 0.08], [win, 205, 30, 97, 0.32]];
+      for (const [k, h, sa, l, a] of layers) {
+        if (k < 0.02) continue;
+        ctx.fillStyle = hsl(h, sa, l, a * k);
+        ctx.fillRect(0, 0, this.w, this.h);
+      }
+    }
+    drawFlakes(ctx, S, dt) {
+      if (!S) return;
+      const [spr, , aut, win] = this.seasonWeights(S);
+      const dk = this.theme.dark;
+      const area = (this.w * this.h) / 1e6;
+      // spawn: petals in spring, leaves in autumn, snow in winter
+      const kinds = [['petal', spr * 5], ['leaf', aut * 4], ['snow', win * 22]];
+      for (const [kind, rate] of kinds) {
+        let n = rate * area * dt;
+        while (n > 0 && this.flakes.length < 160) {
+          if (rand() > n) break;
+          n -= 1;
+          this.flakes.push({
+            kind, x: rand() * this.w, y: -10 - rand() * 40,
+            vx: (rand() - 0.3) * (kind === 'snow' ? 10 : 22), vy: kind === 'snow' ? 14 + rand() * 18 : 18 + rand() * 16,
+            r: kind === 'snow' ? 0.8 + rand() * 1.8 : 2.4 + rand() * 2.6,
+            rot: rand() * TAU, spin: (rand() - 0.5) * 3, ph: rand() * TAU, t: 0,
+            hue: kind === 'petal' ? 340 + rand() * 18 : 18 + rand() * 26,
+          });
+        }
+      }
+      for (let i = this.flakes.length - 1; i >= 0; i--) {
+        const f = this.flakes[i];
+        f.t += dt;
+        f.ph += dt * 1.6;
+        f.x += (f.vx + Math.sin(f.ph) * 16) * dt;
+        f.y += f.vy * dt;
+        f.rot += f.spin * dt;
+        if (f.y > this.h + 12 || f.x < -20 || f.x > this.w + 20) { this.flakes.splice(i, 1); continue; }
+        const a = Math.min(1, f.t / 1.2) * (1 - smoothstep(this.h * 0.75, this.h, f.y) * 0.85);
+        ctx.save();
+        ctx.translate(f.x, f.y);
+        ctx.rotate(f.rot);
+        if (f.kind === 'snow') {
+          ctx.globalAlpha = a * 0.9;
+          ctx.fillStyle = dk ? '#eef3ff' : '#ffffff';
+          ctx.beginPath(); ctx.arc(0, 0, f.r, 0, TAU); ctx.fill();
+          if (!dk) { ctx.globalAlpha = a * 0.25; ctx.strokeStyle = '#8a96a8'; ctx.lineWidth = 0.5; ctx.stroke(); }
+        } else if (f.kind === 'petal') {
+          ctx.globalAlpha = a * 0.75;
+          ctx.fillStyle = hsl(f.hue, dk ? 70 : 62, dk ? 80 : 78);
+          ctx.beginPath(); ctx.ellipse(0, 0, f.r, f.r * 0.6 * Math.abs(Math.cos(f.ph)) + 0.4, 0, 0, TAU); ctx.fill();
+        } else {
+          ctx.globalAlpha = a * 0.8;
+          ctx.fillStyle = hsl(f.hue, 62, dk ? 58 : 44);
+          ctx.beginPath();
+          ctx.moveTo(-f.r * 1.3, 0);
+          ctx.quadraticCurveTo(0, -f.r * 0.8, f.r * 1.3, 0);
+          ctx.quadraticCurveTo(0, f.r * 0.8, -f.r * 1.3, 0);
+          ctx.fill();
+          ctx.globalAlpha = a * 0.5;
+          ctx.strokeStyle = hsl(f.hue, 50, dk ? 40 : 30);
+          ctx.lineWidth = 0.5;
+          ctx.beginPath(); ctx.moveTo(-f.r * 1.3, 0); ctx.lineTo(f.r * 1.3, 0); ctx.stroke();
+        }
+        ctx.restore();
+      }
+      ctx.globalAlpha = 1;
     }
 
     drawMoss(ctx, world) {

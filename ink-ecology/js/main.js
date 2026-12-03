@@ -46,6 +46,16 @@
   // let the moss settle a little before anyone arrives
   for (let i = 0; i < 90; i++) app.world.growPlants(1 / 3);
 
+  // swap in a whole new world (resume from a saved sheet)
+  app.loadWorld = function (W) {
+    app.world = W;
+    const s = size();
+    if (W.w !== s.w || W.h !== s.h) W.resize(s.w, s.h);
+    app.renderer.resize(s.w, s.h, dpr());
+    app.renderer.clearTrail();
+    app.renderer.fx.length = 0;
+  };
+
   app.ui = new Ink.UI(app);
   app.audio.on = false;
   app.ui.init();

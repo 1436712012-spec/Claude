@@ -121,6 +121,12 @@
       if (!this.allow(2)) return;
       this.pluck(this.note(3, -1), 0.6, 0.5, 3.2);
     }
+    season(q) {
+      // a falling (autumn / winter) or rising (spring / summer) arpeggio
+      if (!this.on || !this.ensure()) return;
+      const seq = [[0, 2, 4, 7], [2, 4, 7, 9], [9, 7, 4, 2], [7, 4, 2, -1]][q] || [0, 2, 4];
+      seq.forEach((d, i) => setTimeout(() => this.on && this.pluck(this.note(d + 5), 0.5 - i * 0.06, 0.2 + i * 0.2, 3.6), i * 260));
+    }
     seal() {
       if (!this.on || !this.ensure()) return;
       this.pluck(this.note(0, -1), 1, 0.5, 4);

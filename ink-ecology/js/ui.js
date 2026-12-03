@@ -26,7 +26,21 @@
     { id: 'hybrid', a: '混沌', name: '混沌初开', desc: '两个物种杂交出新种' },
     { id: 'relay', a: '天择', name: '物竞天择', desc: '一个物种绝迹，而它的后裔仍在' },
     { id: 'long', a: '长卷', name: '浮生长卷', desc: '生态延续十五分钟光阴' },
+    { id: 'year', a: '四时', name: '四时轮转', desc: '生态挨过一个完整的冬天' },
   ];
+
+  /* the four 立 terms open a season; the solstices get a quieter line */
+  const TERM_LINES = {
+    0: '苔点萌发，万物复苏。',
+    3: '昼夜均分，苔色正浓。',
+    6: '湿气流转，牧场迁移。',
+    9: '暑气最盛，苔点疯长。',
+    12: '苔点渐枯，囤积精力的时候到了。',
+    15: '秋分，纸上的苔已不及夏日一半。',
+    18: '寒气侵纸，苔点稀疏，生灵游得慢了。',
+    21: '冬至，一年里最难熬的几日。',
+  };
+  const SEASON_CN = ['春', '夏', '秋', '冬'];
 
   /* the six laws of the brush, each with a specimen painted from a real stroke */
   const LAWS = [
@@ -69,7 +83,7 @@
       this.chron = [];
       this.rows = new Map();
       this.thumbs = new Map();
-      this.timers = { stats: 0, codex: 0, river: 0, insp: 0, ro: 0 };
+      this.timers = { stats: 0, codex: 0, river: 0, insp: 0, ro: 0, save: 0 };
       this.washing = null;
       this.mossing = null;
       this.everDrawn = false;
@@ -88,6 +102,7 @@
       this.setPigment(0);
       this.updateInk();
       this.buildLaws();
+      this.offerResume();
       $('btnSound').setAttribute('aria-pressed', String(!!this.app.audio.on));
     }
 
@@ -242,6 +257,18 @@
         case 'thrive':
           this.log(`${this.nm(e.sp)}繁盛，已有 ${e.n} 只。`);
           break;
+        case 'term': {
+          const S = e.season;
+          $('st-term').textContent = S.name;
+          const line = TERM_LINES[S.term];
+          if (line) this.log(`${S.term === 0 ? `第${cnNum(S.year)}年，` : ''}<b>${S.name}</b>。${line}`);
+          if (S.term % 6 === 0) {
+            this.seasonBanner(S, line);
+            A.season(S.quarter);
+          }
+          if (S.term === 0 && S.year >= 2 && this.everDrawn && w.creatures.length > 0) this.award('year');
+          break;
+        }
         case 'generation':
           this.log(`${this.nm(e.sp)}一脉传至第${cnNum(e.n)}代。`);
           if (e.n >= 10) this.award('gen10');
@@ -249,6 +276,77 @@
           break;
       }
     }
+    seasonBanner(S, line) {
+      const box = $('seasonBanner');
+      box.innerHTML = '';
+      const d = document.createElement('div');
+      d.className = 'sb';
+      d.innerHTML = `<div class="sb-big">${S.name}</div><div class="sb-side"><span class="sb-year">第${cnNum(S.year)}年 · ${SEASON_CN[S.quarter]}</span><span class="sb-line">${line || ''}</span></div>`;
+      box.appendChild(d);
+      setTimeout(() => d.remove(), 5400);
+    }
+
+    /* ---------- the paper remembers: autosave & resume ---------- */
+    saveNow() {
+      const w = this.world;
+      if (!this.everDrawn || this.ghost || !w.species.size) return false;
+      try {
+        const data = { world: w.toJSON(), chron: this.chron.slice(0, 60), ink: Math.round(this.ink), at: Date.now() };
+        localStorage.setItem('inkeco.save', JSON.stringify(data));
+        return true;
+      } catch (e) { return false; }
+    }
+    peekSave() {
+      try {
+        const raw = localStorage.getItem('inkeco.save');
+        if (!raw) return null;
+        const o = JSON.parse(raw);
+        return o && o.world && o.world.v === 1 ? o : null;
+      } catch (e) { return null; }
+    }
+    offerResume() {
+      const s = this.peekSave();
+      const btn = $('btnResume');
+      if (!s || this.everDrawn) { btn.hidden = true; return; }
+      const W = s.world;
+      const alive = new Set(W.creatures.map((c) => c.sp)).size;
+      const yr = Ink.worldCfg.year, p = (W.t % yr) / yr;
+      const term = Ink.TERMS[Math.floor(p * 24) % 24];
+      $('resumeInfo').textContent = `第${cnNum(Math.floor(W.t / yr) + 1)}年${term} · 光阴 ${fmtTime(W.t)} · 存 ${alive} 种 ${W.creatures.length} 只`;
+      btn.hidden = false;
+    }
+    resume() {
+      const s = this.peekSave();
+      if (!s) return;
+      const W = Ink.World.fromJSON(s.world, this.world.w, this.world.h);
+      if (!W) { this.toast('旧纸已损，无法续写'); return; }
+      this.app.loadWorld(W);
+      // the chronicle comes back in order, newest first
+      const ol = $('chron');
+      ol.innerHTML = '';
+      this.chron = [];
+      for (const it of (s.chron || []).slice().reverse()) {
+        this.chron.unshift(it);
+        const li = document.createElement('li');
+        li.innerHTML = `<time>光阴 ${it.t}</time>${it.html}`;
+        ol.insertBefore(li, ol.firstChild);
+      }
+      this.ink = clamp(s.ink || 60, 0, this.inkMax);
+      this.everDrawn = true;
+      this.allGoneNoted = W.creatures.length === 0;
+      this.select(null);
+      this.highlight = 0;
+      for (const row of this.rows.values()) row.li.remove();
+      this.rows.clear();
+      $('st-term').textContent = W.season.name;
+      $('intro').hidden = true;
+      $('hint').hidden = true;
+      this.log(`续上回的纸。时值第${cnNum(W.season.year)}年<b>${W.season.name}</b>。`);
+      this.refreshCodex();
+      this.drawRiver();
+      this.toast('续上回的纸');
+    }
+
     traitPhrase(tr) {
       const parts = [];
       if (tr.swift > 0.6) parts.push('身轻善游');
@@ -280,8 +378,12 @@
         if (on) this.app.audio.drawn(20, 0.5);
       });
       $('btnTheme').addEventListener('click', () => this.app.setTheme(this.R.theme.key === 'dark' ? 'light' : 'dark', true));
-      $('btnHelp').addEventListener('click', () => { $('intro').hidden = false; });
+      $('btnHelp').addEventListener('click', () => { this.offerResume(); $('intro').hidden = false; });
       $('btnDemo').addEventListener('click', () => this.startDemo());
+      $('btnResume').addEventListener('click', () => this.resume());
+      const flush = () => { if (document.visibilityState !== 'visible') this.saveNow(); };
+      document.addEventListener('visibilitychange', flush);
+      G.addEventListener('pagehide', () => this.saveNow());
       $('btnStart').addEventListener('click', () => {
         $('intro').hidden = true;
         if (!this.everDrawn) $('hint').hidden = false;
@@ -824,6 +926,7 @@
       for (const ch of title) { x.fillText(ch, cxp, y); y += fs * 1.15; }
       const alive = w.aliveSpecies().sort((a, b) => b.count - a.count);
       const lines = [
+        `第${cnNum(w.season.year)}年${w.season.name}`,
         `光阴${cnNum(Math.floor(w.t / 60))}分`,
         `存${cnNum(alive.length)}种 · 传${cnNum(w.stats.maxGen)}代`,
         alive[0] ? `${alive[0].name}最盛` : '万物寂灭',
@@ -833,7 +936,7 @@
       y += fs * 0.4;
       lines.forEach((ln, k) => {
         let yy = y;
-        const lx = cxp - (k - 1) * fs2 * 1.5;
+        const lx = cxp - (k - (lines.length - 1) / 2) * fs2 * 1.5;
         for (const ch of ln) { if (ch !== ' ') { x.fillText(ch === '·' ? '︰' : ch, lx, yy); } yy += fs2 * 1.12; }
       });
       // seals stamped at the foot of the column
@@ -893,7 +996,8 @@
         if (this.washing.acc > 0.18) { this.washing.acc = 0; this.R.washRipple(this.washing.x, this.washing.y, 64); }
       }
       const T = this.timers;
-      T.stats += dt; T.codex += dt; T.river += dt; T.insp += dt; T.ro += dt;
+      T.stats += dt; T.codex += dt; T.river += dt; T.insp += dt; T.ro += dt; T.save += dt;
+      if (T.save > 18 && !this.stroke) { T.save = 0; this.saveNow(); }
       if (T.ro > 0.08 && this.stroke) { T.ro = 0; this.updateReadout(); }
       if (T.stats > 0.25) {
         T.stats = 0;

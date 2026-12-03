@@ -23,8 +23,12 @@
     fertCell: 40,
     specThreshold: 0.28,    // genome distance from founder → new species
     mateDist: 0.2,          // max genome distance to court within a species
-    hybridDist: 0.1,        // max distance to court a *different* species
+    hybridDist: 0.1, 
+    year: 240,              // seconds of sim time per year (24 solar terms × 10s)       // max distance to court a *different* species
   };
+
+  const TERMS = ['立春', '雨水', '惊蛰', '春分', '清明', '谷雨', '立夏', '小满', '芒种', '夏至', '小暑', '大暑',
+    '立秋', '处暑', '白露', '秋分', '寒露', '霜降', '立冬', '小雪', '大雪', '冬至', '小寒', '大寒'];
 
   /* ---------- uniform grid for neighbour queries ---------- */
   class Grid {
@@ -102,7 +106,26 @@
       this.histAcc = 0;
       this.secAcc = 0;
       this.stats = { births: 0, deaths: 0, kills: 0, maxGen: 0, speciations: 0, hybrids: 0, drawn: 0, peakPop: 0, peakAlive: 0 };
+      this.term = -1;
+      this.season = this.seasonAt(0);
       this.initFert();
+    }
+
+    /* the turning year: warmth peaks at midsummer, bottoms out in deep winter */
+    seasonAt(t) {
+      const yr = CFG.year;
+      const p = (t % yr) / yr;
+      const warmth = 0.5 + 0.5 * Math.cos(2 * Math.PI * (p - 0.375));
+      const bloom = Math.exp(-Math.pow((p - 0.1) / 0.09, 2)); // the spring flush after 立春
+      return {
+        p, warmth, bloom,
+        year: Math.floor(t / yr) + 1,
+        term: Math.floor(p * 24) % 24,
+        name: TERMS[Math.floor(p * 24) % 24],
+        quarter: Math.floor(p * 4) % 4, // 0 春 1 夏 2 秋 3 冬
+        grow: 0.22 + 1.2 * warmth + 0.9 * bloom,
+        cold: 1 - warmth,
+      };
     }
 
     initFert() {
@@ -336,7 +359,8 @@
     }
     growPlants(dt) {
       const cap = this.plantCap();
-      this.plantAcc += CFG.plantRate * (this.w * this.h) / 1e6 * dt;
+      const S = this.season;
+      this.plantAcc += CFG.plantRate * S.grow * (this.w * this.h) / 1e6 * dt;
       while (this.plantAcc >= 1) {
         this.plantAcc -= 1;
         if (this.pn >= cap) { this.plantAcc = 0; break; }
@@ -349,9 +373,10 @@
         const p = 0.16 + 0.8 * this.dampAt(x, y) + 0.55 * this.fertAt(x, y);
         if (rand() < p) this.addPlant(x, y, 0.12);
       }
-      const g = CFG.plantGrow * dt;
+      const g = CFG.plantGrow * dt * (0.3 + 0.9 * S.warmth + 0.4 * S.bloom);
+      const ageRate = 1 + 1.0 * S.cold * S.cold; // frost withers moss early
       for (let i = this.pn - 1; i >= 0; i--) {
-        this.pa[i] += dt;
+        this.pa[i] += dt * ageRate;
         if (this.pa[i] > 110 + (this.ps[i] % 90)) { this.removePlant(i); continue; }
         if (this.pe[i] < 1) this.pe[i] = Math.min(1, this.pe[i] + g * (0.6 + 0.8 * Math.min(1, this.fertAt(this.px[i], this.py[i]) + 0.4)));
       }
@@ -415,6 +440,12 @@
     /* ---------- the main step ---------- */
     step(dt) {
       this.t += dt;
+      this.season = this.seasonAt(this.t);
+      if (this.season.term !== this.term) {
+        const first = this.term === -1;
+        this.term = this.season.term;
+        if (!first) this.events.push({ type: 'term', season: this.season });
+      }
       const cs = this.creatures;
       // spatial indices
       this.cgrid.reset(this.w, this.h, cs.length + 8);
@@ -611,7 +642,7 @@
       c.angVel = turn / dt;
       c.bend = lerp(c.bend, clamp(c.angVel / 5, -1, 1), Math.min(1, dt * 6));
 
-      const tv = speed * c.maxSpeed * (c.e < c.maxE * 0.15 ? 0.6 : 1);
+      const tv = speed * c.maxSpeed * (c.e < c.maxE * 0.15 ? 0.6 : 1) * (0.84 + 0.16 * this.season.warmth);
       c.v += (tv - c.v) * Math.min(1, dt * 2.4);
       const tr = c.g.tr;
       c.phase += dt * (2.2 + 7 * (c.v / c.maxSpeed)) * Math.pow(24 / c.R, 0.3);
@@ -625,7 +656,7 @@
       if (c.y > this.h - 3) { c.y = this.h - 3; c.a = -c.a; }
 
       const sv = c.v / c.maxSpeed;
-      c.e -= (c.basal + c.moveCost * sv * sv) * dt;
+      c.e -= (c.basal * (1 + 0.2 * this.season.cold) + c.moveCost * sv * sv) * dt;
 
       // grazing at the mouth
       const mx = c.x + Math.cos(c.a) * c.R * 0.7, my = c.y + Math.sin(c.a) * c.R * 0.7;
@@ -700,6 +731,65 @@
     }
   }
 
+  /* ---------- save / resume ---------- */
+  const q = (a, k) => Array.from(a, (v) => Math.round(v * k) / k);
+  const gOut = (g) => ({ s: q(g.s, 1e4), w: q(g.w, 1e3), R: Math.round(g.R * 100) / 100 });
+  const gIn = (o) => { const g = { s: Float32Array.from(o.s), w: Float32Array.from(o.w), R: o.R, extent: 1 }; g.tr = Gm.analyze(g); return g; };
+
+  World.prototype.toJSON = function () {
+    const genomes = new Map();
+    const gid = (g) => { if (!genomes.has(g)) genomes.set(g, genomes.size); return genomes.get(g); };
+    const species = this.speciesOrder.map((id) => {
+      const sp = this.species.get(id);
+      const o = {};
+      for (const k in sp) if (k !== 'founder' && k !== 'rep') o[k] = sp[k];
+      o.founder = gid(sp.founder); o.rep = gid(sp.rep);
+      return o;
+    });
+    const creatures = this.creatures.filter((c) => !c.dead).map((c) => ({
+      id: c.id, sp: c.sp, gen: c.gen, g: gid(c.g), x: Math.round(c.x * 10) / 10, y: Math.round(c.y * 10) / 10,
+      a: Math.round(c.a * 1000) / 1000, e: Math.round(c.e * 100) / 100, age: Math.round(c.age * 10) / 10,
+      maxAge: Math.round(c.maxAge * 10) / 10, cd: Math.round(c.cd * 10) / 10,
+    }));
+    return {
+      v: 1, w: this.w, h: this.h, t: this.t, nextId: this.nextId, nextSpecies: this.nextSpecies,
+      stats: this.stats, history: this.history, histInterval: this.histInterval,
+      genomes: [...genomes.keys()].map(gOut), species, creatures,
+      plants: { x: q(this.px.subarray(0, this.pn), 10), y: q(this.py.subarray(0, this.pn), 10), e: q(this.pe.subarray(0, this.pn), 100), a: q(this.pa.subarray(0, this.pn), 10), s: Array.from(this.ps.subarray(0, this.pn)) },
+      fert: q(this.fert, 1000), fc: this.fc, fr: this.fr,
+    };
+  };
+
+  World.fromJSON = function (o, w, h) {
+    if (!o || o.v !== 1) return null;
+    const W = new World(o.w, o.h);
+    W.t = o.t; W.nextId = o.nextId; W.nextSpecies = o.nextSpecies;
+    Object.assign(W.stats, o.stats);
+    W.history = o.history || []; W.histInterval = o.histInterval || 1;
+    const gs = o.genomes.map(gIn);
+    for (const so of o.species) {
+      const sp = Object.assign({}, so, { founder: gs[so.founder], rep: gs[so.rep] });
+      W.species.set(sp.id, sp);
+      W.speciesOrder.push(sp.id);
+    }
+    for (const co of o.creatures) {
+      const sp = W.species.get(co.sp);
+      if (!sp) continue;
+      const c = W.makeCreature(gs[co.g], sp, co.x, co.y, co.a, co.gen);
+      c.id = co.id; c.e = co.e; c.age = co.age; c.maxAge = co.maxAge; c.cd = co.cd;
+      W.creatures.push(c);
+    }
+    const P = o.plants;
+    W.pn = Math.min(W.PMAX, P.x.length);
+    for (let i = 0; i < W.pn; i++) { W.px[i] = P.x[i]; W.py[i] = P.y[i]; W.pe[i] = P.e[i]; W.pa[i] = P.a[i]; W.ps[i] = P.s[i]; }
+    if (o.fc === W.fc && o.fr === W.fr) W.fert.set(o.fert);
+    W.season = W.seasonAt(W.t);
+    W.term = W.season.term;
+    if (w !== o.w || h !== o.h) W.resize(w, h);
+    return W;
+  };
+
   Ink.World = World;
+  Ink.TERMS = TERMS;
   Ink.worldCfg = CFG;
 })(typeof window !== 'undefined' ? window : globalThis);

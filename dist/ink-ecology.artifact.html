@@ -505,6 +505,30 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--seal); o
   .stamp { animation-duration: 0.01s; animation-delay: 0s; }
 }
 
+/* ---------- the turning year ---------- */
+.mast-stats .term dd { font-family: var(--f-brush); font-weight: 400; font-size: 20px; letter-spacing: 0.06em; color: var(--seal); transition: color 0.6s; }
+.season-banner { position: absolute; inset: 0; pointer-events: none; display: grid; place-items: center; z-index: 4; }
+.season-banner .sb { display: flex; flex-direction: row-reverse; align-items: flex-start; gap: 18px; opacity: 0; animation: sbIn 5.2s ease-in-out forwards; }
+.season-banner .sb-big { writing-mode: vertical-rl; font-family: var(--f-brush); font-size: clamp(72px, 14vmin, 150px); line-height: 1; color: var(--ink); letter-spacing: 0.08em; text-shadow: 0 0 24px var(--paper), 0 0 6px var(--paper); }
+.season-banner .sb-side { writing-mode: vertical-rl; display: flex; flex-direction: column; gap: 10px; padding-top: 0.6em; }
+.season-banner .sb-year { font-family: var(--f-brush); font-size: 22px; color: var(--seal); }
+.season-banner .sb-line { font-family: var(--f-brush); font-size: 19px; color: var(--ink-2); letter-spacing: 0.18em; text-shadow: 0 0 10px var(--paper); }
+@keyframes sbIn {
+  0% { opacity: 0; filter: blur(6px); transform: translateY(10px); }
+  18% { opacity: 0.92; filter: blur(0); transform: none; }
+  72% { opacity: 0.92; filter: blur(0); }
+  100% { opacity: 0; filter: blur(4px); transform: translateY(-8px); }
+}
+.btn.resume { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.btn.resume small { font-family: var(--f-body, inherit); font-size: 11px; letter-spacing: 0.08em; opacity: 0.75; }
+@media (max-width: 760px) {
+  .mast-stats .term dd { font-size: 16px; }
+  .season-banner .sb-line { font-size: 15px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .season-banner .sb { animation-duration: 3s; }
+}
+
 </style>
 <div id="app">
   <canvas id="stage" aria-label="画纸：按住拖动落下一笔，这一笔会活过来"></canvas>
@@ -513,6 +537,7 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--seal); o
     <h1 class="mast-title">墨迹生态</h1>
     <p class="mast-sub">一笔一命 · 起笔为首，收锋为尾</p>
     <dl class="mast-stats">
+      <div class="term"><dt>节气</dt><dd id="st-term">立春</dd></div>
       <div><dt>光阴</dt><dd id="st-time">00:00</dd></div>
       <div><dt>生灵</dt><dd id="st-pop">0</dd></div>
       <div><dt>物种</dt><dd id="st-sp">0</dd></div>
@@ -615,6 +640,7 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--seal); o
   <div class="hint" id="hint" hidden>在纸上按住，画下一笔</div>
   <div class="toast" id="toast" hidden></div>
   <div class="stamp-layer" id="stampLayer" aria-live="polite"></div>
+  <div class="season-banner" id="seasonBanner" aria-hidden="true"></div>
 
   <div class="modal" id="intro" role="dialog" aria-modal="true" aria-labelledby="introTitle">
     <div class="sheet intro-sheet">
@@ -623,6 +649,7 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--seal); o
         <p class="intro-lede">你画下的每一笔，都会活过来。<br>笔怎么走，它就长成什么样：会觅食，会繁衍，会变异。传上几十代，就分化出你从没画过的物种。</p>
         <ol class="laws" id="laws"></ol>
         <div class="intro-actions">
+          <button class="btn primary resume" id="btnResume" hidden>续上回的纸<small id="resumeInfo"></small></button>
           <button class="btn primary" id="btnDemo">看一场演化</button>
           <button class="btn" id="btnStart">自己落笔</button>
         </div>
@@ -1387,8 +1414,12 @@ window.INK_ARTIFACT = true;
     fertCell: 40,
     specThreshold: 0.28,    // genome distance from founder → new species
     mateDist: 0.2,          // max genome distance to court within a species
-    hybridDist: 0.1,        // max distance to court a *different* species
+    hybridDist: 0.1, 
+    year: 240,              // seconds of sim time per year (24 solar terms × 10s)       // max distance to court a *different* species
   };
+
+  const TERMS = ['立春', '雨水', '惊蛰', '春分', '清明', '谷雨', '立夏', '小满', '芒种', '夏至', '小暑', '大暑',
+    '立秋', '处暑', '白露', '秋分', '寒露', '霜降', '立冬', '小雪', '大雪', '冬至', '小寒', '大寒'];
 
   /* ---------- uniform grid for neighbour queries ---------- */
   class Grid {
@@ -1466,7 +1497,26 @@ window.INK_ARTIFACT = true;
       this.histAcc = 0;
       this.secAcc = 0;
       this.stats = { births: 0, deaths: 0, kills: 0, maxGen: 0, speciations: 0, hybrids: 0, drawn: 0, peakPop: 0, peakAlive: 0 };
+      this.term = -1;
+      this.season = this.seasonAt(0);
       this.initFert();
+    }
+
+    /* the turning year: warmth peaks at midsummer, bottoms out in deep winter */
+    seasonAt(t) {
+      const yr = CFG.year;
+      const p = (t % yr) / yr;
+      const warmth = 0.5 + 0.5 * Math.cos(2 * Math.PI * (p - 0.375));
+      const bloom = Math.exp(-Math.pow((p - 0.1) / 0.09, 2)); // the spring flush after 立春
+      return {
+        p, warmth, bloom,
+        year: Math.floor(t / yr) + 1,
+        term: Math.floor(p * 24) % 24,
+        name: TERMS[Math.floor(p * 24) % 24],
+        quarter: Math.floor(p * 4) % 4, // 0 春 1 夏 2 秋 3 冬
+        grow: 0.22 + 1.2 * warmth + 0.9 * bloom,
+        cold: 1 - warmth,
+      };
     }
 
     initFert() {
@@ -1700,7 +1750,8 @@ window.INK_ARTIFACT = true;
     }
     growPlants(dt) {
       const cap = this.plantCap();
-      this.plantAcc += CFG.plantRate * (this.w * this.h) / 1e6 * dt;
+      const S = this.season;
+      this.plantAcc += CFG.plantRate * S.grow * (this.w * this.h) / 1e6 * dt;
       while (this.plantAcc >= 1) {
         this.plantAcc -= 1;
         if (this.pn >= cap) { this.plantAcc = 0; break; }
@@ -1713,9 +1764,10 @@ window.INK_ARTIFACT = true;
         const p = 0.16 + 0.8 * this.dampAt(x, y) + 0.55 * this.fertAt(x, y);
         if (rand() < p) this.addPlant(x, y, 0.12);
       }
-      const g = CFG.plantGrow * dt;
+      const g = CFG.plantGrow * dt * (0.3 + 0.9 * S.warmth + 0.4 * S.bloom);
+      const ageRate = 1 + 1.0 * S.cold * S.cold; // frost withers moss early
       for (let i = this.pn - 1; i >= 0; i--) {
-        this.pa[i] += dt;
+        this.pa[i] += dt * ageRate;
         if (this.pa[i] > 110 + (this.ps[i] % 90)) { this.removePlant(i); continue; }
         if (this.pe[i] < 1) this.pe[i] = Math.min(1, this.pe[i] + g * (0.6 + 0.8 * Math.min(1, this.fertAt(this.px[i], this.py[i]) + 0.4)));
       }
@@ -1779,6 +1831,12 @@ window.INK_ARTIFACT = true;
     /* ---------- the main step ---------- */
     step(dt) {
       this.t += dt;
+      this.season = this.seasonAt(this.t);
+      if (this.season.term !== this.term) {
+        const first = this.term === -1;
+        this.term = this.season.term;
+        if (!first) this.events.push({ type: 'term', season: this.season });
+      }
       const cs = this.creatures;
       // spatial indices
       this.cgrid.reset(this.w, this.h, cs.length + 8);
@@ -1975,7 +2033,7 @@ window.INK_ARTIFACT = true;
       c.angVel = turn / dt;
       c.bend = lerp(c.bend, clamp(c.angVel / 5, -1, 1), Math.min(1, dt * 6));
 
-      const tv = speed * c.maxSpeed * (c.e < c.maxE * 0.15 ? 0.6 : 1);
+      const tv = speed * c.maxSpeed * (c.e < c.maxE * 0.15 ? 0.6 : 1) * (0.84 + 0.16 * this.season.warmth);
       c.v += (tv - c.v) * Math.min(1, dt * 2.4);
       const tr = c.g.tr;
       c.phase += dt * (2.2 + 7 * (c.v / c.maxSpeed)) * Math.pow(24 / c.R, 0.3);
@@ -1989,7 +2047,7 @@ window.INK_ARTIFACT = true;
       if (c.y > this.h - 3) { c.y = this.h - 3; c.a = -c.a; }
 
       const sv = c.v / c.maxSpeed;
-      c.e -= (c.basal + c.moveCost * sv * sv) * dt;
+      c.e -= (c.basal * (1 + 0.2 * this.season.cold) + c.moveCost * sv * sv) * dt;
 
       // grazing at the mouth
       const mx = c.x + Math.cos(c.a) * c.R * 0.7, my = c.y + Math.sin(c.a) * c.R * 0.7;
@@ -2064,7 +2122,66 @@ window.INK_ARTIFACT = true;
     }
   }
 
+  /* ---------- save / resume ---------- */
+  const q = (a, k) => Array.from(a, (v) => Math.round(v * k) / k);
+  const gOut = (g) => ({ s: q(g.s, 1e4), w: q(g.w, 1e3), R: Math.round(g.R * 100) / 100 });
+  const gIn = (o) => { const g = { s: Float32Array.from(o.s), w: Float32Array.from(o.w), R: o.R, extent: 1 }; g.tr = Gm.analyze(g); return g; };
+
+  World.prototype.toJSON = function () {
+    const genomes = new Map();
+    const gid = (g) => { if (!genomes.has(g)) genomes.set(g, genomes.size); return genomes.get(g); };
+    const species = this.speciesOrder.map((id) => {
+      const sp = this.species.get(id);
+      const o = {};
+      for (const k in sp) if (k !== 'founder' && k !== 'rep') o[k] = sp[k];
+      o.founder = gid(sp.founder); o.rep = gid(sp.rep);
+      return o;
+    });
+    const creatures = this.creatures.filter((c) => !c.dead).map((c) => ({
+      id: c.id, sp: c.sp, gen: c.gen, g: gid(c.g), x: Math.round(c.x * 10) / 10, y: Math.round(c.y * 10) / 10,
+      a: Math.round(c.a * 1000) / 1000, e: Math.round(c.e * 100) / 100, age: Math.round(c.age * 10) / 10,
+      maxAge: Math.round(c.maxAge * 10) / 10, cd: Math.round(c.cd * 10) / 10,
+    }));
+    return {
+      v: 1, w: this.w, h: this.h, t: this.t, nextId: this.nextId, nextSpecies: this.nextSpecies,
+      stats: this.stats, history: this.history, histInterval: this.histInterval,
+      genomes: [...genomes.keys()].map(gOut), species, creatures,
+      plants: { x: q(this.px.subarray(0, this.pn), 10), y: q(this.py.subarray(0, this.pn), 10), e: q(this.pe.subarray(0, this.pn), 100), a: q(this.pa.subarray(0, this.pn), 10), s: Array.from(this.ps.subarray(0, this.pn)) },
+      fert: q(this.fert, 1000), fc: this.fc, fr: this.fr,
+    };
+  };
+
+  World.fromJSON = function (o, w, h) {
+    if (!o || o.v !== 1) return null;
+    const W = new World(o.w, o.h);
+    W.t = o.t; W.nextId = o.nextId; W.nextSpecies = o.nextSpecies;
+    Object.assign(W.stats, o.stats);
+    W.history = o.history || []; W.histInterval = o.histInterval || 1;
+    const gs = o.genomes.map(gIn);
+    for (const so of o.species) {
+      const sp = Object.assign({}, so, { founder: gs[so.founder], rep: gs[so.rep] });
+      W.species.set(sp.id, sp);
+      W.speciesOrder.push(sp.id);
+    }
+    for (const co of o.creatures) {
+      const sp = W.species.get(co.sp);
+      if (!sp) continue;
+      const c = W.makeCreature(gs[co.g], sp, co.x, co.y, co.a, co.gen);
+      c.id = co.id; c.e = co.e; c.age = co.age; c.maxAge = co.maxAge; c.cd = co.cd;
+      W.creatures.push(c);
+    }
+    const P = o.plants;
+    W.pn = Math.min(W.PMAX, P.x.length);
+    for (let i = 0; i < W.pn; i++) { W.px[i] = P.x[i]; W.py[i] = P.y[i]; W.pe[i] = P.e[i]; W.pa[i] = P.a[i]; W.ps[i] = P.s[i]; }
+    if (o.fc === W.fc && o.fr === W.fr) W.fert.set(o.fert);
+    W.season = W.seasonAt(W.t);
+    W.term = W.season.term;
+    if (w !== o.w || h !== o.h) W.resize(w, h);
+    return W;
+  };
+
   Ink.World = World;
+  Ink.TERMS = TERMS;
   Ink.worldCfg = CFG;
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -2121,6 +2238,7 @@ window.INK_ARTIFACT = true;
       this.colorCache = new Map();
       this.fadeAcc = 0;
       this.time = 0;
+      this.flakes = [];
     }
 
     setTheme(name) {
@@ -2466,6 +2584,7 @@ window.INK_ARTIFACT = true;
       ctx.drawImage(this.trail, 0, 0);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+      this.seasonWash(ctx, world.season);
       this.drawMoss(ctx, world);
 
       // ghosts of the dead, bleeding out
@@ -2516,9 +2635,106 @@ window.INK_ARTIFACT = true;
         ctx.globalAlpha = 1;
       }
 
+      this.drawFlakes(ctx, world.season, dt);
       this.drawFx(ctx, dt);
       if (ui && ui.stroke) this.drawStroke(ctx, ui.stroke, ui.strokeColor);
       if (ui && ui.cursor) this.drawCursor(ctx, ui.cursor);
+    }
+
+    clearTrail() {
+      this.tctx.save();
+      this.tctx.setTransform(1, 0, 0, 1, 0, 0);
+      this.tctx.clearRect(0, 0, this.trail.width, this.trail.height);
+      this.tctx.restore();
+      this.ghosts.length = 0;
+      this.flakes.length = 0;
+    }
+
+    /* ---------- the turning year ---------- */
+    seasonWeights(S) {
+      // smooth weights for 春 夏 秋 冬 centred mid-season
+      const w = [0, 0, 0, 0];
+      let sum = 0;
+      for (let k = 0; k < 4; k++) {
+        let d = Math.abs(S.p - (k * 0.25 + 0.125));
+        d = Math.min(d, 1 - d);
+        w[k] = Math.exp(-Math.pow(d / 0.11, 2));
+        sum += w[k];
+      }
+      for (let k = 0; k < 4; k++) w[k] /= sum;
+      return w;
+    }
+    seasonWash(ctx, S) {
+      if (!S) return;
+      const [spr, , aut, win] = this.seasonWeights(S);
+      const dk = this.theme.dark;
+      const layers = dk
+        ? [[spr, 150, 40, 40, 0.05], [aut, 28, 60, 40, 0.07], [win, 212, 40, 72, 0.08]]
+        : [[spr, 96, 40, 58, 0.06], [aut, 32, 62, 52, 0.08], [win, 205, 30, 97, 0.32]];
+      for (const [k, h, sa, l, a] of layers) {
+        if (k < 0.02) continue;
+        ctx.fillStyle = hsl(h, sa, l, a * k);
+        ctx.fillRect(0, 0, this.w, this.h);
+      }
+    }
+    drawFlakes(ctx, S, dt) {
+      if (!S) return;
+      const [spr, , aut, win] = this.seasonWeights(S);
+      const dk = this.theme.dark;
+      const area = (this.w * this.h) / 1e6;
+      // spawn: petals in spring, leaves in autumn, snow in winter
+      const kinds = [['petal', spr * 5], ['leaf', aut * 4], ['snow', win * 22]];
+      for (const [kind, rate] of kinds) {
+        let n = rate * area * dt;
+        while (n > 0 && this.flakes.length < 160) {
+          if (rand() > n) break;
+          n -= 1;
+          this.flakes.push({
+            kind, x: rand() * this.w, y: -10 - rand() * 40,
+            vx: (rand() - 0.3) * (kind === 'snow' ? 10 : 22), vy: kind === 'snow' ? 14 + rand() * 18 : 18 + rand() * 16,
+            r: kind === 'snow' ? 0.8 + rand() * 1.8 : 2.4 + rand() * 2.6,
+            rot: rand() * TAU, spin: (rand() - 0.5) * 3, ph: rand() * TAU, t: 0,
+            hue: kind === 'petal' ? 340 + rand() * 18 : 18 + rand() * 26,
+          });
+        }
+      }
+      for (let i = this.flakes.length - 1; i >= 0; i--) {
+        const f = this.flakes[i];
+        f.t += dt;
+        f.ph += dt * 1.6;
+        f.x += (f.vx + Math.sin(f.ph) * 16) * dt;
+        f.y += f.vy * dt;
+        f.rot += f.spin * dt;
+        if (f.y > this.h + 12 || f.x < -20 || f.x > this.w + 20) { this.flakes.splice(i, 1); continue; }
+        const a = Math.min(1, f.t / 1.2) * (1 - smoothstep(this.h * 0.75, this.h, f.y) * 0.85);
+        ctx.save();
+        ctx.translate(f.x, f.y);
+        ctx.rotate(f.rot);
+        if (f.kind === 'snow') {
+          ctx.globalAlpha = a * 0.9;
+          ctx.fillStyle = dk ? '#eef3ff' : '#ffffff';
+          ctx.beginPath(); ctx.arc(0, 0, f.r, 0, TAU); ctx.fill();
+          if (!dk) { ctx.globalAlpha = a * 0.25; ctx.strokeStyle = '#8a96a8'; ctx.lineWidth = 0.5; ctx.stroke(); }
+        } else if (f.kind === 'petal') {
+          ctx.globalAlpha = a * 0.75;
+          ctx.fillStyle = hsl(f.hue, dk ? 70 : 62, dk ? 80 : 78);
+          ctx.beginPath(); ctx.ellipse(0, 0, f.r, f.r * 0.6 * Math.abs(Math.cos(f.ph)) + 0.4, 0, 0, TAU); ctx.fill();
+        } else {
+          ctx.globalAlpha = a * 0.8;
+          ctx.fillStyle = hsl(f.hue, 62, dk ? 58 : 44);
+          ctx.beginPath();
+          ctx.moveTo(-f.r * 1.3, 0);
+          ctx.quadraticCurveTo(0, -f.r * 0.8, f.r * 1.3, 0);
+          ctx.quadraticCurveTo(0, f.r * 0.8, -f.r * 1.3, 0);
+          ctx.fill();
+          ctx.globalAlpha = a * 0.5;
+          ctx.strokeStyle = hsl(f.hue, 50, dk ? 40 : 30);
+          ctx.lineWidth = 0.5;
+          ctx.beginPath(); ctx.moveTo(-f.r * 1.3, 0); ctx.lineTo(f.r * 1.3, 0); ctx.stroke();
+        }
+        ctx.restore();
+      }
+      ctx.globalAlpha = 1;
     }
 
     drawMoss(ctx, world) {
@@ -2758,6 +2974,12 @@ window.INK_ARTIFACT = true;
       if (!this.allow(2)) return;
       this.pluck(this.note(3, -1), 0.6, 0.5, 3.2);
     }
+    season(q) {
+      // a falling (autumn / winter) or rising (spring / summer) arpeggio
+      if (!this.on || !this.ensure()) return;
+      const seq = [[0, 2, 4, 7], [2, 4, 7, 9], [9, 7, 4, 2], [7, 4, 2, -1]][q] || [0, 2, 4];
+      seq.forEach((d, i) => setTimeout(() => this.on && this.pluck(this.note(d + 5), 0.5 - i * 0.06, 0.2 + i * 0.2, 3.6), i * 260));
+    }
     seal() {
       if (!this.on || !this.ensure()) return;
       this.pluck(this.note(0, -1), 1, 0.5, 4);
@@ -2798,7 +3020,21 @@ window.INK_ARTIFACT = true;
     { id: 'hybrid', a: '混沌', name: '混沌初开', desc: '两个物种杂交出新种' },
     { id: 'relay', a: '天择', name: '物竞天择', desc: '一个物种绝迹，而它的后裔仍在' },
     { id: 'long', a: '长卷', name: '浮生长卷', desc: '生态延续十五分钟光阴' },
+    { id: 'year', a: '四时', name: '四时轮转', desc: '生态挨过一个完整的冬天' },
   ];
+
+  /* the four 立 terms open a season; the solstices get a quieter line */
+  const TERM_LINES = {
+    0: '苔点萌发，万物复苏。',
+    3: '昼夜均分，苔色正浓。',
+    6: '湿气流转，牧场迁移。',
+    9: '暑气最盛，苔点疯长。',
+    12: '苔点渐枯，囤积精力的时候到了。',
+    15: '秋分，纸上的苔已不及夏日一半。',
+    18: '寒气侵纸，苔点稀疏，生灵游得慢了。',
+    21: '冬至，一年里最难熬的几日。',
+  };
+  const SEASON_CN = ['春', '夏', '秋', '冬'];
 
   /* the six laws of the brush, each with a specimen painted from a real stroke */
   const LAWS = [
@@ -2841,7 +3077,7 @@ window.INK_ARTIFACT = true;
       this.chron = [];
       this.rows = new Map();
       this.thumbs = new Map();
-      this.timers = { stats: 0, codex: 0, river: 0, insp: 0, ro: 0 };
+      this.timers = { stats: 0, codex: 0, river: 0, insp: 0, ro: 0, save: 0 };
       this.washing = null;
       this.mossing = null;
       this.everDrawn = false;
@@ -2860,6 +3096,7 @@ window.INK_ARTIFACT = true;
       this.setPigment(0);
       this.updateInk();
       this.buildLaws();
+      this.offerResume();
       $('btnSound').setAttribute('aria-pressed', String(!!this.app.audio.on));
     }
 
@@ -3014,6 +3251,18 @@ window.INK_ARTIFACT = true;
         case 'thrive':
           this.log(`${this.nm(e.sp)}繁盛，已有 ${e.n} 只。`);
           break;
+        case 'term': {
+          const S = e.season;
+          $('st-term').textContent = S.name;
+          const line = TERM_LINES[S.term];
+          if (line) this.log(`${S.term === 0 ? `第${cnNum(S.year)}年，` : ''}<b>${S.name}</b>。${line}`);
+          if (S.term % 6 === 0) {
+            this.seasonBanner(S, line);
+            A.season(S.quarter);
+          }
+          if (S.term === 0 && S.year >= 2 && this.everDrawn && w.creatures.length > 0) this.award('year');
+          break;
+        }
         case 'generation':
           this.log(`${this.nm(e.sp)}一脉传至第${cnNum(e.n)}代。`);
           if (e.n >= 10) this.award('gen10');
@@ -3021,6 +3270,77 @@ window.INK_ARTIFACT = true;
           break;
       }
     }
+    seasonBanner(S, line) {
+      const box = $('seasonBanner');
+      box.innerHTML = '';
+      const d = document.createElement('div');
+      d.className = 'sb';
+      d.innerHTML = `<div class="sb-big">${S.name}</div><div class="sb-side"><span class="sb-year">第${cnNum(S.year)}年 · ${SEASON_CN[S.quarter]}</span><span class="sb-line">${line || ''}</span></div>`;
+      box.appendChild(d);
+      setTimeout(() => d.remove(), 5400);
+    }
+
+    /* ---------- the paper remembers: autosave & resume ---------- */
+    saveNow() {
+      const w = this.world;
+      if (!this.everDrawn || this.ghost || !w.species.size) return false;
+      try {
+        const data = { world: w.toJSON(), chron: this.chron.slice(0, 60), ink: Math.round(this.ink), at: Date.now() };
+        localStorage.setItem('inkeco.save', JSON.stringify(data));
+        return true;
+      } catch (e) { return false; }
+    }
+    peekSave() {
+      try {
+        const raw = localStorage.getItem('inkeco.save');
+        if (!raw) return null;
+        const o = JSON.parse(raw);
+        return o && o.world && o.world.v === 1 ? o : null;
+      } catch (e) { return null; }
+    }
+    offerResume() {
+      const s = this.peekSave();
+      const btn = $('btnResume');
+      if (!s || this.everDrawn) { btn.hidden = true; return; }
+      const W = s.world;
+      const alive = new Set(W.creatures.map((c) => c.sp)).size;
+      const yr = Ink.worldCfg.year, p = (W.t % yr) / yr;
+      const term = Ink.TERMS[Math.floor(p * 24) % 24];
+      $('resumeInfo').textContent = `第${cnNum(Math.floor(W.t / yr) + 1)}年${term} · 光阴 ${fmtTime(W.t)} · 存 ${alive} 种 ${W.creatures.length} 只`;
+      btn.hidden = false;
+    }
+    resume() {
+      const s = this.peekSave();
+      if (!s) return;
+      const W = Ink.World.fromJSON(s.world, this.world.w, this.world.h);
+      if (!W) { this.toast('旧纸已损，无法续写'); return; }
+      this.app.loadWorld(W);
+      // the chronicle comes back in order, newest first
+      const ol = $('chron');
+      ol.innerHTML = '';
+      this.chron = [];
+      for (const it of (s.chron || []).slice().reverse()) {
+        this.chron.unshift(it);
+        const li = document.createElement('li');
+        li.innerHTML = `<time>光阴 ${it.t}</time>${it.html}`;
+        ol.insertBefore(li, ol.firstChild);
+      }
+      this.ink = clamp(s.ink || 60, 0, this.inkMax);
+      this.everDrawn = true;
+      this.allGoneNoted = W.creatures.length === 0;
+      this.select(null);
+      this.highlight = 0;
+      for (const row of this.rows.values()) row.li.remove();
+      this.rows.clear();
+      $('st-term').textContent = W.season.name;
+      $('intro').hidden = true;
+      $('hint').hidden = true;
+      this.log(`续上回的纸。时值第${cnNum(W.season.year)}年<b>${W.season.name}</b>。`);
+      this.refreshCodex();
+      this.drawRiver();
+      this.toast('续上回的纸');
+    }
+
     traitPhrase(tr) {
       const parts = [];
       if (tr.swift > 0.6) parts.push('身轻善游');
@@ -3052,8 +3372,12 @@ window.INK_ARTIFACT = true;
         if (on) this.app.audio.drawn(20, 0.5);
       });
       $('btnTheme').addEventListener('click', () => this.app.setTheme(this.R.theme.key === 'dark' ? 'light' : 'dark', true));
-      $('btnHelp').addEventListener('click', () => { $('intro').hidden = false; });
+      $('btnHelp').addEventListener('click', () => { this.offerResume(); $('intro').hidden = false; });
       $('btnDemo').addEventListener('click', () => this.startDemo());
+      $('btnResume').addEventListener('click', () => this.resume());
+      const flush = () => { if (document.visibilityState !== 'visible') this.saveNow(); };
+      document.addEventListener('visibilitychange', flush);
+      G.addEventListener('pagehide', () => this.saveNow());
       $('btnStart').addEventListener('click', () => {
         $('intro').hidden = true;
         if (!this.everDrawn) $('hint').hidden = false;
@@ -3596,6 +3920,7 @@ window.INK_ARTIFACT = true;
       for (const ch of title) { x.fillText(ch, cxp, y); y += fs * 1.15; }
       const alive = w.aliveSpecies().sort((a, b) => b.count - a.count);
       const lines = [
+        `第${cnNum(w.season.year)}年${w.season.name}`,
         `光阴${cnNum(Math.floor(w.t / 60))}分`,
         `存${cnNum(alive.length)}种 · 传${cnNum(w.stats.maxGen)}代`,
         alive[0] ? `${alive[0].name}最盛` : '万物寂灭',
@@ -3605,7 +3930,7 @@ window.INK_ARTIFACT = true;
       y += fs * 0.4;
       lines.forEach((ln, k) => {
         let yy = y;
-        const lx = cxp - (k - 1) * fs2 * 1.5;
+        const lx = cxp - (k - (lines.length - 1) / 2) * fs2 * 1.5;
         for (const ch of ln) { if (ch !== ' ') { x.fillText(ch === '·' ? '︰' : ch, lx, yy); } yy += fs2 * 1.12; }
       });
       // seals stamped at the foot of the column
@@ -3665,7 +3990,8 @@ window.INK_ARTIFACT = true;
         if (this.washing.acc > 0.18) { this.washing.acc = 0; this.R.washRipple(this.washing.x, this.washing.y, 64); }
       }
       const T = this.timers;
-      T.stats += dt; T.codex += dt; T.river += dt; T.insp += dt; T.ro += dt;
+      T.stats += dt; T.codex += dt; T.river += dt; T.insp += dt; T.ro += dt; T.save += dt;
+      if (T.save > 18 && !this.stroke) { T.save = 0; this.saveNow(); }
       if (T.ro > 0.08 && this.stroke) { T.ro = 0; this.updateReadout(); }
       if (T.stats > 0.25) {
         T.stats = 0;
@@ -3752,6 +4078,16 @@ window.INK_ARTIFACT = true;
   app.world.seedPlants(Math.round(app.world.plantCap() * 0.5));
   // let the moss settle a little before anyone arrives
   for (let i = 0; i < 90; i++) app.world.growPlants(1 / 3);
+
+  // swap in a whole new world (resume from a saved sheet)
+  app.loadWorld = function (W) {
+    app.world = W;
+    const s = size();
+    if (W.w !== s.w || W.h !== s.h) W.resize(s.w, s.h);
+    app.renderer.resize(s.w, s.h, dpr());
+    app.renderer.clearTrail();
+    app.renderer.fx.length = 0;
+  };
 
   app.ui = new Ink.UI(app);
   app.audio.on = false;

@@ -18,6 +18,7 @@
     <h1 class="mast-title">墨迹生态</h1>
     <p class="mast-sub">一笔一命 · 起笔为首，收锋为尾</p>
     <dl class="mast-stats">
+      <div class="term"><dt>节气</dt><dd id="st-term">立春</dd></div>
       <div><dt>光阴</dt><dd id="st-time">00:00</dd></div>
       <div><dt>生灵</dt><dd id="st-pop">0</dd></div>
       <div><dt>物种</dt><dd id="st-sp">0</dd></div>
@@ -120,6 +121,7 @@
   <div class="hint" id="hint" hidden>在纸上按住，画下一笔</div>
   <div class="toast" id="toast" hidden></div>
   <div class="stamp-layer" id="stampLayer" aria-live="polite"></div>
+  <div class="season-banner" id="seasonBanner" aria-hidden="true"></div>
 
   <div class="modal" id="intro" role="dialog" aria-modal="true" aria-labelledby="introTitle">
     <div class="sheet intro-sheet">
@@ -128,6 +130,7 @@
         <p class="intro-lede">你画下的每一笔，都会活过来。<br>笔怎么走，它就长成什么样：会觅食，会繁衍，会变异。传上几十代，就分化出你从没画过的物种。</p>
         <ol class="laws" id="laws"></ol>
         <div class="intro-actions">
+          <button class="btn primary resume" id="btnResume" hidden>续上回的纸<small id="resumeInfo"></small></button>
           <button class="btn primary" id="btnDemo">看一场演化</button>
           <button class="btn" id="btnStart">自己落笔</button>
         </div>

@@ -498,3 +498,27 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--seal); o
   .hint { animation: none; }
   .stamp { animation-duration: 0.01s; animation-delay: 0s; }
 }
+
+/* ---------- the turning year ---------- */
+.mast-stats .term dd { font-family: var(--f-brush); font-weight: 400; font-size: 20px; letter-spacing: 0.06em; color: var(--seal); transition: color 0.6s; }
+.season-banner { position: absolute; inset: 0; pointer-events: none; display: grid; place-items: center; z-index: 4; }
+.season-banner .sb { display: flex; flex-direction: row-reverse; align-items: flex-start; gap: 18px; opacity: 0; animation: sbIn 5.2s ease-in-out forwards; }
+.season-banner .sb-big { writing-mode: vertical-rl; font-family: var(--f-brush); font-size: clamp(72px, 14vmin, 150px); line-height: 1; color: var(--ink); letter-spacing: 0.08em; text-shadow: 0 0 24px var(--paper), 0 0 6px var(--paper); }
+.season-banner .sb-side { writing-mode: vertical-rl; display: flex; flex-direction: column; gap: 10px; padding-top: 0.6em; }
+.season-banner .sb-year { font-family: var(--f-brush); font-size: 22px; color: var(--seal); }
+.season-banner .sb-line { font-family: var(--f-brush); font-size: 19px; color: var(--ink-2); letter-spacing: 0.18em; text-shadow: 0 0 10px var(--paper); }
+@keyframes sbIn {
+  0% { opacity: 0; filter: blur(6px); transform: translateY(10px); }
+  18% { opacity: 0.92; filter: blur(0); transform: none; }
+  72% { opacity: 0.92; filter: blur(0); }
+  100% { opacity: 0; filter: blur(4px); transform: translateY(-8px); }
+}
+.btn.resume { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.btn.resume small { font-family: var(--f-body, inherit); font-size: 11px; letter-spacing: 0.08em; opacity: 0.75; }
+@media (max-width: 760px) {
+  .mast-stats .term dd { font-size: 16px; }
+  .season-banner .sb-line { font-size: 15px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .season-banner .sb { animation-duration: 3s; }
+}
