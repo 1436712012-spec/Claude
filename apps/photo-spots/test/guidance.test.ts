@@ -281,6 +281,19 @@ test('会话：达标保持 600ms 触发一次连拍，之后冷却 4 秒；中�
   assert.deepEqual(bursts, [1150, 5750], '1150ms 首次连拍；冷却到 5150ms 后重新计时，再保持 600ms');
 });
 
+test('会话：达标后切到后台、过一阵回来，不能凭旧计时立刻连拍；打断后要重新保持 600ms', () => {
+  const s = new GuidanceSession();
+  const burstAt = (t: number) => s.update(fake('hold', true), t).events.some((e) => e.type === 'burst');
+  assert.equal(burstAt(0), false, '开始保持');
+  assert.equal(burstAt(300), false);
+  // 页面切到后台 30 秒（这期间没有任何帧）；回来时先打断
+  s.interrupt();
+  assert.equal(s.holdProgress(30000), 0, '快门圈清零');
+  assert.equal(burstAt(30000), false, '回来的第一帧不能连拍');
+  assert.equal(burstAt(30400), false);
+  assert.equal(burstAt(30650), true, '重新保持满 600ms 才连拍');
+});
+
 test('会话：语音不重复轰炸——同一指令 6 秒内只说一次，换指令至少间隔 2.2 秒', () => {
   const s = new GuidanceSession({ switchDelay: 0 });
   const spoken: [number, string][] = [];

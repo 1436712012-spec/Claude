@@ -22,6 +22,7 @@ import { findCard } from '../../data/spots.ts';
 import { CameraError, openCamera } from '../../platform/camera.ts';
 import type { CameraHandle } from '../../platform/camera.ts';
 import { Feedback } from '../../platform/feedback.ts';
+import { CameraKeeper, WakeLockKeeper, type CameraStatus, type WakeLockApi } from '../../platform/keepalive.ts';
 import { coverCrop, grabGray, snapshot } from '../../platform/frames.ts';
 import type { FrameSource } from '../../platform/frames.ts';
 import { LocationWatcher } from '../../platform/location.ts';
@@ -197,6 +198,10 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
   const overlay = h('canvas', { class: 'g-overlay' });
   const flash = h('div', { class: 'g-flash' });
   const toast = h('div', { class: 'g-toast' });
+  /** 摄像头被打断时盖在取景框上的提示 */
+  const interruptText = h('p', null, '');
+  const interruptRetry = h('button', { class: 'btn small' }, '重新打开摄像头');
+  const interrupt = h('div', { class: 'g-interrupt', hidden: true }, h('i', { class: 'spin' }), interruptText, interruptRetry);
   const tape = h('canvas', { class: 'g-tape', height: 34 });
   const instrText = h('div', { class: 'instr-text' }, '准备中…');
   const instrDetail = h('div', { class: 'instr-detail' });
@@ -245,6 +250,8 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
   let sensor: OrientationSensor | null = null;
   let location: LocationWatcher | null = null;
   let detector: PoseDetector | null = null;
+  let keeper: CameraKeeper | null = null;
+  let wake: WakeLockKeeper | null = null;
   const analysis = document.createElement('canvas');
   let lastPose: Landmark[] | null = null;
   let lastPoseAt = 0;
@@ -310,7 +317,7 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
     if ((params.get('auto') ?? query.get('auto')) === '1') setAutopilot(true);
     start();
   } else {
-    stage.append(overlay, flash, toast);
+    stage.append(overlay, flash, toast, interrupt);
     badge.textContent = mode === 'site' ? '现场' : '就地练习';
     const gate = h(
       'div',
@@ -343,6 +350,23 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
       stage.prepend(cam.video);
       gate.remove();
       cleanups.push(() => cam?.stop());
+      // 现场对准要几十秒，不能让屏幕熄灭；切回前台时由 WakeLockKeeper 重新申请
+      const nav = navigator as Navigator & { wakeLock?: WakeLockApi };
+      wake = new WakeLockKeeper(nav.wakeLock ?? null, document);
+      void wake.acquire();
+      cleanups.push(() => wake?.dispose());
+      keeper = new CameraKeeper(cam, {
+        open: () => openCamera(),
+        onReplace: (next) => {
+          next.video.classList.add('g-source');
+          if (plan!.zoom > 1) next.video.style.transform = `scale(${plan!.zoom})`;
+          cam!.video.replaceWith(next.video);
+          cam = next;
+          discontinuity();
+        },
+        onStatus: showInterrupt,
+      });
+      cleanups.push(() => keeper?.dispose());
       if (orientationOk) {
         sensor = new OrientationSensor(plan!.spot?.declination ?? 0);
         sensor.start();
@@ -380,6 +404,51 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
       }, '以此为准'),
     );
   }
+
+  // —— 画面中断：切到后台、摄像头被打断 ——
+  /**
+   * 画面不再连续时，基于旧画面的状态都要作废：融合的样本与锁定（人可能已经换了位置）、
+   * 视觉里程计的累计位移、达标保持的计时（否则回来的第一帧就可能按旧计时连拍）。
+   */
+  function discontinuity() {
+    session.interrupt();
+    fusion.reset();
+    vision.reset();
+    lastMotion = null;
+    lastPose = null;
+    lastAlignAt = 0;
+  }
+
+  function showInterrupt(status: CameraStatus, reason: string) {
+    page.dataset.camera = status;
+    interrupt.hidden = status === 'live';
+    interrupt.classList.toggle('failed', status === 'failed');
+    interruptText.textContent = status === 'failed' ? `${reason}，没能自动恢复。关掉占用摄像头的应用后再试。` : `${reason}，正在重新打开…`;
+    if (status === 'live') {
+      show('摄像头已恢复', 1400);
+      // 下一帧按新画面重新出指令
+      shown = null;
+      return;
+    }
+    // 中断期间不分析，下方那条指令是中断前的，换成等待提示，免得用户照着旧指令继续操作
+    instrText.textContent = '等摄像头恢复';
+    instrDetail.textContent = reason;
+    instrGlyph.replaceChildren();
+    page.classList.remove('is-ready');
+  }
+  interruptRetry.addEventListener('click', () => void keeper?.recover('用户重试'));
+
+  const onVisibility = () => {
+    if (document.visibilityState === 'hidden') {
+      // 后台不说话：用户已经去做别的事了
+      if ('speechSynthesis' in window) speechSynthesis.cancel();
+      return;
+    }
+    discontinuity();
+    keeper?.resumed();
+  };
+  document.addEventListener('visibilitychange', onVisibility);
+  cleanups.push(() => document.removeEventListener('visibilitychange', onVisibility));
 
   // —— 模拟器操作面板 ——
   function setAutopilot(on: boolean) {
@@ -469,7 +538,10 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
       if (aspectBefore) sizeStage();
     } else sizeStage();
 
-    const src = source();
+    const visible = document.visibilityState === 'visible';
+    // 后台或摄像头中断时不分析、不出指令：此时的画面是旧的或不存在
+    const live = visible && (!keeper || keeper.check(visible));
+    const src = live ? source() : null;
     if (src) {
       const t0 = performance.now();
       step(now, src);
@@ -493,6 +565,8 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
       visionP50: +q(perf.vision, 0.5).toFixed(2),
       frames: perf.step.length,
     });
+    if (wake) page.dataset.wake = wake.state;
+    if (keeper) page.dataset.recoveries = String(keeper.recoveries);
   }
 
   function step(now: number, src: FrameSource) {

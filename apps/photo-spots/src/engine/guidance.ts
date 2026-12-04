@@ -654,6 +654,15 @@ export class GuidanceSession {
     return { instruction: shown, events };
   }
 
+  /**
+   * 画面中断过（切到后台、摄像头被打断）：达标保持与待替换的指令都作废。
+   * 不清掉的话，回来后的第一帧只要达标，就会按切走之前开始的计时立刻连拍——拍下的是一帧还没稳定的画面。
+   */
+  interrupt(): void {
+    this.readySince = null;
+    this.candidate = null;
+  }
+
   /** 达标保持的进度 0~1，界面上快门圈用 */
   holdProgress(now: number): number {
     return this.readySince === null ? 0 : clamp((now - this.readySince) / this.opt.holdTime, 0, 1);

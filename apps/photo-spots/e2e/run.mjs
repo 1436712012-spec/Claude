@@ -231,7 +231,146 @@ async function practiceSensor(pw, base) {
   record('practice-sensor/无页面错误', errors.length === 0, errors.join('; ') || '无');
 }
 
-const SCENARIOS = { 'sim-autopilot': simAutopilot, 'site-pan': sitePan, 'site-off': siteOff, 'practice-sensor': practiceSensor };
+/**
+ * 无头浏览器既不能真正保持屏幕常亮，也不能把页面切到后台。这里装一个按规范行为的替身：
+ * 页面隐藏时系统释放常亮锁；getUserMedia 可以按需失败（模拟摄像头被别的应用占用）。
+ * 验证的是应用的处理逻辑（重新申请、暂停、重开、重置计时），不是浏览器本身。
+ */
+const LIFECYCLE_SHIM = () => {
+  const sentinels = [];
+  window.__wake = { requests: 0, active: 0 };
+  const api = {
+    async request() {
+      window.__wake.requests++;
+      const s = new EventTarget();
+      s.released = false;
+      s.release = async () => {
+        if (s.released) return;
+        s.released = true;
+        window.__wake.active--;
+        s.dispatchEvent(new Event('release'));
+      };
+      window.__wake.active++;
+      sentinels.push(s);
+      return s;
+    },
+  };
+  Object.defineProperty(navigator, 'wakeLock', { value: api, configurable: true });
+  let vis = 'visible';
+  Object.defineProperty(document, 'visibilityState', { get: () => vis, configurable: true });
+  Object.defineProperty(document, 'hidden', { get: () => vis === 'hidden', configurable: true });
+  window.__setVisibility = (v) => {
+    vis = v;
+    if (v === 'hidden') for (const s of sentinels) void s.release();
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  window.__camBlocked = false;
+  const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  navigator.mediaDevices.getUserMedia = (c) => (window.__camBlocked ? Promise.reject(new DOMException('Could not start video source', 'NotReadableError')) : gum(c));
+};
+
+async function lifecycle(pw, base) {
+  const errors = await withBrowser(pw, join(FIX, 'pan-to-target.mjpeg'), async (page, ctx) => {
+    await page.addInitScript(LIFECYCLE_SHIM);
+    const imp = await importPhoto(page, base);
+    const targetPitch = imp.pitch ?? 0;
+    const cdp = await ctx.newCDPSession(page);
+    let pitchNow = targetPitch - 15;
+    const stream = setInterval(() => {
+      const jitter = () => (Math.random() - 0.5) * 0.1;
+      cdp.send('DeviceOrientation.setDeviceOrientationOverride', deviceFromAttitude({ heading: 200 + jitter(), pitch: pitchNow + jitter(), roll: jitter() }, 0)).catch(() => {});
+    }, 100);
+    try {
+      await page.getByRole('button', { name: '先就地练习' }).click();
+      await page.getByRole('button', { name: '开始' }).click();
+      await watch(page, 15000, (s) => s.text.includes('镜头抬高'));
+      const attr = (k) => page.evaluate((key) => document.querySelector('.guide')?.dataset[key] ?? null, k);
+      const waitAttr = async (k, v, ms) => {
+        const t0 = Date.now();
+        while (Date.now() - t0 < ms) {
+          if ((await attr(k)) === v) return (Date.now() - t0) / 1000;
+          await page.waitForTimeout(100);
+        }
+        return null;
+      };
+      await page.waitForTimeout(1200);
+      const wake0 = await page.evaluate(() => ({ ...window.__wake }));
+      record('lifecycle/开始取景后申请屏幕常亮', wake0.requests === 1 && wake0.active === 1 && (await attr('wake')) === 'held', `申请 ${wake0.requests} 次，持有 ${wake0.active}，页面状态 ${await attr('wake')}`);
+
+      // 1. 摄像头被系统结束
+      await page.evaluate(() => document.querySelector('video.g-source').srcObject.getVideoTracks()[0].stop());
+      const back1 = await waitAttr('recoveries', '1', 6000);
+      const text1 = (await readGuide(page)).text;
+      record('lifecycle/摄像头被结束后自动重开', back1 !== null && (await attr('camera')) === 'live', back1 !== null ? `${back1.toFixed(1)}s 恢复；之后的指令「${text1}」` : '6 秒内未恢复');
+
+      // 2. 画面停住但 track 仍是 live
+      const t2 = Date.now();
+      await page.evaluate(() => document.querySelector('video.g-source').pause());
+      const back2 = await waitAttr('recoveries', '2', 8000);
+      record('lifecycle/画面冻结约 2.5 秒后发现并重开', back2 !== null && back2 >= 2.2, back2 !== null ? `冻结后 ${((Date.now() - t2) / 1000).toFixed(1)}s 内恢复（判定阈值 2.5s）` : '8 秒内未发现');
+
+      // 3. 摄像头被占用：自动重试失败后停下，等用户点重试
+      await page.evaluate(() => {
+        window.__camBlocked = true;
+        document.querySelector('video.g-source').srcObject.getVideoTracks()[0].stop();
+      });
+      const failedAt = await waitAttr('camera', 'failed', 8000);
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: join(OUT, 'camera-failed.png') });
+      const overlay = await page.locator('.g-interrupt').innerText();
+      const waitingText = (await readGuide(page)).text;
+      record('lifecycle/重试 3 次仍失败时提示并提供重试按钮', failedAt !== null && /重新打开摄像头/.test(overlay), failedAt !== null ? `${failedAt.toFixed(1)}s 停止自动重试；提示「${overlay.split('\n')[0]}」` : '未进入失败状态');
+      record('lifecycle/中断期间撤下旧指令', waitingText === '等摄像头恢复', `指令区「${waitingText}」`);
+      await page.evaluate(() => (window.__camBlocked = false));
+      await page.getByRole('button', { name: '重新打开摄像头' }).click();
+      const back3 = await waitAttr('recoveries', '3', 6000);
+      record('lifecycle/点重试后恢复', back3 !== null && (await page.locator('.g-interrupt').isHidden()), back3 !== null ? `${back3.toFixed(1)}s 恢复` : '未恢复');
+
+      // 4. 达标开始计时的瞬间切到后台，2.5 秒后回来
+      await page.evaluate(() => {
+        const flash = document.querySelector('.g-flash');
+        window.__burstAt = null;
+        new MutationObserver(() => {
+          if (flash.classList.contains('go') && window.__burstAt === null) window.__burstAt = performance.now();
+        }).observe(flash, { attributes: true });
+      });
+      pitchNow = targetPitch;
+      await page.evaluate(
+        () =>
+          new Promise((resolve) => {
+            const btn = document.querySelector('.shutter');
+            const poll = () => {
+              if (btn.classList.contains('ready')) {
+                window.__setVisibility('hidden');
+                resolve(null);
+              } else requestAnimationFrame(poll);
+            };
+            poll();
+          }),
+      );
+      await page.waitForTimeout(2500);
+      const hidden = await page.evaluate(() => ({ burst: window.__burstAt, hash: location.hash, wake: { ...window.__wake } }));
+      record('lifecycle/后台期间不连拍、常亮锁被系统释放', hidden.burst === null && hidden.hash.startsWith('#/guide') && hidden.wake.active === 0, `连拍 ${hidden.burst === null ? '无' : '有'}；持有常亮锁 ${hidden.wake.active}`);
+      const visibleAt = await page.evaluate(() => {
+        window.__setVisibility('visible');
+        return performance.now();
+      });
+      await page.waitForTimeout(200);
+      const resumed = await page.evaluate(() => ({ ...window.__wake }));
+      record('lifecycle/回到前台重新申请常亮锁', resumed.requests === 2 && resumed.active === 1, `共申请 ${resumed.requests} 次，持有 ${resumed.active}`);
+      await watch(page, 10000, (s) => s.hash.startsWith('#/review'));
+      const after = await page.evaluate(() => ({ burst: window.__burstAt, wake: { ...window.__wake } }));
+      const delay = after.burst === null ? null : after.burst - visibleAt;
+      record('lifecycle/回来后重新保持满 600ms 才连拍', delay !== null && delay >= 580, delay !== null ? `回到前台 ${Math.round(delay)}ms 后连拍` : '未连拍');
+      record('lifecycle/离开取景页释放常亮锁', after.wake.active === 0, `持有 ${after.wake.active}`);
+    } finally {
+      clearInterval(stream);
+    }
+  });
+  record('lifecycle/无页面错误', errors.length === 0, errors.join('; ') || '无');
+}
+
+const SCENARIOS = { 'sim-autopilot': simAutopilot, 'site-pan': sitePan, 'site-off': siteOff, 'practice-sensor': practiceSensor, lifecycle };
 
 prepareFixtures();
 const pw = await loadPlaywright();

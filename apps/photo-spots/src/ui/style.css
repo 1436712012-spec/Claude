@@ -179,6 +179,15 @@ body[data-page='guide'] { overflow: hidden; }
 /* left:50% 的绝对定位元素默认只能收缩到容器一半宽，max-content 让短句保持一行、长句在 88% 处换行 */
 .g-toast { position: absolute; left: 50%; top: 14px; transform: translate(-50%, -8px); width: max-content; max-width: min(88%, 440px); line-height: 1.5; padding: 8px 14px; border-radius: 14px; background: rgba(0, 0, 0, 0.66); backdrop-filter: blur(8px); font-size: 13px; opacity: 0; transition: 0.25s; pointer-events: none; text-align: center; }
 .g-toast.on { opacity: 1; transform: translate(-50%, 0); }
+.g-interrupt { position: absolute; inset: 0; z-index: 6; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; background: rgba(5, 7, 12, 0.72); backdrop-filter: blur(10px) saturate(0.6); }
+.g-interrupt[hidden] { display: none; }
+.g-interrupt p { max-width: 300px; margin: 0; line-height: 1.6; }
+.g-interrupt .spin { width: 44px; height: 44px; border-radius: 50%; border: 3px dashed var(--mint, #6ee7c8); animation: g-spin 1.6s linear infinite; }
+.g-interrupt button { display: none; }
+.g-interrupt.failed .spin { animation: none; border-style: solid; border-color: var(--mute); opacity: 0.6; }
+.g-interrupt.failed button { display: inline-flex; }
+@keyframes g-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .g-interrupt .spin { animation-duration: 6s; } }
 .gate { position: absolute; inset: 0; display: grid; place-content: center; gap: 12px; text-align: center; padding: 24px; background: rgba(5, 7, 12, 0.85); }
 .gate p { color: var(--mute); max-width: 320px; }
 .g-panel { background: var(--bg); padding: 10px 14px; padding-bottom: max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); display: grid; gap: 10px; max-height: 46dvh; overflow-y: auto; }
