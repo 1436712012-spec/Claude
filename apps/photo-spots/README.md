@@ -74,10 +74,12 @@ npm run dev      # http://localhost:5173
 
 | 指标 | 全部在主线程 | 两个 Worker |
 |---|---|---|
-| 主线程每帧耗时 p95 | 146.9 ms | 5.5 ms |
-| 画面帧间隔 p95（requestAnimationFrame） | 150 ms | 17 ms |
-| 稳定取景期间超过 50 ms 的帧 | 40 | 0 |
-| 模型加载预热期间的主线程长任务 | 63 次，共 10.5 秒（最长 3.0 秒） | 0 |
+| 主线程每帧耗时 p95 | 175.8 ms | 4.9 ms |
+| 稳定取景时的画面帧率 | 8.4 帧/秒 | 60.2 帧/秒 |
+| 画面帧间隔 p95（requestAnimationFrame） | 183 ms | 17 ms |
+| 稳定取景期间超过 50 ms 的帧 | 37 | 0 |
+| 模型加载预热期间的主线程长任务 | 56 次，共 10.7 秒（最长 3.5 秒） | 0 |
+| 模型加载预热期间最长的一帧 | 3533 ms | 133 ms |
 
 生产构建（`vite build`）下人体检测同样在 Worker 里运行，主线程每帧耗时 p95 为 6.2 ms。
 
@@ -101,7 +103,7 @@ npm run replay -- a.pstrace b.pstrace --json out.json --steps
 
 ```bash
 npm run verify   # 类型检查 + 单元测试（146 项）
-npm run e2e      # 端到端（8 个场景），需要 ffmpeg、curl 与 Playwright
+npm run e2e      # 端到端（8 个场景、57 项），需要 ffmpeg、curl 与 Playwright
 ```
 
 单元测试覆盖几何换算、太阳位置与光线窗口、时区、链接解析、对齐与视觉里程计、取景方向融合、引导指令与会话，以及闭环：让一个「只会照做、手会抖」的虚拟游客跟着指令操作，所有机位卡都必须收敛到自动连拍。这一轮新增的部分：
