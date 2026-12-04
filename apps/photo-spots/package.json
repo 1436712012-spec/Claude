@@ -1,0 +1,25 @@
+{
+  "name": "photo-spots",
+  "private": true,
+  "version": "0.1.0",
+  "description": "最美拍照打卡点 M0 体验原型：机位卡 + 实时取景引导 + 拍后复盘",
+  "type": "module",
+  "scripts": {
+    "assets": "node scripts/assets.mjs",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test test/*.test.ts",
+    "e2e": "node e2e/run.mjs",
+    "verify": "npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "typescript": "5.9.3",
+    "vite": "8.3.8"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "0.10.35"
+  }
+}

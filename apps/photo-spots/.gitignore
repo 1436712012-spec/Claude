@@ -1,0 +1,8 @@
+node_modules/
+dist/
+# 由 npm run assets 生成：MediaPipe 的 wasm 运行时与人体检测模型，体积大且可复现
+public/mediapipe/
+public/models/
+# 端到端验证的产物与下载的测试素材
+e2e/out/
+e2e/fixtures/
