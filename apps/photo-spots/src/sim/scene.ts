@@ -669,7 +669,8 @@ export function drawScene(ctx: CanvasRenderingContext2D, w: number, h: number, c
   // 地砖缝 / 碎石纹：锚定在世界坐标里的横线，给近景提供透视参照
   ctx.strokeStyle = css(mix(mix(surface, hex('#000000'), 0.15), hex('#202024'), dark * 0.85), 0.8);
   ctx.lineWidth = 1;
-  for (let f = 2; f < scene.ground.edge; f += 2) strokeRuns(ctx, projectPolyline(view, [groundPoint(F, f, -60), groundPoint(F, f, 60)]));
+  // 参考轮廓里不要地砖缝：等间距的重复纹理会让画面对齐找到「错一格」的假匹配
+  if (!plain) for (let f = 2; f < scene.ground.edge; f += 2) strokeRuns(ctx, projectPolyline(view, [groundPoint(F, f, -60), groundPoint(F, f, 60)]));
 
   if (scene.railing) drawRailing(k, scene.railing);
 
