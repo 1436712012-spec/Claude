@@ -10,10 +10,12 @@ import type { VirtualWorld } from '../src/engine/shot.ts';
 import { buildTarget, cameraForSpec, observeWorld } from '../src/engine/shot.ts';
 import { initialWorld, stepWorld } from '../src/engine/autopilot.ts';
 import { subjectMetrics } from '../src/engine/pose.ts';
-import { BUND } from '../src/data/spots.ts';
+import { BUND, SPOTS } from '../src/data/spots.ts';
 
 const near = (a: number, b: number, tol: number, msg = '') => assert.ok(Math.abs(a - b) <= tol, `${msg} 期望 ${b}±${tol}，实际 ${a}`);
 const cards = BUND.cards;
+/** 全部景点的机位卡：新增景点时自动纳入构图与闭环检查 */
+const allCards = SPOTS.flatMap((s) => s.cards);
 const skyline = cards.find((c) => c.id === 'skyline')!;
 const longLegs = cards.find((c) => c.id === 'long-legs')!;
 const sunrise = cards.find((c) => c.id === 'sunrise')!;
@@ -35,8 +37,8 @@ const observe = (w: VirtualWorld, extra: Partial<Observation> = {}) => ({
 const withCamera = (w: VirtualWorld, cam: Partial<VirtualWorld['camera']>): VirtualWorld => ({ ...w, camera: { ...w.camera, ...cam } });
 const withSubject = (w: VirtualWorld, s: Partial<NonNullable<VirtualWorld['subject']>>): VirtualWorld => ({ ...w, subject: { ...w.subject!, ...s } });
 
-test('机位卡：三张卡的目标人形都完整落在画面内（头顶留白、脚不被裁）', () => {
-  for (const card of cards) {
+test('机位卡：所有景点的目标人形都完整落在画面内（头顶留白、脚不被裁）', () => {
+  for (const card of allCards) {
     const t = buildTarget(card.spec);
     assert.ok(t.subject, card.id);
     assert.ok(t.subject!.top > 0.04 && t.subject!.bottom < 0.97, `${card.id}: ${t.subject!.top} ~ ${t.subject!.bottom}`);
@@ -289,7 +291,7 @@ function runLoop(target: ShotTarget, world0: VirtualWorld, opts: { trusted: bool
   return { t: null, keys, world, a: null };
 }
 
-for (const card of cards) {
+for (const card of allCards) {
   test(`闭环：机位卡「${card.title}」——从「横竖拿反、方向偏、手机歪、人未入画」出发，照指令操作能触发自动连拍`, () => {
     const target = buildTarget(card.spec);
     for (const seed of [1, 2, 3]) {

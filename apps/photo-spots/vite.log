@@ -1,0 +1,8 @@
+
+  VITE v8.3.8  ready in 1710 ms
+
+  ➜  Local:   http://localhost:5173/
+  ➜  Network: http://192.0.2.2:5173/  eth0
+5:39:47 AM [vite] (client) page reload src/sim/scene.ts
+5:39:47 AM [vite] (client) page reload src/data/spots.ts
+5:41:06 AM [vite] changed tsconfig file detected: /home/user/Claude/apps/photo-spots/tsconfig.json - Clearing cache and forcing full-reload to ensure TypeScript is compiled with updated config values.
