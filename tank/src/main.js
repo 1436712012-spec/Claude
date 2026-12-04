@@ -18,6 +18,7 @@ if (params.has('fx')) settings.fx = +params.get('fx');
 const renderer = new Renderer(glCanvas);
 const input = new Input(window);
 const isTouch = input.touch.enabled;
+if (settings.reduceFlash === null || settings.reduceFlash === undefined) settings.reduceFlash = isTouch;
 if (!settings.ctrl) settings.ctrl = settings.autoFire ? 'auto' : (isTouch ? 'auto' : 'manual');
 if (params.has('auto')) settings.ctrl = params.get('auto') === '0' ? 'manual' : params.get('auto') === 'assist' ? 'assist' : 'auto';
 const audio = new AudioEngine(settings);
@@ -26,7 +27,7 @@ const hud = new Hud(hudCanvas);
 hud.showFps = params.has('fps');
 
 // quality / adaptive resolution ---------------------------------------------------------------
-let renderScale = isTouch ? 0.75 : 1, adaptEma = 16.7, adaptCount = 0;
+let renderScale = isTouch ? 0.75 : 1, adaptEma = 16.7, adaptCount = 0, lastAdapt = 0;
 const QUALITY = { low: 0.6, med: 0.8, high: 1 };
 function applySize() {
   const cssW = innerWidth, cssH = innerHeight;
@@ -38,7 +39,8 @@ function applySize() {
   hud.resize(cssW, cssH, Math.min(dpr, 2));
   game.resizeCamera(cssW, cssH);
 }
-addEventListener('resize', applySize);
+let resizeTimer = 0;
+addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(applySize, 180); });
 applySize();
 
 // state / menus ---------------------------------------------------------------------------------
@@ -100,6 +102,7 @@ input.onPointer = (e) => {
   else if ((game.state === 'over' && game.overT > 1.5) || game.state === 'win') begin();
 };
 input.onPause = () => setPaused(game.state === 'play');
+for (const ev of ['touchend', 'click', 'keydown']) addEventListener(ev, () => audio.init(), { passive: true });
 document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
 addEventListener('blur', () => setPaused(true));
 
@@ -127,10 +130,11 @@ function frame(now) {
   frameEma += (dt * 1000 - frameEma) * 0.05;
   hud.fps = 1000 / frameEma;
   if (settings.quality === 'auto' && game.state !== 'paused' && !params.has('noadapt')) {
-    if (++adaptCount > 90) {
+    // only ever step resolution DOWN, at most every 5 s and not during the first seconds (shader warm-up):
+    // repeated up/down resizes were the main source of flicker on tablets
+    if (++adaptCount > 90 && now > 4000 && now - lastAdapt > 5000) {
       adaptCount = 0;
-      if (frameEma > 21 && renderScale > 0.55) { renderScale = Math.max(0.55, renderScale - 0.1); applySize(); game.fx.auto = clamp(renderScale + 0.15, 0.45, 1); }
-      else if (frameEma < 14 && renderScale < 1) { renderScale = Math.min(1, renderScale + 0.05); applySize(); game.fx.auto = clamp(renderScale + 0.15, 0.45, 1); }
+      if (frameEma > 24 && renderScale > 0.55) { renderScale = Math.max(0.55, renderScale - 0.1); lastAdapt = now; applySize(); game.fx.auto = clamp(renderScale + 0.15, 0.45, 1); }
     }
   }
   frames++;

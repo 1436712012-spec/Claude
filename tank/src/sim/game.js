@@ -16,7 +16,7 @@ import { SH } from '../gfx/shapes.js';
 
 import { WORLD_W, TOWN_X, WAVES } from '../data/consts.js';
 export { WORLD_W, TOWN_X, WAVES };
-const B = [2, 3, 4, 5, 6, 7, 8, 10], S = [3, 5, 6, 7, 9, 10, 12, 14], D = [0, 1, 3, 4, 5, 6, 8, 10];
+const B = [2, 3, 3, 4, 5, 5, 6, 7], S = [3, 4, 5, 6, 7, 8, 9, 10], D = [0, 1, 2, 3, 3, 4, 5, 6];
 const NAMES = ['黄昏', '暮色', '入夜', '深夜', '午夜', '夜半', '拂晓前', '黎明'];
 
 export class Game {
@@ -176,6 +176,15 @@ export class Game {
     t.hp = Math.min(t.hpMax, t.hp + 30);
     this.banner = { text: '第 ' + W.n + ' 波 · 肃清', sub: '灯火 ' + this.town.litCount + ' / ' + this.town.houses.length, t: 0, life: 3.4 };
     this.score += this.town.litCount * 100;
+    // forgiveness: one dark house is rebuilt and relit after every cleared wave
+    const dead = this.town.houses.find((h) => !h.alive);
+    if (dead) {
+      dead.alive = true; dead.hp = dead.maxHp; dead.rubble = null; dead.smolder = 0;
+      const gy = this.terrain.heightAt(dead.x);
+      this.fx.text(dead.x, gy + dead.h + 60, '灯火重燃', '#ffd27a', 26, 1.8);
+      this.fx.ring(dead.x, gy + dead.h * 0.5, 10, 160, 4, 0.6, [1, 0.75, 0.35], 2);
+      this.fx.light(dead.x, gy + dead.h * 0.5, 60, 300, [1, 0.7, 0.35], 4, 1.2);
+    }
     if (W.n < WAVES) {
       if (this.bot) this._botPick(); // attract mode / hands-free runs: choose silently, never leave the title state
       else { this.pickStart = false; this.openPick(); }

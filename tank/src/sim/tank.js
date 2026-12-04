@@ -17,7 +17,7 @@ export class Tank {
     this.ang = 0; this.f = 1;
     this.barrelAng = 0.15; this.aimX = this.x + 300; this.aimY = this.y + 100;
     this.recoil = 0; this.recoilV = 0;
-    this.hp = 100; this.hpMax = 100; this.invuln = 0; this.hitFlash = 0; this.lastHurt = -10;
+    this.hp = 150; this.hpMax = 150; this.recent = 0; this.invuln = 0; this.hitFlash = 0; this.lastHurt = -10;
     this.charging = false; this.charge = 0; this.tier = 0; this.prevFire = false; this.cd = 0;
     this.mgCd = 0; this.heat = 0; this.overheat = false; this.mgShots = 0;
     this.missileCd = 0;
@@ -45,6 +45,7 @@ export class Tank {
     if (this.dead) { this.deadT += dt; return; }
     this.cd = Math.max(0, this.cd - dt);
     this.invuln = Math.max(0, this.invuln - dt);
+    this.recent = Math.max(0, this.recent - 22 * dt);
     this.hitFlash = Math.max(0, this.hitFlash - dt * 5);
     this.missileCd = Math.max(0, this.missileCd - dt);
     this.mgCd = Math.max(0, this.mgCd - dt);

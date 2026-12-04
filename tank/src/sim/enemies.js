@@ -50,6 +50,8 @@ function enemyBullet(w, e, tx, ty, speed = 540) {
 }
 /** danmaku: aimed fan or full ring of slow, big, clearly visible bullets */
 function barrage(w, e, ring) {
+  if (w.time - (w.lastBarrage ?? -9) < 1.3 || Math.abs(e.x - w.camera.x) > w.camera.halfW) return false;
+  w.lastBarrage = w.time;
   const t = w.tank, n = ring ? 14 : 7, base = ring ? Math.random() * 6.28 : Math.atan2(t.y + 36 - e.y, t.x - e.x);
   for (let i = 0; i < n; i++) {
     const a = ring ? base + i / n * 6.283 : base + (i - (n - 1) / 2) * 0.17;
@@ -59,6 +61,7 @@ function barrage(w, e, ring) {
   w.fx.glow(e.x, e.y, 36, 0.14, [1, 0.25, 0.45], 3);
   w.fx.ring(e.x, e.y, 6, 60, 3, 0.3, [1, 0.3, 0.5], 2);
   w.sfx('ebullet', e.x, {});
+  return true;
 }
 
 export function updateEnemies(w, dt) {
@@ -79,7 +82,7 @@ export function updateEnemies(w, dt) {
       e.rot = damp(e.rot, Math.cos(e.t * 0.9 + e.phase) * 0.03 * e.dir, 4, edt);
       e.bombCd -= edt;
       e.fireCd = (e.fireCd ?? 2.5) - edt;
-      if (e.fireCd <= 0 && Math.abs(e.x - tank.x) < 800 && tank.y < e.y) { barrage(w, e, w.wave.n >= 3 && Math.random() < 0.4); e.fireCd = 3.2 - Math.min(1.4, w.wave.n * 0.18); }
+      if (e.fireCd <= 0 && Math.abs(e.x - tank.x) < 800 && tank.y < e.y) { e.fireCd = barrage(w, e, w.wave.n >= 3 && Math.random() < 0.35) ? 3.6 - Math.min(1.2, w.wave.n * 0.15) : 0.5; }
       if (e.bombs > 0 && e.bombCd <= 0) {
         const gh = T.heightAt(e.x), fall = Math.sqrt(2 * Math.max(40, e.y - gh - 30) / BOMB_G);
         const ix = e.x + e.vx * 0.9 * fall;
@@ -251,7 +254,7 @@ export function updateEnemyShots(w, dt) {
       w.sfx('explosion', b.x, { size: 1.0 });
       w.town.blast(w, b.x, y, 82, 60);
       const d = Math.hypot(tank.x - b.x, tank.y + 30 - y);
-      if (d < 120) hurtTank(w, 28 * (1 - d / 125) + 4, b.x, y + 10);
+      if (d < 120) hurtTank(w, 18 * (1 - d / 125) + 3, b.x, y + 10);
       w.bombs.splice(i, 1);
     }
   }
@@ -260,7 +263,7 @@ export function updateEnemyShots(w, dt) {
     b.life -= dt; b.x += b.vx * dt; b.y += b.vy * dt;
     let dead = b.life <= 0;
     if (Math.hypot(b.x - tank.x, b.y - (tank.y + 30)) < 50 && !tank.dead) {
-      hurtTank(w, 4, b.x, b.y); dead = true;
+      hurtTank(w, b.big ? 2.5 : 3.5, b.x, b.y); dead = true;
     }
     const gh = T.heightAt(b.x);
     if (b.y < gh) { fx.sparks(b.x, gh, 0, 1, 5, 300, [1, 0.5, 0.2]); fx.dust(b.x, gh, 3, 6, 40); dead = true; }

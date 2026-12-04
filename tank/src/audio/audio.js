@@ -2,6 +2,7 @@
  * Fully procedural audio (no sample files): layered cannon/explosion synthesis, generated convolution
  * reverb, stereo panning from world position, and an intensity-driven synthwave score.
  */
+import { Music } from './music.js';
 const rr = (a, b) => a + Math.random() * (b - a);
 const NOTE = (n) => 440 * Math.pow(2, (n - 69) / 12);
 
@@ -15,8 +16,9 @@ export class AudioEngine {
     this.nextT = 0;
   }
 
+  /** must be called from a user-gesture handler (touchend / click / keydown) for iOS Safari */
   init() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    if (this.ctx) { if (this.ctx.state !== 'running') this.ctx.resume(); this._unlock(); return; }
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
@@ -67,8 +69,14 @@ export class AudioEngine {
       this.windSrc.connect(this.windF); this.windF.connect(this.windG); this.windG.connect(this.sfx); this.windSrc.start();
       this.applyVolume();
       this.nextT = ctx.currentTime + 0.1;
-      this.timer = setInterval(() => this._music(), 30);
+      this.music = new Music(this);
+      this.timer = setInterval(() => this.music.tick(), 30);
+      this._unlock();
     } catch (e) { console.warn('audio init failed', e); this.ctx = null; }
+  }
+  _unlock() {
+    // iOS: play a 1-sample silent buffer inside the gesture to fully unlock output
+    try { const b = this.ctx.createBuffer(1, 1, 22050), src = this.ctx.createBufferSource(); src.buffer = b; src.connect(this.ctx.destination); src.start(0); } catch (e) { /* ignore */ }
   }
   applyVolume() {
     if (!this.ctx) return;
@@ -250,70 +258,7 @@ export class AudioEngine {
     const enemies = g.enemies.length;
     const target = Math.min(1, enemies * 0.12 + g.combo.n * 0.04 + g.combo.odBlend * 0.5 + (g.state === 'title' ? 0.35 : 0));
     this.intensity += (target - this.intensity) * Math.min(1, dt * 0.8);
-  }
-
-  _music() {
-    const ctx = this.ctx;
-    if (!ctx || ctx.state !== 'running' || this.set.music <= 0.001) { if (ctx) this.nextT = Math.max(this.nextT, ctx.currentTime); return; }
-    const spb = 60 / 108 / 4; // 16th
-    while (this.nextT < ctx.currentTime + 0.14) {
-      this._step(this.mstep, this.nextT);
-      this.mstep++; this.nextT += spb;
-    }
-  }
-  _step(s, t) {
-    const I = this.intensity;
-    const bar = Math.floor(s / 16) % 4, st = s % 16;
-    const roots = [45, 41, 48, 43];       // A F C G (low)
-    const chords = [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 4, 7]];
-    const minor = [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 4, 7]];
-    const root = roots[bar], ch = minor[bar];
-    // bass
-    if (st % 2 === 0) {
-      const f = NOTE(root + (st === 6 || st === 14 ? 12 : 0));
-      const o = ctx0(this.ctx, 'sawtooth', f, t, 0.2);
-      const filt = this.ctx.createBiquadFilter(); filt.type = 'lowpass'; filt.frequency.value = 260 + I * 900; filt.Q.value = 4;
-      const g = this.ctx.createGain(); this._env(g, t, 0.004, 0.2, 0.35);
-      o.connect(filt); filt.connect(g); g.connect(this.musicBus);
-    }
-    // arp
-    if (I > 0.08 || st % 4 === 0) {
-      const idx = [0, 1, 2, 1, 0, 2, 1, 2][st % 8];
-      const n = root + 24 + ch[idx % 3] + (st % 8 === 7 ? 12 : 0);
-      const o = ctx0(this.ctx, 'square', NOTE(n), t, 0.18);
-      const filt = this.ctx.createBiquadFilter(); filt.type = 'lowpass'; filt.frequency.value = 900 + I * 3200;
-      const g = this.ctx.createGain(); this._env(g, t, 0.003, 0.17, 0.055 + I * 0.05);
-      o.connect(filt); filt.connect(g); g.connect(this.musicBus); g.connect(this.delay);
-    }
-    // pad on bar start
-    if (st === 0) {
-      for (const c of ch) {
-        for (const det of [-6, 6]) {
-          const o = ctx0(this.ctx, 'sawtooth', NOTE(root + 24 + c), t, 2.0); o.detune.value = det;
-          const filt = this.ctx.createBiquadFilter(); filt.type = 'lowpass'; filt.frequency.value = 700 + I * 900;
-          const g = this.ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.02, t + 0.5); g.gain.linearRampToValueAtTime(0.0001, t + 2.2);
-          o.connect(filt); filt.connect(g); g.connect(this.musicBus);
-        }
-      }
-    }
-    // drums with intensity
-    if (I > 0.2 && st % 4 === 0) {
-      const o = ctx0(this.ctx, 'sine', 130, t, 0.2); o.frequency.exponentialRampToValueAtTime(38, t + 0.16);
-      const g = this.ctx.createGain(); this._env(g, t, 0.002, 0.2, 0.5 * Math.min(1, I + 0.2));
-      o.connect(g); g.connect(this.musicBus);
-    }
-    if (I > 0.4 && st % 4 === 2) {
-      const s2 = this.ctx.createBufferSource(); s2.buffer = this.noiseBuf;
-      const f = this.ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 7000;
-      const g = this.ctx.createGain(); this._env(g, t, 0.001, 0.05, 0.08);
-      s2.connect(f); f.connect(g); g.connect(this.musicBus); s2.start(t, Math.random()); s2.stop(t + 0.08);
-    }
-    if (I > 0.6 && st % 8 === 4) {
-      const s2 = this.ctx.createBufferSource(); s2.buffer = this.noiseBuf;
-      const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1800; f.Q.value = 0.7;
-      const g = this.ctx.createGain(); this._env(g, t, 0.001, 0.12, 0.2);
-      s2.connect(f); f.connect(g); g.connect(this.musicBus); s2.start(t, Math.random()); s2.stop(t + 0.15);
-    }
+    this.titleMode = g.state === 'title';
   }
 }
 

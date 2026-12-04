@@ -16,7 +16,7 @@ export class Town {
       const x = cx + (i - (N - 1) / 2) * 130 + rng.range(-14, 14);
       const wd = rng.range(58, 80), ht = rng.range(46, 72);
       this.houses.push({
-        x, w: wd, h: ht, hp: 100, maxHp: 100, alive: true, wall: rng.pick(WALLS), roofH: rng.range(22, 34), flat: rng.chance(0.25),
+        x, w: wd, h: ht, hp: 130, maxHp: 130, alive: true, wall: rng.pick(WALLS), roofH: rng.range(22, 34), flat: rng.chance(0.25),
         cols: Math.max(2, Math.floor(wd / 22)), seed: rng.next() * 100, winCol: rng.pick(WIN_COLS), hurt: 0, rubble: null, smolder: 0, chim: rng.chance(0.6),
       });
     }

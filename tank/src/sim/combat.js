@@ -73,7 +73,10 @@ export function splash(w, x, y, R, dmg, o = {}) {
 export function hurtTank(w, dmg, x, y) {
   const t = w.tank;
   if (t.dead || t.invuln > 0 || w.state !== 'play') return;
-  t.hp -= dmg; t.invuln = 0.18; t.hitFlash = 1;
+  // damage buffer: past 25 damage in a short window, further hits only do 35% (no sudden one-shot deaths)
+  if (t.recent > 25) dmg *= 0.35;
+  t.recent = (t.recent || 0) + dmg;
+  t.hp -= dmg; t.invuln = 0.35; t.hitFlash = 1;
   const fx = w.fx;
   fx.hurt = Math.min(1, fx.hurt + dmg / 40);
   fx.sparks(x, y, x - t.x, y - t.y, 14, 420, [1, 0.8, 0.4]);

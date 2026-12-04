@@ -1,5 +1,5 @@
 const KEY = 'nightwatch-flak-settings-v1';
-export const DEFAULTS = { ctrl: null, fx: 1, shake: 1, bloom: 1, rays: 1, reduceFlash: false, numbers: true, volume: 0.8, music: 0.5, quality: 'auto' };
+export const DEFAULTS = { ctrl: null, fx: 1, shake: 1, bloom: 1, rays: 1, reduceFlash: null, numbers: true, volume: 0.8, music: 0.65, quality: 'auto' };
 
 export function loadSettings() {
   const s = { ...DEFAULTS };
