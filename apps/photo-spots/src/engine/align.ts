@@ -267,6 +267,35 @@ function parabolicOffset(cm: number, c0: number, cp: number, h: number): number 
   return Math.max(-1, Math.min(1, (0.5 * (cm - cp)) / denom)) * h;
 }
 
+/** 粗搜用的参考点数：从数百个边缘点中等间隔抽取，候选位置的代价排序与用全部点基本一致 */
+const COARSE_POINTS = 220;
+/** 粗搜之后用全部参考点复查的候选数：取互不相邻的几个，抽样带来的排序误差或重复结构让粗搜选错时，真正的最优解仍有机会 */
+const COARSE_SEEDS = 8;
+const coarseCache = new WeakMap<Float32Array, Float32Array>();
+
+function coarseSubset(ref: Float32Array): Float32Array {
+  const n = ref.length / 2;
+  if (n <= COARSE_POINTS) return ref;
+  const hit = coarseCache.get(ref);
+  if (hit) return hit;
+  // 边缘点本身按扫描顺序均匀抽样过，再等间隔抽取仍保持空间上的均匀
+  const out = new Float32Array(COARSE_POINTS * 2);
+  const stride = n / COARSE_POINTS;
+  for (let k = 0; k < COARSE_POINTS; k++) {
+    const i = Math.floor(k * stride);
+    out[2 * k] = ref[2 * i];
+    out[2 * k + 1] = ref[2 * i + 1];
+  }
+  coarseCache.set(ref, out);
+  return out;
+}
+
+/**
+ * 由粗到细的搜索。逐帧都要跑，手机上的耗时直接决定画面是否卡顿：
+ * 1. 粗搜：原步长（约 2 像素）网格、抽样的参考点，覆盖全部平移与缩放；
+ * 2. 复查：最好的几个互不相邻的候选，用全部参考点在邻域内重算；
+ * 3. 细化：一个像素步长 + 更细的缩放；最后亚像素。
+ */
 export function alignEdges(ref: Float32Array, live: LiveEdges, opts: AlignOptions = {}): AlignResult {
   const maxShift = opts.maxShift ?? 0.25;
   const scales = opts.scales ?? [0.88, 0.94, 1, 1.06, 1.13];
@@ -274,18 +303,51 @@ export function alignEdges(ref: Float32Array, live: LiveEdges, opts: AlignOption
   if (ref.length < 20) return { dx: 0, dy: 0, scale: 1, score: 0, confidence: 0 };
   const stepX = 2 / live.w;
   const stepY = 2 / live.h;
-  const costs: number[] = [];
-  let best = { dx: 0, dy: 0, s: 1, c: Infinity };
-  for (const s of scales) {
-    for (let dy = -maxShift; dy <= maxShift + 1e-9; dy += stepY) {
-      for (let dx = -maxShift; dx <= maxShift + 1e-9; dx += stepX) {
-        const c = chamferCost(ref, live, dx, dy, s, cap);
-        costs.push(c);
-        if (c < best.c) best = { dx, dy, s, c };
+
+  // 第一层：原步长网格、抽样的参考点，覆盖全部平移与缩放。
+  // 网格不能放粗：步长 4 像素时最优解离最近格点可达 2 像素，代价被抬高近半，会输给对上别处的错误位置。
+  // 每帧都要跑，代价存在定长数组里、位置由下标推出，避免每次分配上千个对象
+  const sub = coarseSubset(ref);
+  const nx = Math.floor((2 * maxShift) / stepX + 1e-9) + 1;
+  const ny = Math.floor((2 * maxShift) / stepY + 1e-9) + 1;
+  const plane = nx * ny;
+  const grid = new Float64Array(plane * scales.length);
+  for (let si = 0; si < scales.length; si++) {
+    for (let iy = 0; iy < ny; iy++) {
+      for (let ix = 0; ix < nx; ix++) {
+        grid[si * plane + iy * nx + ix] = chamferCost(sub, live, -maxShift + ix * stepX, -maxShift + iy * stepY, scales[si], cap);
       }
     }
   }
-  // 细化：一个像素步长 + 更细的缩放
+  // 置信度里的「中位代价」：同一搜索空间、抽样参考点的代价，是全量中位数的无偏估计
+  const sorted = grid.slice().sort();
+  const median = sorted[sorted.length >> 1];
+
+  // 第二层：互不相邻的最优几个候选，用全部参考点在 3×3 邻域内复查
+  let best = { dx: 0, dy: 0, s: 1, c: Infinity };
+  for (let k = 0; k < COARSE_SEEDS; k++) {
+    let bi = -1;
+    for (let i = 0; i < grid.length; i++) if (grid[i] < (bi < 0 ? Infinity : grid[bi])) bi = i;
+    if (bi < 0 || grid[bi] === Infinity) break;
+    const si = Math.floor(bi / plane);
+    const iy = Math.floor((bi % plane) / nx);
+    const ix = bi % nx;
+    // 选中后把它和同一缩放下的相邻格划掉，下一个种子必须来自别处
+    for (let y = Math.max(0, iy - 1); y <= Math.min(ny - 1, iy + 1); y++)
+      for (let x = Math.max(0, ix - 1); x <= Math.min(nx - 1, ix + 1); x++) grid[si * plane + y * nx + x] = Infinity;
+    // 邻域不出网格：画面外的点惩罚很轻，越过搜索范围的位置会因为「把内容移出画面」而显得更便宜
+    const s0 = scales[si];
+    for (let y = Math.max(0, iy - 1); y <= Math.min(ny - 1, iy + 1); y++) {
+      for (let x = Math.max(0, ix - 1); x <= Math.min(nx - 1, ix + 1); x++) {
+        const dx = -maxShift + x * stepX;
+        const dy = -maxShift + y * stepY;
+        const c = chamferCost(ref, live, dx, dy, s0, cap);
+        if (c < best.c) best = { dx, dy, s: s0, c };
+      }
+    }
+  }
+
+  // 第三层：一个像素步长 + 更细的缩放
   const fine = { ...best };
   for (const ds of [-0.02, -0.01, 0, 0.01, 0.02]) {
     for (let ky = -2; ky <= 2; ky++) {
@@ -308,8 +370,6 @@ export function alignEdges(ref: Float32Array, live: LiveEdges, opts: AlignOption
     fine.dx += ox;
     fine.dy += oy;
   }
-  costs.sort((a, b) => a - b);
-  const median = costs[costs.length >> 1];
   const score = Math.max(0, 1 - fine.c / cap);
   // 置信度 = 「贴合得够好」×「最优解足够突出」。只看突出程度会被随机纹理骗过（总能凑出一个相对最好的位置），
   // 只看贴合度则在纹理密集的画面里虚高。阈值（0.6 / 0.25 / 0.35）由合成场景测试标定，真机需实测复核。
