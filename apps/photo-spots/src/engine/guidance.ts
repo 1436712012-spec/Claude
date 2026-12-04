@@ -82,6 +82,11 @@ export interface Observation {
   align: AlignResult | null;
   /** 现场模式下与机位的距离；演示/模拟模式为 null */
   toStand: { meters: number; bearing: number; accuracy: number; radius: number } | null;
+  /**
+   * 就地练习：人不在景点，背景本来就和参考不同，不要求取景方向对上参考；
+   * 有传感器时仍检查俯仰（低角度仰拍这类角度练的就是它），没有传感器时方向一项不参与评估。
+   */
+  practice?: boolean;
 }
 
 export type FactorKey = 'orientation' | 'arrive' | 'aim' | 'level' | 'subject' | 'place' | 'size' | 'height' | 'pose';
@@ -212,8 +217,10 @@ export function assess(target: ShotTarget, obs: Observation): Assessment {
 
   // —— 取景方向：画面对齐优先，其次可信的罗盘 + 陀螺仪 ——
   let aimError: Assessment['aimError'] = null;
-  const align = obs.align && obs.align.confidence >= ALIGN_MIN_CONFIDENCE ? obs.align : null;
-  if (align) {
+  const align = !obs.practice && obs.align && obs.align.confidence >= ALIGN_MIN_CONFIDENCE ? obs.align : null;
+  if (obs.practice) {
+    if (obs.attitude) aimError = { heading: 0, pitch: target.pitch - obs.attitude.pitch, source: 'sensor' };
+  } else if (align) {
     // 参考内容偏右（dx>0）说明镜头偏左了，要向右转；偏下（dy>0）说明镜头抬得太高，要低头
     aimError = {
       heading: Math.atan((align.dx * aspect) / f) * RAD,
@@ -230,9 +237,9 @@ export function assess(target: ShotTarget, obs: Observation): Assessment {
   if (aimError) {
     const s = Math.min(factorScore(aimError.heading, tol.heading), factorScore(aimError.pitch, tol.pitch));
     const ok = Math.abs(aimError.heading) <= tol.heading && Math.abs(aimError.pitch) <= tol.pitch;
-    put('aim', s, ok, true, `左右差 ${r1(aimError.heading)}°，上下差 ${r1(aimError.pitch)}°`);
+    put('aim', s, ok, true, obs.practice ? `练习俯仰：差 ${r1(aimError.pitch)}°` : `左右差 ${r1(aimError.heading)}°，上下差 ${r1(aimError.pitch)}°`);
   } else {
-    put('aim', 0, false, false, '无法判断');
+    put('aim', 0, false, false, obs.practice ? '就地练习不比对方向' : '无法判断');
   }
 
   // —— 水平 ——
@@ -302,8 +309,8 @@ export function assess(target: ShotTarget, obs: Observation): Assessment {
   const essentialOk =
     orientationOk &&
     get('arrive')!.ok &&
-    get('aim')!.available &&
-    get('aim')!.ok &&
+    // 练习时没有传感器就无从判断方向，也不该因此永远拍不了；现场则必须对上
+    (get('aim')!.available ? get('aim')!.ok : !!obs.practice) &&
     (!get('level')!.available || get('level')!.ok) &&
     (!target.subject || (['subject', 'place', 'size', 'pose'] as const).every((k) => get(k)!.ok)) &&
     (!get('height')?.available || get('height')!.ok);
@@ -396,12 +403,12 @@ function collectInstructions(
   // 大幅偏离时先粗对准，再摆正，再精对准：歪着的画面里很难判断左右
   const coarse = !!aimError && (Math.abs(aimError.heading) > tol.heading * 3 || Math.abs(aimError.pitch) > tol.pitch * 3);
   if (coarse) out.push(...aim);
-  if (!aimError) {
+  if (!aimError && !obs.practice) {
     out.push({
       key: 'aim-search',
       factor: 'aim',
       text: '慢慢转动手机，让画面贴合参考轮廓',
-      detail: obs.attitude ? '罗盘未校准：以画面比对为准' : '没有方向传感器：以画面比对为准',
+      detail: obs.attitude ? '罗盘未校准：以画面比对为准' : '没有方向传感器：转动中比对画面，确认对上后锁定',
       speech: '慢慢转动，对上参考轮廓',
       magnitude: 0.5,
       action: { kind: 'turn', amount: 0 },

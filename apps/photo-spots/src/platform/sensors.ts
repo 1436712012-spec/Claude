@@ -99,9 +99,4 @@ export class OrientationSensor {
     this.calibrated = true;
     this.heading.reset();
   }
-
-  /** 就地演示：把此刻的朝向当作机位卡的目标朝向，用来练习「转、抬、摆正」而不需要身在景点 */
-  anchorTo(targetHeading: number): void {
-    this.calibrate(targetHeading);
-  }
 }

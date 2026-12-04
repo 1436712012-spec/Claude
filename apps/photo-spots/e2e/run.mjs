@@ -1,0 +1,257 @@
+// 端到端验证：真实浏览器（Chromium）+ 伪造摄像头 + CDP 注入方向传感器，跑通四类链路并截图。
+//
+//   sim-autopilot   全部机位卡在模拟现场里由虚拟游客照指令操作，必须在限定时间内触发连拍、进入复盘
+//   site-pan        导入一张真实照片作参考 → 现场模式 → 摄像头画面平移到位：画面对齐 + 视觉里程计锁定方向，
+//                   MediaPipe 识别真实人物，自动连拍进入复盘
+//   site-off        同一参考，摄像头画面始终偏右（在 12% 与 6% 之间摆动后停在 12%）：锁定后必须提示「向左转」约 9°，且不能连拍
+//   practice-sensor 同一参考，就地练习：CDP 注入手机姿态，镜头压低时提示抬高，调到位后连拍
+//
+// 用法：npm run e2e（首次会下载测试照片、用 ffmpeg 生成伪造摄像头视频，存在 e2e/fixtures/，已被 git 忽略）
+// 依赖：ffmpeg、curl；Playwright 优先用项目里安装的，没有时用环境变量 PLAYWRIGHT_MODULE 指定的路径。
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'vite';
+import { SPOTS } from '../src/data/spots.ts';
+import { deviceFromAttitude } from '../src/engine/orientation.ts';
+
+const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+const FIX = join(ROOT, 'e2e/fixtures');
+const OUT = join(ROOT, 'e2e/out');
+// 测试照片：MediaPipe 官方示例图（海边人物，海天线清晰）
+const PHOTO_URL = 'https://storage.googleapis.com/mediapipe-assets/pose.jpg';
+const PHOTO = join(FIX, 'photo/pose.jpg');
+// 固定「此刻」，让光线时间轴、模拟现场的时间可复现
+const NOW = '2026-12-04T15:40:00-05:00';
+
+const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
+
+async function loadPlaywright() {
+  const candidates = ['playwright', process.env.PLAYWRIGHT_MODULE, '/opt/node-tools/node_modules/playwright'].filter(Boolean);
+  const req = createRequire(import.meta.url);
+  for (const c of candidates) {
+    try {
+      return req(c);
+    } catch {
+      // 换下一个候选
+    }
+  }
+  throw new Error('找不到 Playwright：请安装 playwright，或用 PLAYWRIGHT_MODULE 指定路径');
+}
+
+/** 伪造摄像头视频：把照片左右镜像外扩，用移动的窗口模拟转动手机。x 为窗口左缘（像素，120 = 正对参考） */
+function makeVideo(file, xExpr) {
+  if (existsSync(file)) return;
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-loop', '1', '-framerate', '30', '-t', '24', '-i', PHOTO,
+    '-filter_complex', `[0:v]scale=1000:666,format=yuv444p,pad=1240:666:120:0,fillborders=left=120:right=120:mode=mirror,crop=1000:666:'${xExpr}':0,scale=960:640,format=yuvj420p[v]`,
+    '-map', '[v]', '-q:v', '4', '-f', 'mjpeg', file]);
+}
+
+function prepareFixtures() {
+  mkdirSync(join(FIX, 'photo'), { recursive: true });
+  mkdirSync(OUT, { recursive: true });
+  if (!existsSync(PHOTO)) execFileSync('curl', ['-fsSL', '--max-time', '60', '-o', PHOTO, PHOTO_URL]);
+  // 先偏右 12% 停 2 秒，3 秒内转到正对，然后保持
+  makeVideo(join(FIX, 'pan-to-target.mjpeg'), 'if(lt(t,2),240,if(lt(t,5),240-120*(t-2)/3,120))');
+  // 始终没对准：在偏右 12% 与偏右 6% 之间摆一次（提供锁定所需的运动，但不进入 ±3° 容差），然后停在偏右 12%。
+  // 不能让画面经过正对位置：那样应用会在经过时合理地连拍，测不到「锁定后方向不对」的情形
+  makeVideo(join(FIX, 'pan-swing.mjpeg'), 'if(lt(t,2),240,if(lt(t,4.5),240-60*(t-2)/2.5,if(lt(t,7),180+60*(t-4.5)/2.5,240)))');
+}
+
+const results = [];
+function record(name, ok, detail) {
+  results.push({ name, ok, detail });
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}  ${detail}`);
+}
+
+/** 轮询取景页状态：当前指令、总分、融合状态、路由 */
+async function readGuide(page) {
+  return page.evaluate(() => ({
+    hash: location.hash,
+    text: document.querySelector('.instr-text')?.textContent ?? '',
+    score: Number(document.querySelector('.score-num')?.textContent ?? 0),
+    fusion: document.querySelector('.guide')?.getAttribute('data-fusion') ?? '',
+  }));
+}
+
+/** 每 200ms 读一次状态，记录变化，直到 until 返回真或超时；返回时间线 */
+async function watch(page, ms, until) {
+  const t0 = Date.now();
+  const timeline = [];
+  let last = '';
+  while (Date.now() - t0 < ms) {
+    const s = await readGuide(page);
+    const key = `${s.text}|${s.fusion}|${s.hash.split('?')[0]}`;
+    if (key !== last) timeline.push({ t: (Date.now() - t0) / 1000, ...s });
+    last = key;
+    if (until(s, timeline)) break;
+    await page.waitForTimeout(200);
+  }
+  return timeline;
+}
+
+const fmt = (tl) => tl.map((s) => `${s.t.toFixed(1)}s ${s.hash.startsWith('#/review') ? '[复盘]' : `${s.text}（${s.fusion || '-'}）`}`).join(' → ');
+
+async function withBrowser(pw, video, fn) {
+  const args = ['--use-fake-ui-for-media-stream'];
+  if (video) args.push('--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${video}`);
+  const browser = await pw.chromium.launch({ args });
+  const ctx = await browser.newContext({ ...pw.devices['Pixel 7'] });
+  // 方向事件需要传感器权限，无头浏览器默认不授予，不授予时事件里的角度全是 null
+  await ctx.grantPermissions(['camera', 'accelerometer', 'gyroscope', 'magnetometer']);
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  try {
+    await fn(page, ctx, errors);
+  } finally {
+    await browser.close();
+  }
+  return errors;
+}
+
+/** 导入测试照片，返回分析结果里读出的镜头俯仰（度） */
+async function importPhoto(page, base) {
+  await page.goto(`${base}/?t=${encodeURIComponent(NOW)}#/import`);
+  await page.setInputFiles('#ref-file', PHOTO);
+  await page.getByRole('button', { name: '到现场照着拍' }).waitFor({ timeout: 60000 });
+  const text = await page.locator('.import-work').innerText();
+  const horizon = /地平线\s*\n?\s*距顶部 (\d+)%/.exec(text);
+  const pitch = /上仰 ([\d.]+)°/.exec(text);
+  return { text, horizonPct: horizon ? Number(horizon[1]) : null, pitch: pitch ? Number(pitch[1]) : null };
+}
+
+async function simAutopilot(pw, base) {
+  const errors = await withBrowser(pw, null, async (page) => {
+    let seed = 3;
+    for (const spot of SPOTS) {
+      for (const card of spot.cards) {
+        seed += 4;
+        await page.goto(`${base}/?t=${encodeURIComponent(NOW)}#/guide/${card.id}?mode=sim&auto=1&seed=${seed}`);
+        let shot = false;
+        const tl = await watch(page, 60000, (s, all) => {
+          if (!shot && all.length >= 3) shot = true;
+          return s.hash.startsWith('#/review');
+        });
+        const end = tl[tl.length - 1];
+        const reached = end?.hash.startsWith('#/review');
+        let score = null;
+        if (reached) {
+          await page.waitForTimeout(600);
+          score = Number(await page.locator('.rv-num').innerText());
+          if (card.id === 'golden-hour-bridge') await page.screenshot({ path: join(OUT, 'sim-review.png'), fullPage: true });
+        }
+        record(`sim-autopilot/${card.id}`, !!reached && score >= 80, `${reached ? `${end.t.toFixed(1)}s 进入复盘，得分 ${score}` : '60 秒内未触发连拍'}；指令 ${tl.length - 1} 次切换`);
+      }
+    }
+  });
+  record('sim-autopilot/无页面错误', errors.length === 0, errors.join('; ') || '无');
+}
+
+async function sitePan(pw, base) {
+  const errors = await withBrowser(pw, join(FIX, 'pan-to-target.mjpeg'), async (page) => {
+    const imp = await importPhoto(page, base);
+    await page.screenshot({ path: join(OUT, 'import.png'), fullPage: true });
+    record('site-pan/导入：识别出海天线', imp.horizonPct !== null && Math.abs(imp.horizonPct - 64) <= 3, `地平线距顶部 ${imp.horizonPct}%（照片实测约 64%）`);
+    record('site-pan/导入：识别出人物', /人物\s*\n?\s*已识别/.test(imp.text), /占画面高 \d+%/.exec(imp.text)?.[0] ?? '未识别');
+    await page.getByRole('button', { name: '到现场照着拍' }).click();
+    await page.getByRole('button', { name: '开始' }).click();
+    let shotAt = null;
+    const tl = await watch(page, 40000, (s) => {
+      if (s.fusion === 'align-only' && !shotAt) shotAt = true;
+      return s.hash.startsWith('#/review');
+    });
+    const sawSearch = tl.some((s) => s.text.includes('贴合参考轮廓'));
+    const sawLock = tl.some((s) => s.fusion === 'align-only');
+    const reached = tl[tl.length - 1]?.hash.startsWith('#/review');
+    record('site-pan/锁定前先寻找，不凭静止画面放行', sawSearch, fmt(tl.slice(0, 3)));
+    record('site-pan/转动中锁定方向并连拍', sawLock && !!reached, fmt(tl));
+    if (reached) {
+      await page.waitForTimeout(800);
+      await page.screenshot({ path: join(OUT, 'site-review.png'), fullPage: true });
+      const score = Number(await page.locator('.rv-num').innerText());
+      record('site-pan/复盘得分', score >= 85, `${score} 分`);
+    }
+  });
+  record('site-pan/无页面错误', errors.length === 0, errors.join('; ') || '无');
+}
+
+async function siteOff(pw, base) {
+  const errors = await withBrowser(pw, join(FIX, 'pan-swing.mjpeg'), async (page) => {
+    await importPhoto(page, base);
+    await page.getByRole('button', { name: '到现场照着拍' }).click();
+    await page.getByRole('button', { name: '开始' }).click();
+    let turnAt = null;
+    const tl = await watch(page, 22000, (s, all) => {
+      if (!turnAt && /向左转/.test(s.text)) turnAt = all.length;
+      // 看到转向提示后再观察 4 秒，确认不会连拍
+      return s.hash.startsWith('#/review') || (turnAt !== null && all[all.length - 1].t - all[turnAt - 1].t > 4);
+    });
+    const left = tl.find((s) => /向左转 (\d+)°/.test(s.text));
+    const deg = left ? Number(/向左转 (\d+)°/.exec(left.text)[1]) : null;
+    const shot = tl.some((s) => s.hash.startsWith('#/review'));
+    await page.screenshot({ path: join(OUT, 'site-off.png') });
+    // 1x 镜头横拍长边视场约 67°，偏 12% 画面宽 ≈ 9°
+    record('site-off/转开后提示向左转约 9°', deg !== null && deg >= 6 && deg <= 12, left ? `${left.t.toFixed(1)}s「${left.text}」` : fmt(tl));
+    record('site-off/方向没对上时不连拍', !shot, shot ? '误触发连拍' : '未连拍');
+  });
+  record('site-off/无页面错误', errors.length === 0, errors.join('; ') || '无');
+}
+
+async function practiceSensor(pw, base) {
+  const errors = await withBrowser(pw, join(FIX, 'pan-to-target.mjpeg'), async (page, ctx) => {
+    const imp = await importPhoto(page, base);
+    const targetPitch = imp.pitch ?? 0;
+    const cdp = await ctx.newCDPSession(page);
+    // 竖屏（屏幕角 0）举着手机；用引擎自己的换算把期望姿态变成 alpha/beta/gamma。
+    // 真机静止时也以约 60Hz 持续上报方向事件，而 CDP 只在数值变化时触发一次；
+    // 应用把 1 秒没有读数视为「没有传感器」，所以这里每 100ms 带一点手抖重新发送，模拟真机的连续读数
+    let pitchNow = targetPitch - 15;
+    const stream = setInterval(() => {
+      const jitter = () => (Math.random() - 0.5) * 0.1;
+      cdp.send('DeviceOrientation.setDeviceOrientationOverride', deviceFromAttitude({ heading: 200 + jitter(), pitch: pitchNow + jitter(), roll: jitter() }, 0)).catch(() => {});
+    }, 100);
+    const setAttitude = (pitch) => (pitchNow = pitch);
+    setAttitude(targetPitch - 15);
+    await page.getByRole('button', { name: '先就地练习' }).click();
+    await page.getByRole('button', { name: '开始' }).click();
+    const low = await watch(page, 15000, (s) => s.text.includes('镜头抬高'));
+    const tilt = low.find((s) => s.text.includes('镜头抬高'));
+    await page.screenshot({ path: join(OUT, 'practice-tilt.png') });
+    record('practice-sensor/镜头压低 15° 时提示抬高', !!tilt, tilt ? `${tilt.t.toFixed(1)}s「${tilt.text}」` : fmt(low));
+    record('practice-sensor/练习模式不要求对参考轮廓', !low.some((s) => s.text.includes('贴合参考轮廓')), '未出现「贴合参考轮廓」');
+    setAttitude(targetPitch);
+    const tl = await watch(page, 25000, (s) => s.hash.startsWith('#/review'));
+    clearInterval(stream);
+    const reached = tl[tl.length - 1]?.hash.startsWith('#/review');
+    record('practice-sensor/俯仰调到位后连拍', !!reached, fmt(tl));
+  });
+  record('practice-sensor/无页面错误', errors.length === 0, errors.join('; ') || '无');
+}
+
+const SCENARIOS = { 'sim-autopilot': simAutopilot, 'site-pan': sitePan, 'site-off': siteOff, 'practice-sensor': practiceSensor };
+
+prepareFixtures();
+const pw = await loadPlaywright();
+const server = await createServer({ root: ROOT, logLevel: 'error', server: { port: 5190 } });
+await server.listen();
+const base = server.resolvedUrls.local[0].replace(/\/$/, '');
+try {
+  for (const [name, run] of Object.entries(SCENARIOS)) {
+    if (only && only !== name) continue;
+    console.log(`\n== ${name} ==`);
+    try {
+      await run(pw, base);
+    } catch (e) {
+      record(`${name}/运行`, false, e instanceof Error ? e.message.split('\n')[0] : String(e));
+    }
+  }
+} finally {
+  await server.close();
+}
+const failed = results.filter((r) => !r.ok);
+writeFileSync(join(OUT, 'report.json'), JSON.stringify({ at: new Date().toISOString(), results }, null, 2));
+console.log(`\n${results.length - failed.length}/${results.length} 项通过；截图与报告在 e2e/out/`);
+process.exit(failed.length ? 1 : 0);

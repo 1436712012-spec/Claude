@@ -6,6 +6,7 @@ import { alignEdges, prepareLive, sharpness } from '../../engine/align.ts';
 import { LENS_LONG_FOV, focalY } from '../../engine/camera.ts';
 import type { Lens } from '../../engine/camera.ts';
 import { AimFusion } from '../../engine/fusion.ts';
+import { VisualMotion, type MotionReading } from '../../engine/motion.ts';
 import type { FusionState } from '../../engine/fusion.ts';
 import type { Action, Assessment, FactorKey, Instruction, Observation, ShotTarget } from '../../engine/guidance.ts';
 import { FACTOR_LABEL, GuidanceSession, assess } from '../../engine/guidance.ts';
@@ -96,10 +97,14 @@ function makePlan(id: string, mode: Mode): Plan | null {
     spot: null,
     card: null,
     target: targetFromReference(analysis, imp.lens === 0.5 ? 1 : imp.lens),
-    refEdges: analysis.sceneEdges.length >= 40 ? analysis.sceneEdges : null,
+    // 就地练习时背景本来就和参考图不同，比对轮廓没有意义，只在现场比对
+    refEdges: mode === 'site' && analysis.sceneEdges.length >= 40 ? analysis.sceneEdges : null,
     zoom,
     lens: imp.lens,
-    notes: ['导入的参考图没有朝向信息：先慢慢转动手机，让画面和参考轮廓对上，方向会自动锁定。'],
+    notes:
+      mode === 'site'
+        ? ['导入的参考图没有朝向信息：慢慢左右转动手机，画面和参考轮廓对上后方向会自动锁定。']
+        : ['就地练习：不比对背景，只练人物位置、大小、姿势和手机角度。到了现场再用「到现场照着拍」。'],
     lightIntent: 'any',
     stand: imp.stand,
     standRadius: 20,
@@ -244,7 +249,9 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
   let lastPoseAt = 0;
   let lastAlign: AlignResult | null = null;
   let lastAlignAt = 0;
-  let anchored = false;
+  /** 画面自身的位移：没有传感器时代替陀螺仪检验对齐（见 engine/motion.ts） */
+  const motion = new VisualMotion();
+  let lastMotion: MotionReading | null = null;
 
   const frameAspect = () => (sim ? sim.aspect : cam ? cam.aspect() : 4 / 3);
   const longFov = () => (sim ? sim.world.camera.longFov : LENS_LONG_FOV[plan.lens === 0.5 ? 1 : plan.lens]);
@@ -305,6 +312,12 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
       h('button', { class: 'btn', onclick: () => void begin() }, '开始'),
     );
     stage.append(gate);
+    // 舞台尺寸平时在每帧里按画面比例更新；摄像头打开前还没有帧循环，
+    // 不先按默认 4:3 定好尺寸，舞台是 0×0，「开始」按钮会被裁掉，手机上点不到
+    sizeStage();
+    const onResize = () => sizeStage();
+    window.addEventListener('resize', onResize);
+    cleanups.push(() => window.removeEventListener('resize', onResize));
     async function begin() {
       gate.querySelector('button')!.setAttribute('disabled', '');
       // iOS 的方向传感器权限必须在点击事件里申请
@@ -476,20 +489,17 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
     if (plan!.refEdges && now - lastAlignAt > 160) {
       lastAlignAt = now;
       const gray = grabGray(src, 96, aspect, plan!.zoom);
-      lastAlign = gray ? alignEdges(plan!.refEdges, prepareLive(gray)) : null;
+      const live = gray ? prepareLive(gray) : null;
+      lastAlign = gray && live ? alignEdges(plan!.refEdges, live) : null;
+      // 模拟器总有姿态数据，用不上画面位移；摄像头模式下与对齐共用同一份距离变换
+      lastMotion = !sim && gray && live ? motion.update(gray, live) : null;
     } else if (!plan!.refEdges) lastAlign = null;
 
-    let attitude = sim ? sim.attitude() : sensor?.read()?.attitude ?? null;
-    let trusted = sim ? sim.world.compassBias === 0 : sensor?.read()?.trusted ?? false;
-    if (!sim && mode === 'demo' && attitude && !anchored && plan!.card) {
-      // 就地练习：把此刻的方向当作目标方向
-      sensor!.anchorTo(target.heading);
-      anchored = true;
-      attitude = sensor!.read()?.attitude ?? attitude;
-    }
-    if (!sim && mode === 'demo' && plan!.card) trusted = anchored;
-    const fused = fusion.update({ now, attitude, headingTrusted: trusted, align: lastAlign, aspect, longFov: fov, target });
+    const attitude = sim ? sim.attitude() : sensor?.read()?.attitude ?? null;
+    const trusted = sim ? sim.world.compassBias === 0 : sensor?.read()?.trusted ?? false;
+    const fused = fusion.update({ now, attitude, headingTrusted: trusted, align: lastAlign, aspect, longFov: fov, target, motion: lastMotion });
     fusionState = fused.state;
+    page.dataset.fusion = fused.state;
     lastFused = fused.attitude ? { heading: fused.attitude.heading, trusted: fused.headingTrusted } : null;
 
     let toStand: Observation['toStand'] = null;
@@ -497,7 +507,7 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
       const fix = location.latest;
       toStand = { meters: distanceM(fix.at, plan!.stand), bearing: bearingDeg(fix.at, plan!.stand), accuracy: fix.accuracy, radius: Math.max(plan!.standRadius, fix.accuracy) };
     }
-    const a = assess(target, { attitude: fused.attitude, headingTrusted: fused.headingTrusted, frameAspect: aspect, longFov: fov, pose: lastPose, align: fused.align, toStand });
+    const a = assess(target, { attitude: fused.attitude, headingTrusted: fused.headingTrusted, frameAspect: aspect, longFov: fov, pose: lastPose, align: fused.align, toStand, practice: mode === 'demo' });
     lastA = a;
     const { instruction, events } = session.update(a, now);
     if (instruction !== shown) renderInstruction(instruction);

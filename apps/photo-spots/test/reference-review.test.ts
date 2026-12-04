@@ -52,6 +52,31 @@ test('地平线：被人物挡住一段时仍能检测到（人物区域被屏�
   near(r.angle, -1, 0.6);
 });
 
+test('地平线：人物张开双臂挡住六成画面宽度时，仍能靠两侧露出的海天线检测到', () => {
+  // 真实照片里复现过的漏检：瑜伽「战士式」双臂展开，屏蔽区占了画面宽度的 59%
+  const w = 160;
+  const h = 120;
+  const person = { x0: 0.22, x1: 0.78, y0: 0.35, y1: 0.95 };
+  const img = seascape(w, h, 0.64, 0, person);
+  const mask = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (x >= 0.2 * w && x <= 0.8 * w && y >= 0.33 * h) mask[y * w + x] = 1;
+  const r = detectHorizon(img, mask);
+  assert.ok(r, '两侧露出的海天线足以确定地平线');
+  near(r.y, 0.64, 0.015);
+  near(r.angle, 0, 0.6);
+});
+
+test('地平线：另一侧被人物挡住、只在一侧露出的水平线，不会被当成地平线', () => {
+  // 放宽「可见列数」之后的反例：线再密，横向跨度不够也不算横贯画面
+  const w = 160;
+  const h = 120;
+  const data = new Float32Array(w * h).fill(200);
+  for (let y = Math.round(0.5 * h); y < h; y++) for (let x = 0; x < 0.3 * w; x++) data[y * w + x] = 70;
+  const mask = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = Math.floor(0.3 * w); x < w; x++) mask[y * w + x] = 1;
+  assert.equal(detectHorizon({ w, h, data }, mask), null);
+});
+
 test('地平线：城市楼群只有零散的水平边，不会被误认为地平线', () => {
   const w = 160;
   const h = 120;

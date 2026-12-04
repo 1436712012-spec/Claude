@@ -93,15 +93,79 @@ test('手机静止且置信度一般时，不凭几帧就锁定；罗盘可信�
   assert.equal(out!.attitude!.heading, 133);
 });
 
-test('没有传感器时：连续一致的对齐取中位数放行，单帧跳变被拦下', () => {
+// —— 没有传感器：用画面自身的位移代替陀螺仪 ——
+// 约定：镜头右转时画面内容左移，motion.dx 变小；正确的对齐结果与内容同步移动，align.dx − motion.dx 不变。
+const alignAt = (dx: number, dy = 0.01, confidence = 0.6): AlignResult => ({ dx, dy, scale: 1, score: 0.82, confidence });
+const motionAt = (dx: number, epoch = 0) => ({ dx, dy: 0, epoch });
+const noAttitude = { attitude: null, headingTrusted: false, aspect, longFov, target };
+
+test('没有传感器、画面静止时，单凭对齐不放行：标定表明单帧置信度分不清对准与否', () => {
   const fu = new AimFusion();
-  const mk = (dx: number) => ({ dx, dy: 0.01, scale: 1, score: 0.85, confidence: 0.8 });
   let out = null;
-  for (let i = 0; i < 4; i++) out = fu.update({ now: i * 100, attitude: null, headingTrusted: false, align: mk(0.1 + i * 0.002), aspect, longFov, target });
+  for (let i = 0; i < 30; i++) out = fu.update({ ...noAttitude, now: i * 160, align: alignAt(0.1, 0.01, 0.95), motion: motionAt(0) });
+  assert.equal(out!.state, 'none');
+  assert.equal(out!.align, null);
+  // 没有画面位移信息（未计算或跟丢）同样不放行
+  out = fu.update({ ...noAttitude, now: 5000, align: alignAt(0.1, 0.01, 0.95), motion: null });
+  assert.equal(out.align, null);
+});
+
+test('没有传感器、转动中对齐与画面位移同步：锁定；之后对齐被挡住，方向仍随画面位移给出', () => {
+  const fu = new AimFusion();
+  const rnd = seeded(5);
+  let out = null;
+  let m = 0;
+  for (let i = 0; i < 25; i++) {
+    m = -0.12 * Math.min(1, i / 15);
+    out = fu.update({ ...noAttitude, now: i * 160, align: alignAt(0.12 + m + (rnd() - 0.5) * 0.008), motion: motionAt(m) });
+  }
   assert.equal(out!.state, 'align-only');
-  near(out!.align!.dx, 0.103, 0.003);
-  const jump = fu.update({ now: 500, attitude: null, headingTrusted: false, align: mk(-0.2), aspect, longFov, target });
-  assert.equal(jump.align, null, '突然跳到另一边的结果不放行');
+  assert.ok(fu.locked);
+  near(out!.align!.dx, 0.12 + m, 0.01, '锁定后的 dx');
+  // 人物走到镜头前：对齐失败，但画面位移仍在，方向继续可用
+  out = fu.update({ ...noAttitude, now: 4200, align: null, motion: motionAt(-0.15) });
+  near(out.align!.dx, -0.03, 0.01, '靠画面位移推算的 dx');
+  // 单帧跳到另一边的对齐结果不会打断锁定（原测试的要求：单帧跳变被拦下）
+  out = fu.update({ ...noAttitude, now: 4360, align: alignAt(-0.2), motion: motionAt(-0.15) });
+  near(out.align!.dx, -0.03, 0.01, '跳变帧不影响输出');
+  // 跟丢后进入新的跟踪段，之前的位移不可比，锁定作废
+  out = fu.update({ ...noAttitude, now: 4520, align: alignAt(-0.03), motion: motionAt(0, 1) });
+  assert.equal(out.align, null);
+  assert.equal(fu.locked, false);
+});
+
+test('没有传感器：画面在动、对齐位置却停在原处的假匹配，不锁定', () => {
+  const fu = new AimFusion();
+  let out = null;
+  for (let i = 0; i < 30; i++) {
+    const m = -0.12 * Math.min(1, i / 15);
+    out = fu.update({ ...noAttitude, now: i * 160, align: alignAt(0.05, 0.01, 0.9), motion: motionAt(m) });
+  }
+  assert.equal(out!.align, null);
+  assert.equal(fu.locked, false);
+});
+
+test('没有传感器：随机跳动的对齐结果不锁定', () => {
+  const fu = new AimFusion();
+  const rnd = seeded(9);
+  let out = null;
+  for (let i = 0; i < 40; i++) {
+    const m = -0.1 * Math.sin(i / 6);
+    out = fu.update({ ...noAttitude, now: i * 160, align: alignAt((rnd() - 0.5) * 0.4, (rnd() - 0.5) * 0.1, 0.7), motion: motionAt(m) });
+  }
+  assert.equal(out!.align, null);
+});
+
+test('没有传感器：锁定后对齐持续与锁定矛盾（锁错了或场景变了），放弃锁定重新寻找', () => {
+  const fu = new AimFusion();
+  let m = 0;
+  for (let i = 0; i < 25; i++) {
+    m = -0.12 * Math.min(1, i / 15);
+    fu.update({ ...noAttitude, now: i * 160, align: alignAt(0.12 + m), motion: motionAt(m) });
+  }
+  assert.ok(fu.locked);
+  for (let i = 25; i < 31; i++) fu.update({ ...noAttitude, now: i * 160, align: alignAt(0.12 + m + 0.2), motion: motionAt(m) });
+  assert.equal(fu.locked, false);
 });
 
 test('闭环：罗盘偏 35° 不可信，经融合后照指令操作能收敛，最终对准的是真实方向', () => {

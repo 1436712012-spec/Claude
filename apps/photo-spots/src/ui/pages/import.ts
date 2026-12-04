@@ -130,33 +130,44 @@ export function importPage(root: HTMLElement) {
     overlay.addEventListener('pointerup', () => (dragging = false));
     redraw();
 
-    const go = h('button', {
-      class: 'btn',
-      onclick: () => {
-        const id = `imp-${Date.now().toString(36)}`;
-        const thumb = h('canvas', { width: Math.round(canvas.width * 0.5), height: Math.round(canvas.height * 0.5) });
-        thumb.getContext('2d')!.drawImage(canvas, 0, 0, thumb.width, thumb.height);
-        const ok = saveImported({
-          id,
-          title: title.value.trim() || '我导入的机位',
-          image: thumb.toDataURL('image/jpeg', 0.8),
-          link: link?.url ?? null,
-          platform: link?.platform?.name ?? null,
-          lens,
-          analysis: { ...r, sceneEdges: Array.from(r.sceneEdges) },
-          stand: useCoords && link?.coords ? link.coords.at : null,
-        });
-        if (!ok) alert('浏览器存储已满，无法保存导入的机位');
-        else location.hash = `#/guide/${id}?mode=demo`;
-      },
-    }, '照着这张拍');
+    // 两个入口共用一次保存：同一张参考图不因为先练习、后到现场而存成两份
+    let savedId: string | null = null;
+    const save = (): string | null => {
+      if (savedId) return savedId;
+      const id = `imp-${Date.now().toString(36)}`;
+      const thumb = h('canvas', { width: Math.round(canvas.width * 0.5), height: Math.round(canvas.height * 0.5) });
+      thumb.getContext('2d')!.drawImage(canvas, 0, 0, thumb.width, thumb.height);
+      const ok = saveImported({
+        id,
+        title: title.value.trim() || '我导入的机位',
+        image: thumb.toDataURL('image/jpeg', 0.8),
+        link: link?.url ?? null,
+        platform: link?.platform?.name ?? null,
+        lens,
+        analysis: { ...r, sceneEdges: Array.from(r.sceneEdges) },
+        stand: useCoords && link?.coords ? link.coords.at : null,
+      });
+      if (!ok) {
+        alert('浏览器存储已满，无法保存导入的机位');
+        return null;
+      }
+      savedId = id;
+      return id;
+    };
+    const open = (mode: 'site' | 'demo') => {
+      const id = save();
+      if (id) location.hash = `#/guide/${id}?mode=${mode}`;
+    };
+    // 现场：比对参考图的背景轮廓，确认方向；练习：不比对背景，只练人物和手机角度
+    const go = h('button', { class: 'btn', onclick: () => open('site') }, '到现场照着拍');
+    const practice = h('button', { class: 'btn ghost', onclick: () => open('demo') }, '先就地练习');
 
     work.replaceChildren(
       h('div', { class: `imp-stage ${r.orientation}` }, canvas, overlay),
       h('p', { class: 'muted small' }, '虚线人形是要还原的姿势与位置，绿色虚线是地平线（可拖动）。'),
       params,
       h('label', { class: 'imp-row' }, h('span', null, '名称'), title),
-      h('div', { class: 'btn-row' }, go),
+      h('div', { class: 'btn-row' }, go, practice),
     );
   }
 

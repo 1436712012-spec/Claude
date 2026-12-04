@@ -230,6 +230,43 @@ function chamferCost(ref: Float32Array, live: LiveEdges, dx: number, dy: number,
   return sum / n;
 }
 
+/**
+ * 与 chamferCost 相同，但距离变换用双线性插值采样，代价随亚像素平移连续变化。
+ * 只在最后的亚像素细化里用（每次对齐十来次），网格搜索仍用最近邻，速度不受影响。
+ */
+function chamferCostSmooth(ref: Float32Array, live: LiveEdges, dx: number, dy: number, s: number, cap: number): number {
+  const { w, h, dt } = live;
+  let sum = 0;
+  let inside = 0;
+  const n = ref.length / 2;
+  for (let i = 0; i < ref.length; i += 2) {
+    // 距离变换的值定义在像素中心，所以减去半个像素再插值
+    const x = (0.5 + s * (ref[i] - 0.5) + dx) * w - 0.5;
+    const y = (0.5 + s * (ref[i + 1] - 0.5) + dy) * h - 0.5;
+    if (x < 0 || y < 0 || x >= w - 1 || y >= h - 1) {
+      sum += cap * OUTSIDE_PENALTY;
+      continue;
+    }
+    inside++;
+    const x0 = x | 0;
+    const y0 = y | 0;
+    const fx = x - x0;
+    const fy = y - y0;
+    const k = y0 * w + x0;
+    const v = (dt[k] * (1 - fx) + dt[k + 1] * fx) * (1 - fy) + (dt[k + w] * (1 - fx) + dt[k + w + 1] * fx) * fy;
+    sum += v < cap ? v : cap;
+  }
+  if (inside < n / 2) return cap;
+  return sum / n;
+}
+
+/** 在最优点两侧各取 h 处的代价拟合抛物线，返回顶点相对最优点的偏移（限制在 ±h 内） */
+function parabolicOffset(cm: number, c0: number, cp: number, h: number): number {
+  const denom = cm - 2 * c0 + cp;
+  if (denom <= 1e-9) return 0;
+  return Math.max(-1, Math.min(1, (0.5 * (cm - cp)) / denom)) * h;
+}
+
 export function alignEdges(ref: Float32Array, live: LiveEdges, opts: AlignOptions = {}): AlignResult {
   const maxShift = opts.maxShift ?? 0.25;
   const scales = opts.scales ?? [0.88, 0.94, 1, 1.06, 1.13];
@@ -260,6 +297,16 @@ export function alignEdges(ref: Float32Array, live: LiveEdges, opts: AlignOption
         if (c < fine.c) Object.assign(fine, { dx, dy, s, c });
       }
     }
+  }
+  // 亚像素：整像素网格的量化误差最多半个像素，视觉里程计接力多个关键帧时会累积成漂移
+  {
+    const hx = 1 / live.w;
+    const hy = 1 / live.h;
+    const c0 = chamferCostSmooth(ref, live, fine.dx, fine.dy, fine.s, cap);
+    const ox = parabolicOffset(chamferCostSmooth(ref, live, fine.dx - hx, fine.dy, fine.s, cap), c0, chamferCostSmooth(ref, live, fine.dx + hx, fine.dy, fine.s, cap), hx);
+    const oy = parabolicOffset(chamferCostSmooth(ref, live, fine.dx, fine.dy - hy, fine.s, cap), c0, chamferCostSmooth(ref, live, fine.dx, fine.dy + hy, fine.s, cap), hy);
+    fine.dx += ox;
+    fine.dy += oy;
   }
   costs.sort((a, b) => a - b);
   const median = costs[costs.length >> 1];

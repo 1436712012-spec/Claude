@@ -166,7 +166,8 @@ body[data-page='guide'] { overflow: hidden; }
 .badge { font-size: 11px; padding: 3px 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); color: var(--mute); white-space: nowrap; }
 .badge[data-fusion='locked'] { background: rgba(126, 240, 196, 0.16); color: var(--mint); }
 .badge[data-fusion='locked']::after { content: ' · 已对齐'; }
-.badge[data-fusion='searching']::after { content: ' · 找轮廓'; color: var(--gold); }
+/* 就地练习不比对参考轮廓，「找轮廓」只在现场和模拟里提示 */
+.guide:not(.mode-demo) .badge[data-fusion='searching']::after { content: ' · 找轮廓'; color: var(--gold); }
 .g-tape { width: 100%; height: 34px; display: block; background: linear-gradient(#0b0d12, #07080b); }
 .g-view { position: relative; min-height: 0; display: grid; place-items: center; overflow: hidden; background: radial-gradient(circle at 50% 40%, #151924, #000 70%); }
 .g-stage { position: relative; overflow: hidden; touch-action: none; cursor: grab; border-radius: 4px; }

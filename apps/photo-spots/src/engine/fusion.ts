@@ -4,10 +4,13 @@
 // 假匹配不会跟着陀螺仪的转动同步移动，隐含偏差会漂。
 // 做法：收集最近 2.5 秒的隐含偏差，多数一致且手机确实转动过（或长时间高置信）才「锁定」。
 // 锁定后用偏差修正罗盘，之后的取景方向由陀螺仪平滑给出——人走到镜头前挡住风景，方向也不会丢。
+// 没有传感器时同理，只是把陀螺仪换成画面自身的运动（见 motion.ts）：正确的对齐与画面内容同步移动，
+// 「对齐位置 − 画面位移」保持不变；单帧再高的置信度也不放行，因为标定表明它分不清对准与否。
 import { RAD, angleDiff, norm360 } from './angles.ts';
 import type { AlignResult } from './align.ts';
 import { focalY } from './camera.ts';
 import { ALIGN_MIN_CONFIDENCE } from './guidance.ts';
+import type { MotionReading } from './motion.ts';
 import type { Attitude } from './orientation.ts';
 
 export interface FusionInput {
@@ -18,6 +21,8 @@ export interface FusionInput {
   aspect: number;
   longFov: number;
   target: { heading: number; pitch: number };
+  /** 画面自身的累计位移；没有传感器时用来检验对齐，跟丢或未计算时为 null */
+  motion?: MotionReading | null;
 }
 
 export type FusionState = 'locked' | 'searching' | 'sensor-only' | 'align-only' | 'none';
@@ -54,26 +59,60 @@ function circularMedian(values: number[]): number {
 
 const median = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)];
 
+/** 只有画面时的样本：对齐位置减去画面位移，正确匹配时它是常数 */
+interface VisualSample {
+  t: number;
+  ox: number;
+  oy: number;
+  mx: number;
+  my: number;
+}
+
+/** 画面一致性的容差（归一化）：约等于 96 像素宽分析图上的 2 个像素 */
+const VISUAL_INLIER = 0.02;
+/** 画面需要移动过的幅度：静止时假匹配也可以很稳定 */
+const VISUAL_MIN_SPAN = 0.03;
+/** 锁定后连续这么多次对齐都与锁定结果矛盾，就放弃锁定重新寻找 */
+const VISUAL_MAX_CONFLICTS = 5;
+
+/** 最小二乘斜率 dy/dx；x 几乎不变时返回 0 */
+function slope(xs: number[], ys: number[]): number {
+  const mx = xs.reduce((s, v) => s + v, 0) / xs.length;
+  const my = ys.reduce((s, v) => s + v, 0) / ys.length;
+  let cov = 0;
+  let vx = 0;
+  for (let i = 0; i < xs.length; i++) {
+    cov += (xs[i] - mx) * (ys[i] - my);
+    vx += (xs[i] - mx) ** 2;
+  }
+  return vx > 1e-9 ? cov / vx : 0;
+}
+
 export class AimFusion {
   private samples: Sample[] = [];
   private lock: { bias: number; pitchBias: number } | null = null;
-  private aligns: { t: number; a: AlignResult }[] = [];
+  private visual: VisualSample[] = [];
+  private visualLock: { ox: number; oy: number; template: AlignResult } | null = null;
+  private conflicts = 0;
+  private epoch = -1;
 
   get locked(): boolean {
-    return this.lock !== null;
+    return this.lock !== null || this.visualLock !== null;
   }
 
   reset(): void {
     this.samples = [];
     this.lock = null;
-    this.aligns = [];
+    this.visual = [];
+    this.visualLock = null;
+    this.conflicts = 0;
+    this.epoch = -1;
   }
 
   update(inp: FusionInput): FusionOutput {
     const f = focalY({ aspect: inp.aspect, longFov: inp.longFov });
     const align = inp.align && inp.align.confidence >= ALIGN_MIN_CONFIDENCE ? inp.align : null;
     this.samples = this.samples.filter((s) => inp.now - s.t <= WINDOW_MS);
-    this.aligns = this.aligns.filter((s) => inp.now - s.t <= 1500);
 
     if (!inp.attitude) return this.alignOnly(inp, align);
 
@@ -142,17 +181,66 @@ export class AimFusion {
     this.lock = { bias: b, pitchBias: pb };
   }
 
-  /** 没有传感器（桌面浏览器）：只能靠对齐本身。要求更高置信度，并取最近几帧的中位数抑制跳变 */
+  /**
+   * 没有传感器（桌面浏览器、拒绝授权）：用画面自身的运动检验对齐，逻辑与有陀螺仪时对应——
+   * 收集「对齐位置 − 画面位移」，多数一致、画面确实移动过、且不随移动漂移（回归斜率小）才锁定；
+   * 锁定后方向由画面位移推算，人物挡住背景、对齐暂时失败也不丢。
+   */
   private alignOnly(inp: FusionInput, align: AlignResult | null): FusionOutput {
-    if (align && align.confidence >= 0.6) this.aligns.push({ t: inp.now, a: align });
-    if (this.aligns.length >= 3) {
-      const dx = median(this.aligns.map((s) => s.a.dx));
-      const dy = median(this.aligns.map((s) => s.a.dy));
-      const last = this.aligns[this.aligns.length - 1].a;
-      if (Math.abs(last.dx - dx) < 0.03 && Math.abs(last.dy - dy) < 0.03) {
-        return { attitude: null, headingTrusted: false, align: { ...last, dx, dy }, state: 'align-only', bias: null };
-      }
+    const m = inp.motion ?? null;
+    const none: FusionOutput = { attitude: null, headingTrusted: false, align: null, state: 'none', bias: null };
+    if (!m) {
+      // 画面跟丢：之前的位移无法延续，锁定与样本一并作废
+      this.visual = [];
+      this.visualLock = null;
+      return none;
     }
-    return { attitude: null, headingTrusted: false, align: null, state: 'none', bias: null };
+    if (m.epoch !== this.epoch) {
+      this.epoch = m.epoch;
+      this.visual = [];
+      this.visualLock = null;
+    }
+    this.visual = this.visual.filter((s) => inp.now - s.t <= WINDOW_MS);
+    if (align) {
+      const sample = { t: inp.now, ox: align.dx - m.dx, oy: align.dy - m.dy, mx: m.dx, my: m.dy };
+      this.visual.push(sample);
+      if (this.visualLock) {
+        const off = Math.max(Math.abs(sample.ox - this.visualLock.ox), Math.abs(sample.oy - this.visualLock.oy));
+        this.conflicts = off > VISUAL_INLIER * 2.5 ? this.conflicts + 1 : 0;
+        if (this.conflicts >= VISUAL_MAX_CONFLICTS) {
+          this.visualLock = null;
+          this.conflicts = 0;
+        }
+      }
+      if (!this.visualLock) this.tryVisualLock(align);
+    }
+    if (!this.visualLock) return none;
+    const { ox, oy, template } = this.visualLock;
+    return {
+      attitude: null,
+      headingTrusted: false,
+      align: { ...template, dx: ox + m.dx, dy: oy + m.dy },
+      state: 'align-only',
+      bias: null,
+    };
+  }
+
+  private tryVisualLock(latest: AlignResult): void {
+    const v = this.visual;
+    if (v.length < MIN_SAMPLES) return;
+    const ox = median(v.map((s) => s.ox));
+    const oy = median(v.map((s) => s.oy));
+    const inliers = v.filter((s) => Math.abs(s.ox - ox) <= VISUAL_INLIER && Math.abs(s.oy - oy) <= VISUAL_INLIER);
+    if (inliers.length < v.length * 0.75 || inliers.length < MIN_SAMPLES) return;
+    const mxs = inliers.map((s) => s.mx);
+    const mys = inliers.map((s) => s.my);
+    const spanX = Math.max(...mxs) - Math.min(...mxs);
+    const spanY = Math.max(...mys) - Math.min(...mys);
+    if (Math.max(spanX, spanY) < VISUAL_MIN_SPAN) return;
+    // 停在原处的假匹配：对齐位置不动而画面在动，ox 随 mx 以斜率 −1 漂移；正确匹配斜率≈0
+    if (spanX >= VISUAL_MIN_SPAN && Math.abs(slope(mxs, inliers.map((s) => s.ox))) > 0.35) return;
+    if (spanY >= VISUAL_MIN_SPAN && Math.abs(slope(mys, inliers.map((s) => s.oy))) > 0.35) return;
+    this.visualLock = { ox, oy, template: { ...latest, confidence: Math.max(latest.confidence, ALIGN_MIN_CONFIDENCE) } };
+    this.conflicts = 0;
   }
 }

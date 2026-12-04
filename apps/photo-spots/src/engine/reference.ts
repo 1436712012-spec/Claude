@@ -23,8 +23,11 @@ export interface Horizon {
 
 /**
  * 地平线检测：在一组倾斜角上枚举直线，统计沿线「水平方向边缘」的强度与覆盖率。
- * 真正的地平线（海天线、远处地面线）横贯整个画面，所以要求覆盖率高；
- * 楼顶、栏杆这类只占一段的水平线覆盖率不够，不会被误认。看不到地平线时返回 null，由用户手动拖动。
+ * 真正的地平线（海天线、远处地面线）横贯整个画面，用两个条件刻画「横贯」：
+ * - 密度：没被人物挡住的列里，至少六成有明显的水平边缘；
+ * - 跨度：最左到最右的命中点覆盖画面宽度的六成以上。
+ * 人物张开双臂可能挡住大半宽度，所以只要求露出的列不少于三成，跨度条件保证线是从人物两侧穿过去的；
+ * 楼顶、栏杆这类只占一段的水平线跨度不够，不会被误认。看不到地平线时返回 null，由用户手动拖动。
  */
 export function detectHorizon(img: GrayImage, mask?: Uint8Array): Horizon | null {
   const { w, h } = img;
@@ -45,6 +48,8 @@ export function detectHorizon(img: GrayImage, mask?: Uint8Array): Horizon | null
       let sum = 0;
       let hits = 0;
       let cols = 0;
+      let firstHit = w;
+      let lastHit = -1;
       for (let x = 1; x < w - 1; x++) {
         const y = Math.round(y0 + (x - w / 2) * slope);
         if (y < 1 || y >= h - 1) continue;
@@ -54,9 +59,13 @@ export function detectHorizon(img: GrayImage, mask?: Uint8Array): Horizon | null
         // 允许上下一个像素的误差：地平线经过抗锯齿后常跨两行
         const v = Math.max(e[i], e[i - w], e[i + w]);
         sum += Math.min(v, 300);
-        if (v > strongTh) hits++;
+        if (v > strongTh) {
+          hits++;
+          if (x < firstHit) firstHit = x;
+          lastHit = x;
+        }
       }
-      if (cols < w * 0.5) continue;
+      if (cols < w * 0.3 || lastHit - firstHit < w * 0.6) continue;
       const coverage = hits / cols;
       const score = (sum / cols) * coverage;
       if (!best || score > best.score) best = { y: (y0 + 0.5) / h, angle: a, coverage, score };

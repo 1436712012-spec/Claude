@@ -197,6 +197,36 @@ test('没有任何传感器时（桌面浏览器），水平一项不参与评�
   near(a.cameraHeight!, PHONE_HEIGHT_M.chest, 0.1, '用参考图地平线 + 对齐偏移推算镜头高度');
 });
 
+test('就地练习、没有传感器：不要求取景方向，也不提示去对参考轮廓；人物到位即可连拍', () => {
+  const t = buildTarget(skyline.spec);
+  // 背景与参考无关：完全没有对齐结果
+  const obs: Observation = { ...observeWorld(perfectWorld(t), { sensors: false, headingTrusted: false }), align: null, practice: true };
+  const a = assess(t, obs);
+  const aim = a.factors.find((f) => f.key === 'aim')!;
+  assert.equal(aim.available, false);
+  assert.ok(!a.pending.some((i) => i.key === 'aim-search'), '练习时不应要求对参考轮廓');
+  assert.equal(a.ready, true);
+  // 同样的观测换成现场模式：必须对上参考，不能放行
+  const site = assess(t, { ...obs, practice: false });
+  assert.equal(site.ready, false);
+  assert.equal(site.instruction.key, 'aim-search');
+});
+
+test('就地练习、有传感器：朝向偏多少都不管，俯仰仍要练到位', () => {
+  const t = buildTarget(sunrise.spec);
+  const w = perfectWorld(t, sunrise);
+  // 朝向偏了 120°、罗盘也不可信：练习时都无所谓
+  const turned = withCamera(w, { heading: w.camera.heading + 120 });
+  const ok = assess(t, { ...observeWorld(turned, { sensors: true, headingTrusted: false }), practice: true });
+  assert.equal(ok.factors.find((f) => f.key === 'aim')!.ok, true);
+  assert.ok(!ok.pending.some((i) => i.factor === 'aim'));
+  // 镜头压得太低 15°：要提示抬高
+  const low = withCamera(turned, { pitch: w.camera.pitch - 15 });
+  const a = assess(t, { ...observeWorld(low, { sensors: true, headingTrusted: false }), practice: true });
+  assert.equal(a.factors.find((f) => f.key === 'aim')!.ok, false);
+  assert.equal(a.instruction.key, 'tilt-up');
+});
+
 // —————— 会话 ——————
 
 /** 构造一帧评估结果：key 为首选指令，also 为同时仍需执行的其他指令 */
