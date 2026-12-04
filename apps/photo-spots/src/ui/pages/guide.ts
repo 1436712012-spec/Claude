@@ -26,10 +26,9 @@ import { CameraKeeper, WakeLockKeeper, type CameraStatus, type WakeLockApi } fro
 import { coverCrop, grabGray, snapshot } from '../../platform/frames.ts';
 import type { FrameSource } from '../../platform/frames.ts';
 import { LocationWatcher } from '../../platform/location.ts';
-import { sharedDetector } from '../../platform/pose-detector.ts';
+import { PoseClient } from '../../platform/pose-client.ts';
 import { VisionClient } from '../../platform/vision.ts';
 import { deliverFile, formatSize, gzip, type TraceFile } from '../../platform/trace-io.ts';
-import type { PoseDetector } from '../../platform/pose-detector.ts';
 import { OrientationSensor, requestOrientationPermission } from '../../platform/sensors.ts';
 import { Simulator } from '../../sim/simulator.ts';
 import { referenceEdges } from '../../sim/reference.ts';
@@ -257,7 +256,8 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
   let cam: CameraHandle | null = null;
   let sensor: OrientationSensor | null = null;
   let location: LocationWatcher | null = null;
-  let detector: PoseDetector | null = null;
+  /** 人体检测：在 Worker 里跑（见 platform/pose-client.ts）；地址加 ?pose=inline 强制在主线程，用于对比 */
+  let poseClient: PoseClient | null = null;
   let keeper: CameraKeeper | null = null;
   let wake: WakeLockKeeper | null = null;
   const analysis = document.createElement('canvas');
@@ -389,12 +389,14 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
         if (plan!.spot) side.append(calibratePanel(plan!.spot));
       }
       show('正在加载人体识别模型…', 2600);
-      sharedDetector('VIDEO')
-        .then((d) => {
-          detector = d;
-          show(`人体识别已就绪（${d.delegate}）`, 1600);
-        })
-        .catch(() => show('人体识别模型加载失败：人物相关引导不可用', 4000));
+      const pc = new PoseClient(query.get('pose') === 'inline' ? { spawn: () => null } : {});
+      poseClient = pc;
+      pc.onState = (st) => {
+        page.dataset.pose = `${st}:${pc.where}`;
+        if (st === 'ready') show(`人体识别已就绪（${pc.delegate}${pc.where === 'worker' ? ' · 后台线程' : ''}）`, 1600);
+        if (st === 'failed') show('人体识别模型加载失败：人物相关引导不可用', 4000);
+      };
+      cleanups.push(() => pc.dispose());
       start();
     }
   }
@@ -427,6 +429,7 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
     pipeline.discontinuity();
     recorder?.control(t, 'vision-reset');
     vision.reset();
+    poseClient?.reset();
     lastPose = null;
     lastAlignAt = 0;
   }
@@ -647,6 +650,7 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
       visionP50: +q(perf.vision, 0.5).toFixed(2),
       poseP50: +q(perf.pose, 0.5).toFixed(2),
       poseMax: +q(perf.pose, 1).toFixed(2),
+      pose: poseClient ? poseClient.where : null,
       frames: perf.step.length,
     });
     if (wake) page.dataset.wake = wake.state;
@@ -655,7 +659,7 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
     diag.textContent = [
       `分析 ${vision.mode === 'worker' ? 'Worker' : '主线程'} ${q(perf.vision, 0.5).toFixed(1)}ms`,
       `每帧 p95 ${q(perf.step, 0.95).toFixed(1)}ms`,
-      perf.pose.length ? `人体 ${q(perf.pose, 0.5).toFixed(0)}ms` : null,
+      perf.pose.length ? `人体 ${poseClient?.where === 'worker' ? 'Worker' : '主线程'} ${q(perf.pose, 0.5).toFixed(0)}ms` : null,
       wake ? WAKE_LABEL[wake.state] : null,
       keeper && keeper.recoveries ? `摄像头恢复 ${keeper.recoveries} 次` : null,
     ]
@@ -670,23 +674,23 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
   function step(now: number, src: FrameSource) {
     const aspect = frameAspect();
     const fov = longFov();
-    // 人体关键点：模拟器直接给，摄像头每 100ms 检测一次
+    // 人体关键点：模拟器直接给；摄像头每 100ms 截一帧交给 Worker，结果到了就用，忙时跳过
     if (sim) lastPose = sim.pose();
-    else if (detector && now - lastPoseAt > 100) {
-      lastPoseAt = now;
-      const crop = coverCrop(cam!.video.videoWidth, cam!.video.videoHeight, aspect);
-      const zw = crop.w / plan!.zoom;
-      const zh = crop.h / plan!.zoom;
-      analysis.width = aspect >= 1 ? 480 : Math.round(480 * aspect);
-      analysis.height = aspect >= 1 ? Math.round(480 / aspect) : 480;
-      analysis.getContext('2d')!.drawImage(cam!.video, crop.x + (crop.w - zw) / 2, crop.y + (crop.h - zh) / 2, zw, zh, 0, 0, analysis.width, analysis.height);
-      const tp = performance.now();
-      try {
-        lastPose = detector.detectVideo(analysis, now);
-      } catch {
-        lastPose = null;
+    else if (poseClient) {
+      const pr = poseClient.take();
+      if (pr) {
+        lastPose = pr.landmarks;
+        perf.pose.push(pr.ms);
       }
-      perf.pose.push(performance.now() - tp);
+      if (now - lastPoseAt > 100 && poseClient.state === 'ready' && !poseClient.busy) {
+        const crop = coverCrop(cam!.video.videoWidth, cam!.video.videoHeight, aspect);
+        const zw = crop.w / plan!.zoom;
+        const zh = crop.h / plan!.zoom;
+        analysis.width = aspect >= 1 ? 480 : Math.round(480 * aspect);
+        analysis.height = aspect >= 1 ? Math.round(480 / aspect) : 480;
+        analysis.getContext('2d')!.drawImage(cam!.video, crop.x + (crop.w - zw) / 2, crop.y + (crop.h - zh) / 2, zw, zh, 0, 0, analysis.width, analysis.height);
+        if (poseClient.submit(analysis, now)) lastPoseAt = now;
+      }
     }
     const attitude = sim ? sim.attitude() : sensor?.read()?.attitude ?? null;
     const trusted = sim ? sim.world.compassBias === 0 : sensor?.read()?.trusted ?? false;

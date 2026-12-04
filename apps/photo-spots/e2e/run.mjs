@@ -7,6 +7,7 @@
 //   practice-sensor 同一参考，就地练习：CDP 注入手机姿态，镜头压低时提示抬高，调到位后连拍
 //   lifecycle       防息屏、切到后台再回来、摄像头被结束 / 画面冻结 / 被占用时的恢复
 //   record-replay   现场记录到连拍为止，从复盘页导出，在 Node 里离线回放，必须与现场逐步一致
+//   perf            同一构建下比较「全部在主线程」与「视觉、人体检测都在 Worker」的主线程负担与画面卡顿
 //
 // 用法：npm run e2e（首次会下载测试照片、用 ffmpeg 生成伪造摄像头视频，存在 e2e/fixtures/，已被 git 忽略）
 // 依赖：ffmpeg、curl；Playwright 优先用项目里安装的，没有时用环境变量 PLAYWRIGHT_MODULE 指定的路径。
@@ -389,7 +390,7 @@ async function exportAndReplay(page, label) {
   record(
     `record-replay/${label}：离线回放与现场逐步一致`,
     r.divergence === null && r.visionDelta === 0 && r.bursts.length >= 1,
-    r.divergence ? `第 ${r.divergence.index + 1} 步起不同（${r.divergence.field}）：现场「${r.divergence.recorded.text}」回放「${r.divergence.replayed.text}」` : `视觉重算误差 ${r.visionDelta}；首次锁定 ${r.lockedAt?.toFixed(1)}s，连拍 ${r.bursts.map((b) => b.toFixed(1) + 's').join('、')}`,
+    r.divergence ? `第 ${r.divergence.index + 1} 步起不同（${r.divergence.field}）：现场「${r.divergence.recorded.text}」回放「${r.divergence.replayed.text}」` : `视觉重算误差 ${r.visionDelta}；首次锁定 ${r.lockedAt === null ? '无（罗盘可信，直接用陀螺仪）' : r.lockedAt.toFixed(1) + 's'}，连拍 ${r.bursts.map((x) => x.toFixed(1) + 's').join('、')}`,
   );
   return file;
 }
@@ -436,7 +437,81 @@ async function recordReplay(pw, base) {
   }
 }
 
-const SCENARIOS = { 'sim-autopilot': simAutopilot, 'site-pan': sitePan, 'site-off': siteOff, 'practice-sensor': practiceSensor, lifecycle, 'record-replay': recordReplay };
+/** 在页面里独立测量 rAF 间隔（用户看到的卡顿），不依赖应用自己的统计 */
+async function measureJank(page, ms) {
+  return page.evaluate(
+    (dur) =>
+      new Promise((resolve) => {
+        const gaps = [];
+        let last = performance.now();
+        const t0 = last;
+        const loop = (t) => {
+          gaps.push(t - last);
+          last = t;
+          if (t - t0 < dur) requestAnimationFrame(loop);
+          else {
+            gaps.sort((a, b) => a - b);
+            const q = (k) => gaps[Math.min(gaps.length - 1, Math.floor(gaps.length * k))];
+            resolve({ frames: gaps.length, fps: gaps.length / (dur / 1000), p50: q(0.5), p95: q(0.95), max: gaps[gaps.length - 1], over50: gaps.filter((g) => g > 50).length });
+          }
+        };
+        requestAnimationFrame(loop);
+      }),
+    ms,
+  );
+}
+
+async function perfAB(pw, base) {
+  const rows = {};
+  for (const [label, qs] of [
+    ['主线程', '&vision=inline&pose=inline'],
+    ['Worker', ''],
+  ]) {
+    const errors = await withBrowser(pw, join(FIX, 'pan-swing.mjpeg'), async (page) => {
+      await importPhoto(page, base);
+      await page.getByRole('button', { name: '到现场照着拍' }).click();
+      // 导入的机位存在 sessionStorage 里；带上配置参数重新载入取景页（应用从查询串读取）
+      const url = new URL(page.url());
+      await page.goto(`${url.origin}/?t=${encodeURIComponent(NOW)}${qs}${url.hash}`);
+      // 主线程长任务（超过 50ms 的 JS 执行）：模型加载与预热在主线程时会出现一个近 3 秒的长任务
+      await page.evaluate(() => {
+        window.__longtasks = [];
+        new PerformanceObserver((l) => {
+          for (const e of l.getEntries()) window.__longtasks.push(e.duration);
+        }).observe({ type: 'longtask' });
+      });
+      await page.getByRole('button', { name: '开始', exact: true }).click();
+      // 模型加载 + 预热期间单独记：Worker 模式下它不该占用主线程
+      const warm = await measureJank(page, 4000);
+      const t0 = Date.now();
+      while (Date.now() - t0 < 30000 && !(await page.evaluate(() => document.querySelector('.guide')?.dataset.pose?.startsWith('ready')))) await page.waitForTimeout(200);
+      await page.waitForTimeout(1500);
+      const steady = await measureJank(page, 5000);
+      const app = JSON.parse((await page.evaluate(() => document.querySelector('.guide')?.dataset.perf)) ?? '{}');
+      const pose = await page.evaluate(() => document.querySelector('.guide')?.dataset.pose);
+      const longtasks = await page.evaluate(() => window.__longtasks);
+      rows[label] = { warm, steady, app, pose, longtask: { count: longtasks.length, total: longtasks.reduce((x, y) => x + y, 0), max: Math.max(0, ...longtasks) } };
+    });
+    record(`perf/${label}：无页面错误`, errors.length === 0, errors.join('; ') || '无');
+  }
+  const a = rows['主线程'];
+  const b = rows['Worker'];
+  const fmtRow = (r) => `rAF p95 ${r.steady.p95.toFixed(0)}ms、最长 ${r.steady.max.toFixed(0)}ms、超过 50ms 的帧 ${r.steady.over50}；应用统计 每帧 p95 ${r.app.stepP95}ms、人体 ${r.app.poseP50}ms（${r.app.pose}）、视觉 ${r.app.visionP50}ms（${r.app.vision}）`;
+  console.log(`      主线程：${fmtRow(a)}\n      Worker：${fmtRow(b)}`);
+  record('perf/Worker 模式确实在 Worker 里运行', b.app.vision === 'worker' && b.app.pose === 'worker' && a.app.vision === 'inline' && a.app.pose === 'inline', `Worker 配置 ${b.pose}；对照配置 ${a.pose}`);
+  record('perf/稳定取景时主线程每帧耗时 p95 降到三分之一以下', b.app.stepP95 * 3 < a.app.stepP95, `${a.app.stepP95}ms → ${b.app.stepP95}ms`);
+  record('perf/稳定取景时画面卡顿（rAF 间隔超过 50ms 的帧）减少', b.steady.over50 < a.steady.over50 && b.steady.p95 < a.steady.p95, `超过 50ms：${a.steady.over50} → ${b.steady.over50}；rAF p95 ${a.steady.p95.toFixed(0)} → ${b.steady.p95.toFixed(0)}ms`);
+  // 只断言主线程上的 JS：无头浏览器用软件渲染 WebGL，Worker 预热编译着色器时会拖住共用的 GPU 进程，
+  // 合成也跟着停顿几百毫秒（没有主线程长任务），这一项随机器负载波动，只作参考输出
+  record(
+    'perf/模型加载预热不再占用主线程',
+    b.longtask.total < a.longtask.total / 5,
+    `主线程长任务 ${a.longtask.count} 个共 ${a.longtask.total.toFixed(0)}ms（最长 ${a.longtask.max.toFixed(0)}ms）→ ${b.longtask.count} 个共 ${b.longtask.total.toFixed(0)}ms；参考：加载期间最长一帧 ${a.warm.max.toFixed(0)} → ${b.warm.max.toFixed(0)}ms`,
+  );
+  writeFileSync(join(OUT, 'perf.json'), JSON.stringify(rows, null, 2));
+}
+
+const SCENARIOS = { 'sim-autopilot': simAutopilot, 'site-pan': sitePan, 'site-off': siteOff, 'practice-sensor': practiceSensor, lifecycle, 'record-replay': recordReplay, perf: perfAB };
 
 prepareFixtures();
 const pw = await loadPlaywright();
