@@ -7,6 +7,7 @@
 //   practice-sensor 同一参考，就地练习：CDP 注入手机姿态，镜头压低时提示抬高，调到位后连拍
 //   lifecycle       防息屏、切到后台再回来、摄像头被结束 / 画面冻结 / 被占用时的恢复
 //   record-replay   现场记录到连拍为止，从复盘页导出，在 Node 里离线回放，必须与现场逐步一致
+//   review-compare  复盘对照台：分割线进场动画、拖动、叠影、键盘调节、切换连拍；拍偏、横竖拍反时标出的差异与实际一致
 //   perf            同一构建下比较「全部在主线程」与「视觉、人体检测都在 Worker」的主线程负担与画面卡顿
 //
 // 用法：npm run e2e（首次会下载测试照片、用 ffmpeg 生成伪造摄像头视频，存在 e2e/fixtures/，已被 git 忽略）
@@ -179,6 +180,9 @@ async function sitePan(pw, base) {
       await page.screenshot({ path: join(OUT, 'site-review.png'), fullPage: true });
       const score = Number(await page.locator('.rv-num').innerText());
       record('site-pan/复盘得分', score >= 85, `${score} 分`);
+      const legend = await page.locator('.rv-legend').innerText();
+      const refAlt = await page.locator('.rv-ref').getAttribute('alt');
+      record('site-pan/复盘对照用的是导入的参考照片', refAlt === '你导入的参考照片' && /参考图是你导入的照片/.test(legend), legend.replace(/\n+/g, ' / '));
     }
   });
   record('site-pan/无页面错误', errors.length === 0, errors.join('; ') || '无');
@@ -438,6 +442,102 @@ async function recordReplay(pw, base) {
 }
 
 /** 在页面里独立测量 rAF 间隔（用户看到的卡顿），不依赖应用自己的统计 */
+/** 模拟现场里由虚拟游客操作，指令文字匹配 pattern 的那一刻手动按快门（pattern 为 null 时等它自动连拍） */
+async function simShot(page, base, cardId, pattern) {
+  await page.goto(`${base}/?t=${encodeURIComponent(NOW)}#/guide/${cardId}?mode=sim&auto=1&seed=9`);
+  let pressed = false;
+  const tl = await watch(page, 60000, (s) => {
+    if (pattern && !pressed && pattern.test(s.text)) {
+      pressed = true;
+      void page.getByRole('button', { name: '手动拍照' }).click();
+    }
+    return s.hash.startsWith('#/review');
+  });
+  if (!tl[tl.length - 1]?.hash.startsWith('#/review')) throw new Error(`${cardId} 没有进入复盘：${fmt(tl)}`);
+  if (pattern && !pressed) throw new Error(`${cardId} 没有等到「${pattern.source}」就自动连拍了`);
+}
+
+const stageState = (page) =>
+  page.locator('.rv-stage').evaluate((el) => ({
+    view: el.dataset.view,
+    fit: el.dataset.fit ?? 'cover',
+    notes: Number(el.dataset.notes ?? 0),
+    role: el.getAttribute('role'),
+    value: Number(el.getAttribute('aria-valuenow')),
+    clip: el.querySelector('.rv-ref')?.style.clipPath ?? '',
+    opacity: Number(el.querySelector('.rv-ref')?.style.opacity ?? 1),
+    marks: !el.querySelector('.rv-marks')?.hidden,
+    shot: el.querySelector('.rv-shot')?.getAttribute('src')?.length ?? 0,
+  }));
+
+async function reviewCompare(pw, base) {
+  const errors = await withBrowser(pw, null, async (page) => {
+    // —— 拍对了：进场动画、拖动、叠影、键盘、只看照片、标注开关、切换连拍 ——
+    await simShot(page, base, 'golden-hour-bridge', null);
+    const intro = [];
+    for (let i = 0; i < 14; i++) {
+      intro.push((await stageState(page)).value);
+      await page.waitForTimeout(90);
+    }
+    const settled = await stageState(page);
+    const rising = intro[0] < 50 && intro.every((v, i) => i === 0 || v >= intro[i - 1]);
+    record('review-compare/进场时分割线从左扫到中间', rising && settled.value === 50 && settled.view === 'split', `分割线 ${intro.join('→')}`);
+    const legend = await page.locator('.rv-legend').innerText();
+    record('review-compare/拍对了：没有差异读数，图例说明基本重合', settled.notes === 0 && /基本重合/.test(legend) && /示意参考图/.test(legend), legend.replace(/\n+/g, ' / '));
+    await page.screenshot({ path: join(OUT, 'review-compare.png') });
+
+    const box = await page.locator('.rv-stage').boundingBox();
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.6);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.75, box.y + box.height * 0.6, { steps: 8 });
+    await page.mouse.up();
+    const dragged = await stageState(page);
+    record('review-compare/拖动分割线：参考图露出到手指位置', dragged.value === 75 && /inset\(0(px)? 25% 0(px)? 0(px)?\)/.test(dragged.clip), `aria-valuenow ${dragged.value}，clip-path ${dragged.clip}`);
+
+    await page.getByRole('button', { name: '叠影' }).click();
+    await page.locator('.rv-stage').focus();
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Shift+ArrowLeft');
+    const onion = await stageState(page);
+    await page.screenshot({ path: join(OUT, 'review-compare-onion.png') });
+    record('review-compare/叠影：键盘调参考图透明度', onion.view === 'onion' && onion.role === 'slider' && onion.value === 35 && Math.abs(onion.opacity - 0.35) < 1e-9 && onion.clip === 'none', `不透明度 ${onion.opacity}，aria-valuenow ${onion.value}`);
+
+    await page.getByRole('button', { name: '只看照片' }).click();
+    await page.getByRole('button', { name: '标注' }).click();
+    const photo = await stageState(page);
+    record('review-compare/只看照片：隐藏参考与标注，画框不再是滑块', photo.opacity === 0 && !photo.marks && photo.role === null, JSON.stringify(photo));
+    // 模拟器里人和手机都静止时连拍的几张像素完全一样，所以核对「大图就是第 3 张缩略图、第 3 个按钮被选中」
+    await page.getByRole('button', { name: '第 3 张' }).click();
+    const shown = await page.locator('.rv-shot').getAttribute('src');
+    const thumb = await page.locator('.rv-strip button').nth(2).locator('img').getAttribute('src');
+    const selected = await page.locator('.rv-strip button.on').getAttribute('aria-label');
+    record('review-compare/切换连拍里的另一张', shown === thumb && selected === '第 3 张' && photo.shot > 0, `选中 ${selected}，大图${shown === thumb ? '与缩略图一致' : '不一致'}`);
+
+    // —— 拍偏了：人还离得远、偏左，箭头和读数要说出来 ——
+    await simShot(page, base, 'long-legs', /往前走约 2\.\d 米/);
+    await page.waitForTimeout(1300);
+    const off = await stageState(page);
+    const offLegend = await page.locator('.rv-legend').innerText();
+    await page.getByRole('button', { name: '叠影' }).click();
+    await page.waitForTimeout(250);
+    await page.locator('.rv-stage').screenshot({ path: join(OUT, 'review-compare-off.png') });
+    const moveShown = await page.locator('.rv-key', { hasText: '人物该挪的方向' }).isVisible();
+    record('review-compare/拍偏了：标出人物太小、该往哪挪', off.notes > 0 && /人物小了 \d+%/.test(offLegend) && moveShown, offLegend.replace(/\n+/g, ' / '));
+
+    // —— 横竖拍反：模拟器开局是横着的，马上按快门 ——
+    await page.goto(`${base}/?t=${encodeURIComponent(NOW)}#/guide/long-legs?mode=sim&seed=5`);
+    await page.waitForTimeout(1500);
+    await page.getByRole('button', { name: '手动拍照' }).click();
+    await page.waitForFunction(() => location.hash.startsWith('#/review'), null, { timeout: 20000 });
+    await page.waitForTimeout(1300);
+    const flipped = await stageState(page);
+    const flipLegend = await page.locator('.rv-legend').innerText();
+    await page.locator('.rv-stage').screenshot({ path: join(OUT, 'review-compare-flipped.png') });
+    record('review-compare/横竖拍反：参考图完整显示，只提示横竖', flipped.fit === 'contain' && /横竖拍反了：这个机位要竖着拍/.test(flipLegend) && !/基本重合/.test(flipLegend), flipLegend.replace(/\n+/g, ' / '));
+  });
+  record('review-compare/无页面错误', errors.length === 0, errors.join('; ') || '无');
+}
+
 async function measureJank(page, ms) {
   return page.evaluate(
     (dur) =>
@@ -511,7 +611,7 @@ async function perfAB(pw, base) {
   writeFileSync(join(OUT, 'perf.json'), JSON.stringify(rows, null, 2));
 }
 
-const SCENARIOS = { 'sim-autopilot': simAutopilot, 'site-pan': sitePan, 'site-off': siteOff, 'practice-sensor': practiceSensor, lifecycle, 'record-replay': recordReplay, perf: perfAB };
+const SCENARIOS = { 'sim-autopilot': simAutopilot, 'site-pan': sitePan, 'site-off': siteOff, 'practice-sensor': practiceSensor, lifecycle, 'record-replay': recordReplay, 'review-compare': reviewCompare, perf: perfAB };
 
 prepareFixtures();
 const pw = await loadPlaywright();

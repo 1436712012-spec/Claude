@@ -165,6 +165,8 @@ export interface Assessment {
   subject: SubjectMetrics | null;
   /** 实时画面中的地平线 y（无横滚时），无法判断时为 null */
   horizonY: number | null;
+  /** 手机横滚（度），没有传感器时为 null；复盘对照时据此把实测地平线画成照片里的倾斜角度 */
+  roll: number | null;
   /** 由地平线穿过人物的位置推算的镜头离地高度（米） */
   cameraHeight: number | null;
   /** 朝向、俯仰误差（度，目标 - 当前），无法判断时为 null */
@@ -335,6 +337,7 @@ export function assess(target: ShotTarget, obs: Observation): Assessment {
     pending,
     subject,
     horizonY,
+    roll: obs.attitude ? obs.attitude.roll : null,
     cameraHeight,
     aimError,
   };

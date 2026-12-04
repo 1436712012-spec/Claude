@@ -6,9 +6,18 @@ import type { ShotTarget } from '../engine/guidance.ts';
 import type { ReferenceAnalysis } from '../engine/reference.ts';
 import type { Lens } from '../engine/camera.ts';
 import type { TraceFile } from '../platform/trace-io.ts';
+import type { Landmark } from '../engine/pose.ts';
 
 export interface Shot extends Capture {
   image: string;
+  /** 拍下这张时检测到的人体关键点（归一化到照片画面），复盘对照时画出实际姿势 */
+  pose?: Landmark[] | null;
+}
+
+/** 复盘对照用的参考图：编辑精选机位是按机位卡渲染的示意图，导入的机位是用户自己的参考照片 */
+export interface SessionReference {
+  image: string;
+  kind: 'sketch' | 'photo';
 }
 
 export interface Session {
@@ -21,6 +30,7 @@ export interface Session {
   mode: string;
   /** 这一组连拍时正在进行的现场记录（连拍时自动结束），复盘页提供导出 */
   trace?: TraceFile | null;
+  reference?: SessionReference | null;
 }
 
 export let lastSession: Session | null = null;

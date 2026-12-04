@@ -1,7 +1,9 @@
-// 可视化部件：光线时间轴、太阳轨迹罗盘、手机高度示意、镜头与横竖标识、取景框叠加层。
+// 可视化部件：光线时间轴、太阳轨迹罗盘、手机高度示意、镜头与横竖标识、取景框叠加层、复盘对照标注。
 import { DEG, angleDiff, norm360 } from '../engine/angles.ts';
 import { BONES } from '../engine/pose.ts';
 import type { Landmark } from '../engine/pose.ts';
+import { FULL_FRAME, toFrame } from '../engine/compare.ts';
+import type { CompareMarks, Rect, Span } from '../engine/compare.ts';
 import type { PhoneHeight, ShotTarget } from '../engine/guidance.ts';
 import { PHONE_HEIGHT_LABEL, PHONE_HEIGHT_M } from '../engine/guidance.ts';
 import type { FrameOrientation, Lens } from '../engine/camera.ts';
@@ -237,6 +239,111 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, w: number, h: number,
   if (o.live) drawSkeleton(ctx, w, h, o.live, 'rgba(255,255,255,0.9)', false);
   if (o.roll !== undefined && o.roll !== null) drawLevel(ctx, w, h, o.roll, !!o.rollOk);
   if (o.aim) drawAim(ctx, w, h, o.aim);
+}
+
+// —————— 复盘对照台的标注 ——————
+
+/**
+ * 参考用薄荷绿虚线、照片实测用白色实线、该挪的方向用金色箭头。
+ * 参考标注画在参考图实际显示的区域 ref 里（居中裁切或完整显示），照片标注画满整个画框。
+ * 照片背景亮暗不定（天空、水面、夜景），线条统一带一圈暗色投影，任何底色上都看得清。
+ */
+export function drawCompareMarks(ctx: CanvasRenderingContext2D, w: number, h: number, m: CompareMarks, ref: Rect = FULL_FRAME) {
+  ctx.clearRect(0, 0, w, h);
+  const u = Math.max(1, w / 420);
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.shadowColor = 'rgba(0,0,0,0.6)';
+  ctx.shadowBlur = 4 * u;
+  const mint = 'rgba(126,240,196,0.9)';
+  const white = 'rgba(255,255,255,0.92)';
+
+  // —— 参考：只在参考图显示的区域内画，横竖拍反、完整显示时不会画到黑边上 ——
+  const rx = ref.x * w;
+  const ry = ref.y * h;
+  const rw = ref.w * w;
+  const rh = ref.h * h;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(Math.max(0, rx), Math.max(0, ry), Math.min(w, rx + rw) - Math.max(0, rx), Math.min(h, ry + rh) - Math.max(0, ry));
+  ctx.clip();
+  ctx.translate(rx, ry);
+  if (m.target.horizonY !== null) strokeLine(ctx, 0, m.target.horizonY * rh, rw, m.target.horizonY * rh, mint, 1.6 * u, [9 * u, 7 * u]);
+  if (m.target.pose) drawSkeleton(ctx, rw, rh, m.target.pose, mint, true);
+  else if (m.target.span) drawSpan(ctx, rw, rh, m.target.span, mint, true, u);
+  ctx.restore();
+
+  // —— 照片实测：地平线绕画面中心按横滚转过去，和照片里看到的那条线重合 ——
+  if (m.shot.horizonY !== null) {
+    const th = m.shot.horizonTilt * DEG;
+    const d = (m.shot.horizonY - 0.5) * h;
+    const px = w / 2 - Math.sin(th) * d;
+    const py = h / 2 + Math.cos(th) * d;
+    const L = Math.hypot(w, h);
+    strokeLine(ctx, px - Math.cos(th) * L, py - Math.sin(th) * L, px + Math.cos(th) * L, py + Math.sin(th) * L, 'rgba(255,255,255,0.85)', 1.6 * u, []);
+  }
+  if (m.shot.pose) drawSkeleton(ctx, w, h, m.shot.pose, white, false);
+  else if (m.shot.span) drawSpan(ctx, w, h, m.shot.span, white, false, u);
+
+  if (m.move) {
+    const to = toFrame(m.move.to, ref);
+    const x0 = m.move.from.x * w;
+    const y0 = m.move.from.y * h;
+    const x1 = to.x * w;
+    const y1 = to.y * h;
+    const len = Math.hypot(x1 - x0, y1 - y0);
+    const ang = Math.atan2(y1 - y0, x1 - x0);
+    const head = Math.min(14 * u, len * 0.45);
+    ctx.strokeStyle = COLOR.gold;
+    ctx.fillStyle = COLOR.gold;
+    ctx.lineWidth = 3 * u;
+    ctx.beginPath();
+    ctx.arc(x0, y0, 4 * u, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1 - Math.cos(ang) * head * 0.6, y1 - Math.sin(ang) * head * 0.6);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x1 - Math.cos(ang - 0.45) * head, y1 - Math.sin(ang - 0.45) * head);
+    ctx.lineTo(x1 - Math.cos(ang + 0.45) * head, y1 - Math.sin(ang + 0.45) * head);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function strokeLine(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, color: string, width: number, dash: number[]) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.setLineDash(dash);
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+/** 身高标尺：竖线连接头顶与脚底，两端短横 */
+function drawSpan(ctx: CanvasRenderingContext2D, w: number, h: number, s: Span, color: string, dashed: boolean, u: number) {
+  const x = s.cx * w;
+  const tick = 10 * u;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2 * u;
+  ctx.setLineDash(dashed ? [7 * u, 5 * u] : []);
+  ctx.beginPath();
+  ctx.moveTo(x, s.top * h);
+  ctx.lineTo(x, s.bottom * h);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  for (const y of [s.top * h, s.bottom * h]) {
+    ctx.moveTo(x - tick, y);
+    ctx.lineTo(x + tick, y);
+  }
+  ctx.stroke();
 }
 
 function drawSkeleton(ctx: CanvasRenderingContext2D, w: number, h: number, lm: Landmark[], color: string, dashed: boolean) {

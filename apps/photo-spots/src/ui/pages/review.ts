@@ -1,7 +1,8 @@
-// 拍后复盘：从连拍里挑出最好的一张，逐项对照机位卡，只给一条最值得改的建议。
+// 拍后复盘：从连拍里挑出最好的一张，和参考图叠在一起拖动对照，逐项对照机位卡，只给一条最值得改的建议。
 import { reviewShot } from '../../engine/review.ts';
 import type { Status } from '../../engine/review.ts';
 import { deliverFile, formatSize } from '../../platform/trace-io.ts';
+import { compareStage } from '../compare-stage.ts';
 import { h, mount } from '../dom.ts';
 import { lastSession } from '../state.ts';
 import { backBar } from './browse.ts';
@@ -16,8 +17,8 @@ export function reviewPage(root: HTMLElement) {
   }
   const r = reviewShot(s.shots, { target: s.target, lightIntent: s.lightIntent, nextWindowText: s.nextWindowText })!;
   let current = r.best;
-  const hero = h('img', { class: 'rv-hero-img', src: s.shots[current].image, alt: '连拍中选出的照片' });
   const bestTag = h('span', { class: 'rv-best' }, '最佳');
+  const compare = compareStage(s, current, bestTag);
   const download = h('a', { class: 'btn', href: s.shots[current].image, download: `${s.title}-${current + 1}.jpg` }, '保存这张');
   const strip = h(
     'div',
@@ -30,7 +31,7 @@ export function reviewPage(root: HTMLElement) {
           'aria-label': `第 ${i + 1} 张`,
           onclick: (e: Event) => {
             current = i;
-            hero.src = shot.image;
+            compare.show(i);
             download.setAttribute('href', shot.image);
             download.setAttribute('download', `${s.title}-${i + 1}.jpg`);
             bestTag.style.visibility = i === r.best ? 'visible' : 'hidden';
@@ -48,7 +49,9 @@ export function reviewPage(root: HTMLElement) {
       'main',
       { class: 'page review' },
       backBar(s.cardId.startsWith('imp-') ? '#/import' : `#/card/${s.cardId}`, s.title),
-      h('div', { class: 'rv-hero' }, hero, bestTag),
+      compare.stage,
+      compare.controls,
+      compare.legend,
       strip,
       h('section', { class: 'rv-score' }, h('div', { class: 'rv-num' }, String(r.score)), h('div', null, h('div', { class: 'eyebrow' }, '与机位卡的吻合度'), h('p', null, r.summary))),
       h('section', { class: 'rv-tip' }, h('div', { class: 'eyebrow' }, '下一组这样拍'), h('p', null, r.tip)),

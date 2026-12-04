@@ -256,9 +256,49 @@ body[data-page='guide'] { overflow: hidden; }
 }
 
 /* —— 复盘 —— */
-.rv-hero { position: relative; border-radius: 16px; overflow: hidden; background: #000; }
-.rv-hero-img { width: 100%; max-height: 70dvh; object-fit: contain; margin: 0 auto; }
-.rv-best { position: absolute; top: 12px; left: 12px; padding: 4px 10px; border-radius: 999px; background: var(--mint); color: #0b1a14; font-size: 12px; font-weight: 700; }
+/* 复盘对照台：照片、参考图、标注叠在同一画框里；横向拖动交给脚本，竖向仍可滚动页面 */
+.rv-stage { position: relative; width: 100%; aspect-ratio: 4 / 3; margin: 0 auto; border-radius: 16px; overflow: hidden; background: #000; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.rv-stage[data-view="split"], .rv-stage[data-view="onion"] { cursor: ew-resize; }
+.rv-stage:focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
+.rv-stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; -webkit-user-drag: none; }
+.rv-ref { transition: opacity 0.18s; }
+/* 横竖拍反时参考图完整显示：黑边用不透明底色，免得照片从边上透出来、误以为是参考的一部分 */
+.rv-stage .rv-ref.contain { object-fit: contain; background: #07080b; }
+.rv-marks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.rv-divider { position: absolute; top: 0; bottom: 0; left: 50%; width: 0; display: none; pointer-events: none; }
+.rv-stage[data-view="split"] .rv-divider { display: block; }
+.rv-divider::before { content: ''; position: absolute; top: 0; bottom: 0; left: -1px; width: 2px; background: rgba(255, 255, 255, 0.92); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.2), 0 0 14px rgba(0, 0, 0, 0.45); }
+.rv-knob { position: absolute; top: 50%; left: 0; width: 42px; height: 42px; transform: translate(-50%, -50%); border-radius: 50%; border: 2px solid #fff; background: rgba(12, 14, 19, 0.7); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45); }
+/* 把手上一左一右两个小三角：提示这条线只能左右拖 */
+.rv-knob::before, .rv-knob::after { content: ''; position: absolute; top: 50%; border: 6px solid transparent; transform: translateY(-50%); }
+.rv-knob::before { left: 5px; border-right-color: #fff; }
+.rv-knob::after { right: 5px; border-left-color: #fff; }
+.rv-tag, .rv-readout { position: absolute; bottom: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(10, 12, 16, 0.64); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); color: #fff; font-size: 12px; font-weight: 600; pointer-events: none; transition: opacity 0.2s; }
+.rv-tag.ref { left: 12px; color: var(--mint); }
+.rv-tag.mine { right: 12px; }
+.rv-stage:not([data-view="split"]) .rv-tag { display: none; }
+.rv-readout { left: 50%; transform: translateX(-50%); display: none; align-items: center; gap: 8px; }
+.rv-stage[data-view="onion"] .rv-readout { display: inline-flex; }
+.rv-readout b { color: var(--mint); font-weight: 600; }
+.rv-readout i { --v: 0.5; position: relative; width: 72px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.28); overflow: hidden; }
+.rv-readout i::after { content: ''; position: absolute; inset: 0 auto 0 0; width: calc(var(--v) * 100%); background: var(--mint); }
+.rv-readout em { font: 600 12px var(--mono); font-style: normal; min-width: 3.2em; text-align: right; }
+.rv-best { position: absolute; top: 12px; right: 12px; padding: 4px 10px; border-radius: 999px; background: var(--mint); color: #0b1a14; font-size: 12px; font-weight: 700; pointer-events: none; }
+.rv-modes { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
+.rv-modes .chip { cursor: pointer; }
+.rv-modes .rv-marks-btn { margin-left: auto; }
+.rv-legend { margin: 10px 2px 0; font-size: 13px; color: var(--mute); }
+.rv-keys { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.rv-key { display: inline-flex; align-items: center; gap: 6px; }
+.rv-key[hidden] { display: none; }
+.lg { display: inline-block; width: 18px; height: 0; border-top: 2px solid; }
+.lg.ref { border-top-style: dashed; border-color: var(--mint); }
+.lg.mine { border-color: #fff; }
+.lg.move { position: relative; border-color: var(--gold); border-top-width: 3px; }
+.lg.move::after { content: ''; position: absolute; right: -2px; top: -6px; border: 4.5px solid transparent; border-left: 7px solid var(--gold); }
+.rv-notes { display: block; margin-top: 6px; color: var(--ink); font-size: 14px; }
+.rv-notes:empty { display: none; }
+.rv-ref-note { margin: 6px 0 0; font-size: 12px; color: var(--mute); }
 .rv-strip { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 10px 0 18px; }
 .rv-strip button { position: relative; padding: 0; border: 2px solid transparent; border-radius: 8px; overflow: hidden; background: #000; cursor: pointer; }
 .rv-strip button.on { border-color: var(--ink); }

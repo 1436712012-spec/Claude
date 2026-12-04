@@ -234,7 +234,7 @@ const ins = (key: string, ready = false): Instruction =>
   ({ key, factor: ready ? 'ready' : 'aim', text: key, detail: '', speech: key, magnitude: 0, action: { kind: 'hold', amount: 0 } }) as Instruction;
 const fake = (key: string, ready = false, also: string[] = []): Assessment =>
   ({
-    factors: [], total: ready ? 0.95 : 0.5, stage: ready ? 'ready' : 'frame', ready, subject: null, horizonY: null, cameraHeight: null, aimError: null,
+    factors: [], total: ready ? 0.95 : 0.5, stage: ready ? 'ready' : 'frame', ready, subject: null, horizonY: null, roll: null, cameraHeight: null, aimError: null,
     instruction: ins(key, ready),
     pending: ready ? [] : [key, ...also].map((k) => ins(k)),
   }) as Assessment;

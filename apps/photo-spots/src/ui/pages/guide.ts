@@ -16,6 +16,7 @@ import { lightRelation } from '../../engine/light.ts';
 import type { Landmark } from '../../engine/pose.ts';
 import { targetFromReference } from '../../engine/reference.ts';
 import { adaptSpecForLens, buildTarget } from '../../engine/shot.ts';
+import type { ShotSpec } from '../../engine/shot.ts';
 import { sunPosition } from '../../engine/sun.ts';
 import type { ShotCard, Spot } from '../../data/spots.ts';
 import { findCard } from '../../data/spots.ts';
@@ -31,11 +32,11 @@ import { VisionClient } from '../../platform/vision.ts';
 import { deliverFile, formatSize, gzip, type TraceFile } from '../../platform/trace-io.ts';
 import { OrientationSensor, requestOrientationPermission } from '../../platform/sensors.ts';
 import { Simulator } from '../../sim/simulator.ts';
-import { referenceEdges } from '../../sim/reference.ts';
+import { referenceEdges, renderShot } from '../../sim/reference.ts';
 import { clock, query } from '../clock.ts';
 import { h, mount, s } from '../dom.ts';
 import { localClock, localDay, nextGoodWindow, windowText } from '../lightinfo.ts';
-import type { Shot } from '../state.ts';
+import type { SessionReference, Shot } from '../state.ts';
 import { findImported, setSession } from '../state.ts';
 import { COLOR, drawHeadingTape, drawOverlay } from '../widgets.ts';
 import { notFound } from './browse.ts';
@@ -47,6 +48,8 @@ interface Plan {
   back: string;
   spot: Spot | null;
   card: ShotCard | null;
+  /** 换算镜头后实际使用的机位参数：复盘时按它渲染参考示意图，与引导时的目标一致 */
+  spec: ShotSpec | null;
   target: ShotTarget;
   refEdges: Float32Array | null;
   /** 网页相机做不到的镜头：大于 1 时数码裁切 */
@@ -79,6 +82,7 @@ function makePlan(id: string, mode: Mode): Plan | null {
       back: `#/card/${card.id}`,
       spot,
       card,
+      spec,
       target: buildTarget(spec),
       refEdges,
       zoom,
@@ -98,6 +102,7 @@ function makePlan(id: string, mode: Mode): Plan | null {
     back: '#/import',
     spot: null,
     card: null,
+    spec: null,
     target: targetFromReference(analysis, imp.lens === 0.5 ? 1 : imp.lens),
     // 就地练习时背景本来就和参考图不同，比对轮廓没有意义，只在现场比对
     refEdges: mode === 'site' && analysis.sceneEdges.length >= 40 ? analysis.sceneEdges : null,
@@ -825,12 +830,14 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
         sharpness: gray ? sharpness(gray) : 0,
         light: captureLight(),
         image: img.toDataURL('image/jpeg', 0.9),
+        pose: lastPose,
       });
       await new Promise((r) => setTimeout(r, 110));
     }
     show(`已连拍 ${shots.length} 张，正在挑选…`, 1200);
     const trace = await tracePromise;
     const card = plan!.card;
+    const reference = referenceImage();
     setSession({
       cardId: id,
       title: plan!.title,
@@ -840,10 +847,25 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
       shots: [...shots],
       mode,
       trace,
+      reference,
     });
     setTimeout(() => {
       if (!disposed) location_hash(`#/review`);
     }, 900);
+  }
+
+  /**
+   * 复盘对照用的参考图。编辑精选机位按机位卡渲染示意图：模拟器里用模拟的时刻，光线与照片一致；
+   * 现场与就地练习用下一个好光线窗口，展示「这个机位该有的样子」。导入的机位直接用用户的参考照片。
+   */
+  function referenceImage(): SessionReference | null {
+    const p = plan!;
+    if (p.spot && p.card && p.spec) {
+      const at = sim ? sim.timeMs : refTimeFor(p.spot, p.card);
+      return { image: renderShot(p.spot, p.spec, at, 1200, { person: true }).toDataURL('image/jpeg', 0.86), kind: 'sketch' };
+    }
+    const imp = findImported(id);
+    return imp ? { image: imp.image, kind: 'photo' } : null;
   }
 
   function captureLight(): LightRelation | null {
