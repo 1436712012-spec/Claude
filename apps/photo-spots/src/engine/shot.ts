@@ -124,3 +124,18 @@ export function observeWorld(w: VirtualWorld, opts: { sensors: boolean; headingT
     toStand: null,
   };
 }
+
+/**
+ * 换算到另一个镜头：网页无法切到超广角时，把 0.5x 机位换成 1x。
+ * 人物离镜头的距离按视场角正切的比例放大，使人物在画面中的大小保持不变；朝向、俯仰不变。
+ * 透视会变：超广角的「拉长」效果在 1x 下减弱，界面上需说明。
+ */
+export function adaptSpecForLens(spec: ShotSpec, lens: Lens): ShotSpec {
+  if (lens === spec.lens) return spec;
+  const k = Math.tan((LENS_LONG_FOV[spec.lens] / 2) * DEG) / Math.tan((LENS_LONG_FOV[lens] / 2) * DEG);
+  return {
+    ...spec,
+    lens,
+    subject: spec.subject ? { ...spec.subject, distance: spec.subject.distance * k, offset: spec.subject.offset * k } : null,
+  };
+}

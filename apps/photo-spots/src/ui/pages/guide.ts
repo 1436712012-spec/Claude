@@ -1,0 +1,648 @@
+// 取景引导：实时画面 + 一次一条的指令 + 达标自动连拍。
+// 三种模式共用同一条流水线：画面来源（模拟器 / 摄像头）→ 人体关键点 → 画面对齐 → 方向融合 → 评估 → 会话防抖 → 语音/震动/连拍。
+import { RAD, Smoother } from '../../engine/angles.ts';
+import type { AlignResult } from '../../engine/align.ts';
+import { alignEdges, prepareLive, sharpness } from '../../engine/align.ts';
+import { LENS_LONG_FOV, focalY } from '../../engine/camera.ts';
+import type { Lens } from '../../engine/camera.ts';
+import { AimFusion } from '../../engine/fusion.ts';
+import type { FusionState } from '../../engine/fusion.ts';
+import type { Action, Assessment, FactorKey, Instruction, Observation, ShotTarget } from '../../engine/guidance.ts';
+import { FACTOR_LABEL, GuidanceSession, assess } from '../../engine/guidance.ts';
+import { bearingDeg, distanceM } from '../../engine/geo.ts';
+import type { LightIntent, LightRelation } from '../../engine/light.ts';
+import { lightRelation } from '../../engine/light.ts';
+import type { Landmark } from '../../engine/pose.ts';
+import { targetFromReference } from '../../engine/reference.ts';
+import { adaptSpecForLens, buildTarget } from '../../engine/shot.ts';
+import { sunPosition } from '../../engine/sun.ts';
+import type { ShotCard, Spot } from '../../data/spots.ts';
+import { findCard } from '../../data/spots.ts';
+import { CameraError, openCamera } from '../../platform/camera.ts';
+import type { CameraHandle } from '../../platform/camera.ts';
+import { Feedback } from '../../platform/feedback.ts';
+import { coverCrop, grabGray, snapshot } from '../../platform/frames.ts';
+import type { FrameSource } from '../../platform/frames.ts';
+import { LocationWatcher } from '../../platform/location.ts';
+import { sharedDetector } from '../../platform/pose-detector.ts';
+import type { PoseDetector } from '../../platform/pose-detector.ts';
+import { OrientationSensor, requestOrientationPermission } from '../../platform/sensors.ts';
+import { Simulator } from '../../sim/simulator.ts';
+import { referenceEdges } from '../../sim/reference.ts';
+import { clock, query } from '../clock.ts';
+import { h, mount, s } from '../dom.ts';
+import { localClock, localDay, nextGoodWindow, windowText } from '../lightinfo.ts';
+import type { Shot } from '../state.ts';
+import { findImported, setSession } from '../state.ts';
+import { COLOR, drawHeadingTape, drawOverlay } from '../widgets.ts';
+import { notFound } from './browse.ts';
+
+type Mode = 'sim' | 'demo' | 'site';
+
+interface Plan {
+  title: string;
+  back: string;
+  spot: Spot | null;
+  card: ShotCard | null;
+  target: ShotTarget;
+  refEdges: Float32Array | null;
+  /** 网页相机做不到的镜头：大于 1 时数码裁切 */
+  zoom: number;
+  lens: Lens;
+  notes: string[];
+  lightIntent: LightIntent;
+  stand: { lat: number; lng: number } | null;
+  standRadius: number;
+}
+
+function makePlan(id: string, mode: Mode): Plan | null {
+  const found = findCard(id);
+  if (found) {
+    const { spot, card } = found;
+    const notes: string[] = [];
+    let spec = card.spec;
+    let zoom = 1;
+    if (mode !== 'sim' && spec.lens === 0.5) {
+      spec = adaptSpecForLens(spec, 1);
+      notes.push('网页相机无法切换到 0.5x 超广角：已换算成 1x，同伴需要站远一些，拉长效果会减弱。');
+    } else if (mode !== 'sim' && spec.lens > 1) {
+      zoom = spec.lens;
+      notes.push(`网页相机按 ${spec.lens}x 数码裁切取景，画质会比系统相机的长焦镜头差一些。`);
+    }
+    // 编辑精选机位的参考轮廓来自示意场景，只在模拟器里与画面一致；真实摄像头下不拿它比对，以免误导
+    const refEdges = mode === 'sim' ? referenceEdges(spot, spec, refTimeFor(spot, card)) : null;
+    return {
+      title: card.title,
+      back: `#/card/${card.id}`,
+      spot,
+      card,
+      target: buildTarget(spec),
+      refEdges,
+      zoom,
+      lens: spec.lens,
+      notes,
+      lightIntent: card.light.intent,
+      stand: card.stand.at,
+      standRadius: card.stand.radiusM,
+    };
+  }
+  const imp = findImported(id);
+  if (!imp) return null;
+  const analysis = { ...imp.analysis, sceneEdges: new Float32Array(imp.analysis.sceneEdges) };
+  const zoom = imp.lens > 1 ? imp.lens : 1;
+  return {
+    title: imp.title,
+    back: '#/import',
+    spot: null,
+    card: null,
+    target: targetFromReference(analysis, imp.lens === 0.5 ? 1 : imp.lens),
+    refEdges: analysis.sceneEdges.length >= 40 ? analysis.sceneEdges : null,
+    zoom,
+    lens: imp.lens,
+    notes: ['导入的参考图没有朝向信息：先慢慢转动手机，让画面和参考轮廓对上，方向会自动锁定。'],
+    lightIntent: 'any',
+    stand: imp.stand,
+    standRadius: 20,
+  };
+}
+
+function refTimeFor(spot: Spot, card: ShotCard): number {
+  const nw = nextGoodWindow(spot, card, clock.now());
+  return nw ? (nw.window.startMs + nw.window.endMs) / 2 : clock.now();
+}
+
+// ———————————————— 指令图标 ————————————————
+
+function glyph(a: Action): SVGSVGElement {
+  const arrow = 'M12 4 L20 12 L12 20 M20 12 H4';
+  let d = arrow;
+  let rot = 0;
+  switch (a.kind) {
+    case 'turn':
+      rot = a.amount >= 0 ? 0 : 180;
+      if (a.amount === 0) d = 'M4 12 a8 8 0 1 1 3 6 M4 18 V12 H10';
+      break;
+    case 'tilt':
+      rot = a.amount >= 0 ? -90 : 90;
+      break;
+    case 'roll':
+      d = a.amount >= 0 ? 'M6 8 a8 8 0 1 1 -1 8 M6 3 V8 H11' : 'M18 8 a8 8 0 1 0 1 8 M18 3 V8 H13';
+      break;
+    case 'height':
+      d = 'M9 7 h6 v12 h-6 z M12 2 V5';
+      rot = a.amount >= 0 ? 0 : 180;
+      break;
+    case 'move-subject':
+    case 'subject-distance':
+    case 'find-subject':
+      d = 'M12 4 a2.5 2.5 0 1 1 0 0.01 M12 8 V15 M8 11 H16 M12 15 L9 21 M12 15 L15 21';
+      break;
+    case 'orientation':
+      d = 'M8 3 h8 v18 h-8 z M3 12 a9 9 0 0 1 4 -7';
+      break;
+    case 'walk':
+      d = 'M12 3 L19 21 L12 17 L5 21 Z';
+      break;
+    case 'pose':
+      d = 'M12 3 a2.5 2.5 0 1 1 0 0.01 M12 8 V14 M4 7 L12 10 L20 7 M12 14 L8 21 M12 14 L16 21';
+      break;
+    case 'hold':
+      d = 'M12 3 a9 9 0 1 1 0 18 a9 9 0 1 1 0 -18 M8 12 L11 15 L16 9';
+      break;
+  }
+  return s('svg', { viewBox: '0 0 24 24', class: 'glyph' }, s('path', { d, transform: `rotate(${rot} 12 12)` }));
+}
+
+const FACTOR_ORDER: FactorKey[] = ['orientation', 'arrive', 'aim', 'level', 'subject', 'place', 'size', 'height', 'pose'];
+const STAGES: [Assessment['stage'], string][] = [
+  ['arrive', '到位'],
+  ['frame', '取景'],
+  ['subject', '人物'],
+  ['ready', '拍'],
+];
+
+const FUSION_LABEL: Record<FusionState, string> = {
+  locked: '画面已对齐',
+  searching: '寻找参考轮廓',
+  'sensor-only': '陀螺仪',
+  'align-only': '画面比对',
+  none: '无方向信息',
+};
+
+// ———————————————— 页面 ————————————————
+
+export function guidePage(root: HTMLElement, id: string, params: URLSearchParams): () => void {
+  const mode = (params.get('mode') ?? 'sim') as Mode;
+  const plan = makePlan(id, mode);
+  if (!plan) {
+    notFound(root);
+    return () => undefined;
+  }
+  const { target } = plan;
+  const feedback = new Feedback();
+  const fusion = new AimFusion();
+  const session = new GuidanceSession();
+  let disposed = false;
+  let autopilot = false;
+  const cleanups: (() => void)[] = [];
+
+  // —— 版面 ——
+  const stage = h('div', { class: 'g-stage' });
+  const overlay = h('canvas', { class: 'g-overlay' });
+  const flash = h('div', { class: 'g-flash' });
+  const toast = h('div', { class: 'g-toast' });
+  const tape = h('canvas', { class: 'g-tape', height: 34 });
+  const instrText = h('div', { class: 'instr-text' }, '准备中…');
+  const instrDetail = h('div', { class: 'instr-detail' });
+  const instrGlyph = h('div', { class: 'instr-glyph' });
+  const magnitude = h('div', { class: 'instr-mag' }, h('i'));
+  const chips = h('div', { class: 'f-chips' });
+  const stages = h('ol', { class: 'stages' }, ...STAGES.map(([k, label]) => h('li', { 'data-stage': k }, label)));
+  const badge = h('span', { class: 'badge' });
+  const scoreNum = h('span', { class: 'score-num' }, '0');
+  const ringArc = s('circle', { cx: 40, cy: 40, r: 34, class: 'ring-arc', 'stroke-dasharray': '213.6', 'stroke-dashoffset': '213.6' });
+  const holdArc = s('circle', { cx: 40, cy: 40, r: 28, class: 'ring-hold', 'stroke-dasharray': '175.9', 'stroke-dashoffset': '175.9' });
+  const blades = s('g', { class: 'blades' }, ...Array.from({ length: 6 }, (_, i) => s('path', { d: 'M40 40 L40 12 A28 28 0 0 1 64.2 26 Z', transform: `rotate(${i * 60} 40 40)` })));
+  const shutter = h(
+    'button',
+    { class: 'shutter', 'aria-label': '手动拍照' },
+    s('svg', { viewBox: '0 0 80 80' }, s('circle', { cx: 40, cy: 40, r: 34, class: 'ring-bg' }), ringArc, holdArc, blades),
+    scoreNum,
+  );
+  const voiceBtn = h('button', { class: 'icon-btn', 'aria-label': '语音开关' }, feedback.voice ? '语音 开' : '语音 关');
+  voiceBtn.addEventListener('click', () => {
+    feedback.setVoice(!feedback.voice);
+    voiceBtn.textContent = feedback.voice ? '语音 开' : '语音 关';
+  });
+  const side = h('aside', { class: 'g-side' });
+  const page = h(
+    'main',
+    { class: `guide mode-${mode}` },
+    h('header', { class: 'g-top' }, h('a', { class: 'icon-btn', href: plan.back }, '‹'), h('div', { class: 'g-title' }, h('strong', null, plan.title), badge), voiceBtn),
+    tape,
+    h('div', { class: 'g-view' }, stage),
+    h(
+      'section',
+      { class: 'g-panel' },
+      stages,
+      h('div', { class: 'instr' }, instrGlyph, h('div', null, instrText, instrDetail, magnitude)),
+      h('div', { class: 'g-bottom' }, chips, shutter),
+      side,
+    ),
+  );
+  mount(root, page);
+  if (plan.notes.length) side.append(h('div', { class: 'notes' }, ...plan.notes.map((n) => h('p', null, n))));
+
+  // —— 画面来源 ——
+  let sim: Simulator | null = null;
+  let cam: CameraHandle | null = null;
+  let sensor: OrientationSensor | null = null;
+  let location: LocationWatcher | null = null;
+  let detector: PoseDetector | null = null;
+  const analysis = document.createElement('canvas');
+  let lastPose: Landmark[] | null = null;
+  let lastPoseAt = 0;
+  let lastAlign: AlignResult | null = null;
+  let lastAlignAt = 0;
+  let anchored = false;
+
+  const frameAspect = () => (sim ? sim.aspect : cam ? cam.aspect() : 4 / 3);
+  const longFov = () => (sim ? sim.world.camera.longFov : LENS_LONG_FOV[plan.lens === 0.5 ? 1 : plan.lens]);
+
+  function sizeStage() {
+    const a = frameAspect();
+    const box = stage.parentElement!.getBoundingClientRect();
+    let w = box.width;
+    let hh = w / a;
+    if (hh > box.height) {
+      hh = box.height;
+      w = hh * a;
+    }
+    stage.style.width = `${Math.floor(w)}px`;
+    stage.style.height = `${Math.floor(hh)}px`;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (overlay.width !== Math.floor(w * dpr)) {
+      overlay.width = Math.floor(w * dpr);
+      overlay.height = Math.floor(hh * dpr);
+    }
+    const tw = tape.getBoundingClientRect().width;
+    if (tape.width !== Math.floor(tw * dpr)) {
+      tape.width = Math.floor(tw * dpr);
+      tape.height = Math.floor(34 * dpr);
+    }
+  }
+  const onResize = () => sizeStage();
+  window.addEventListener('resize', onResize);
+  cleanups.push(() => window.removeEventListener('resize', onResize));
+
+  function show(msg: string, ms = 2200) {
+    toast.textContent = msg;
+    toast.classList.add('on');
+    setTimeout(() => toast.classList.remove('on'), ms);
+  }
+
+  // —— 模式初始化 ——
+  if (mode === 'sim' && plan.spot && plan.card) {
+    const spot = plan.spot;
+    sim = new Simulator(spot, target, { timeMs: refTimeFor(spot, plan.card) });
+    const seed = Number(params.get('seed') ?? query.get('seed') ?? 0);
+    if (seed) sim.seed(seed);
+    sim.canvas.classList.add('g-source');
+    stage.append(sim.canvas, overlay, flash, toast);
+    cleanups.push(sim.bindPointer(stage));
+    side.append(simPanel(sim, spot));
+    badge.textContent = '模拟现场';
+    if ((params.get('auto') ?? query.get('auto')) === '1') setAutopilot(true);
+    start();
+  } else {
+    stage.append(overlay, flash, toast);
+    badge.textContent = mode === 'site' ? '现场' : '就地练习';
+    const gate = h(
+      'div',
+      { class: 'gate' },
+      h('h2', null, mode === 'site' ? '我在现场' : '就地练习'),
+      h('p', null, '需要使用摄像头' + (mode === 'site' ? '、定位' : '') + '和方向传感器。画面只在本机分析，不会上传。'),
+      h('button', { class: 'btn', onclick: () => void begin() }, '开始'),
+    );
+    stage.append(gate);
+    async function begin() {
+      gate.querySelector('button')!.setAttribute('disabled', '');
+      // iOS 的方向传感器权限必须在点击事件里申请
+      const orientationOk = await requestOrientationPermission();
+      try {
+        cam = await openCamera();
+      } catch (e) {
+        gate.querySelector('p')!.textContent = e instanceof CameraError ? e.message : String(e);
+        gate.querySelector('button')!.removeAttribute('disabled');
+        return;
+      }
+      if (disposed) return cam.stop();
+      cam.video.classList.add('g-source');
+      if (plan!.zoom > 1) cam.video.style.transform = `scale(${plan!.zoom})`;
+      stage.prepend(cam.video);
+      gate.remove();
+      cleanups.push(() => cam?.stop());
+      if (orientationOk) {
+        sensor = new OrientationSensor(plan!.spot?.declination ?? 0);
+        sensor.start();
+        cleanups.push(() => sensor?.stop());
+      }
+      if (mode === 'site' && plan!.stand) {
+        location = new LocationWatcher();
+        location.start();
+        cleanups.push(() => location?.stop());
+        if (plan!.spot) side.append(calibratePanel(plan!.spot));
+      }
+      show('正在加载人体识别模型…', 2600);
+      sharedDetector('VIDEO')
+        .then((d) => {
+          detector = d;
+          show(`人体识别已就绪（${d.delegate}）`, 1600);
+        })
+        .catch(() => show('人体识别模型加载失败：人物相关引导不可用', 4000));
+      start();
+    }
+  }
+
+  function calibratePanel(spot: Spot) {
+    return h(
+      'div',
+      { class: 'calib' },
+      h('p', null, `罗盘不准？把画面中心对准${spot.landmark.name}，点一下：`),
+      h('button', {
+        class: 'btn small',
+        onclick: () => {
+          sensor?.calibrate(bearingDeg(plan!.stand ?? spot.center, spot.landmark.at));
+          fusion.reset();
+          show('已按地标校准方向');
+        },
+      }, '以此为准'),
+    );
+  }
+
+  // —— 模拟器操作面板 ——
+  function setAutopilot(on: boolean) {
+    autopilot = on;
+    if (sim) sim.autopilot = on;
+    page.classList.toggle('autopilot', on);
+    const el = side.querySelector<HTMLInputElement>('#auto');
+    if (el) el.checked = on;
+  }
+
+  function simPanel(sm: Simulator, spot: Spot) {
+    const day = localDay(spot, sm.timeMs);
+    const timeLabel = h('span', { class: 'mono' }, localClock(spot, sm.timeMs));
+    const slider = h('input', { type: 'range', min: 0, max: 1440, step: 5, value: Math.round((sm.timeMs - day.light.dayStartMs) / 60000) });
+    slider.addEventListener('input', () => {
+      sm.timeMs = day.light.dayStartMs + Number(slider.value) * 60000;
+      timeLabel.textContent = localClock(spot, sm.timeMs);
+    });
+    const heightSlider = h('input', { type: 'range', min: 30, max: 210, step: 5, value: Math.round(sm.world.camera.height * 100) });
+    heightSlider.addEventListener('input', () => sm.setHeight(Number(heightSlider.value) / 100));
+    const auto = h('input', { type: 'checkbox', id: 'auto' });
+    auto.addEventListener('change', () => setAutopilot(auto.checked));
+    const bias = h('input', { type: 'checkbox', id: 'bias' });
+    bias.addEventListener('change', () => {
+      sm.world = { ...sm.world, compassBias: bias.checked ? 25 : 0 };
+      fusion.reset();
+    });
+    const btn = (label: string, fn: () => void, title?: string) => h('button', { class: 'pad no-drag', onclick: fn, title }, label);
+    return h(
+      'div',
+      { class: 'sim-panel no-drag' },
+      h('label', { class: 'switch' }, auto, h('span', null, '虚拟游客照指令操作'), h('em', null, '自动演示')),
+      h('label', { class: 'switch' }, bias, h('span', null, '罗盘偏 25°（只能靠画面对齐）')),
+      h('div', { class: 'sim-row' }, h('span', null, '时间'), slider, timeLabel),
+      h('div', { class: 'sim-row' }, h('span', null, '手机高度'), heightSlider),
+      h(
+        'div',
+        { class: 'pads' },
+        btn('横/竖', () => sm.rotatePhone(), 'O'),
+        btn('⟲', () => sm.rollBy(-2), 'Q'),
+        btn('⟳', () => sm.rollBy(2), 'E'),
+        btn('叫同伴', () => sm.callCompanion(), 'C'),
+        btn('同伴 ←', () => sm.moveCompanion(-0.3, 0), 'A'),
+        btn('同伴 →', () => sm.moveCompanion(0.3, 0), 'D'),
+        btn('走近', () => sm.moveCompanion(0, -0.4), 'R'),
+        btn('走远', () => sm.moveCompanion(0, 0.4), 'F'),
+        btn('换姿势', () => void sm.cyclePose(), 'P'),
+      ),
+      h('p', { class: 'muted small' }, '拖动画面转动镜头；键盘：方向键转动，Q/E 歪斜，W/S 高度，A/D/R/F 指挥同伴。'),
+    );
+  }
+
+  // —— 主循环 ——
+  let shown: Instruction | null = null;
+  let lastA: Assessment | null = null;
+  let fusionState: FusionState = 'none';
+  /** 融合后的朝向：判断拍摄时的光线关系要用校正过的方向 */
+  let lastFused: { heading: number; trusted: boolean } | null = null;
+  let lastFrame = performance.now();
+  /** 参考轮廓的淡入淡出 */
+  const edgeFade = new Smoother(0.12);
+  let capturing = false;
+  const shots: Shot[] = [];
+
+  function source(): FrameSource | null {
+    return sim ? sim.canvas : cam ? cam.video : null;
+  }
+
+  function start() {
+    sizeStage();
+    requestAnimationFrame(tick);
+  }
+
+  function tick(now: number) {
+    if (disposed) return;
+    const dt = Math.min(0.1, (now - lastFrame) / 1000);
+    // 模拟器 30 帧足够流畅，也给对齐计算留出时间
+    if (now - lastFrame < 30) {
+      requestAnimationFrame(tick);
+      return;
+    }
+    lastFrame = now;
+    if (sim) {
+      if (autopilot && shown && !capturing) sim.follow(shown.action, dt);
+      const aspectBefore = stage.style.width;
+      sim.render();
+      if (aspectBefore) sizeStage();
+    } else sizeStage();
+
+    const src = source();
+    if (src) step(now, src);
+    requestAnimationFrame(tick);
+  }
+
+  function step(now: number, src: FrameSource) {
+    const aspect = frameAspect();
+    const fov = longFov();
+    // 人体关键点：模拟器直接给，摄像头每 100ms 检测一次
+    if (sim) lastPose = sim.pose();
+    else if (detector && now - lastPoseAt > 100) {
+      lastPoseAt = now;
+      const crop = coverCrop(cam!.video.videoWidth, cam!.video.videoHeight, aspect);
+      const zw = crop.w / plan!.zoom;
+      const zh = crop.h / plan!.zoom;
+      analysis.width = aspect >= 1 ? 480 : Math.round(480 * aspect);
+      analysis.height = aspect >= 1 ? Math.round(480 / aspect) : 480;
+      analysis.getContext('2d')!.drawImage(cam!.video, crop.x + (crop.w - zw) / 2, crop.y + (crop.h - zh) / 2, zw, zh, 0, 0, analysis.width, analysis.height);
+      try {
+        lastPose = detector.detectVideo(analysis, now);
+      } catch {
+        lastPose = null;
+      }
+    }
+    // 画面对齐：每秒约 6 次
+    if (plan!.refEdges && now - lastAlignAt > 160) {
+      lastAlignAt = now;
+      const gray = grabGray(src, 96, aspect, plan!.zoom);
+      lastAlign = gray ? alignEdges(plan!.refEdges, prepareLive(gray)) : null;
+    } else if (!plan!.refEdges) lastAlign = null;
+
+    let attitude = sim ? sim.attitude() : sensor?.read()?.attitude ?? null;
+    let trusted = sim ? sim.world.compassBias === 0 : sensor?.read()?.trusted ?? false;
+    if (!sim && mode === 'demo' && attitude && !anchored && plan!.card) {
+      // 就地练习：把此刻的方向当作目标方向
+      sensor!.anchorTo(target.heading);
+      anchored = true;
+      attitude = sensor!.read()?.attitude ?? attitude;
+    }
+    if (!sim && mode === 'demo' && plan!.card) trusted = anchored;
+    const fused = fusion.update({ now, attitude, headingTrusted: trusted, align: lastAlign, aspect, longFov: fov, target });
+    fusionState = fused.state;
+    lastFused = fused.attitude ? { heading: fused.attitude.heading, trusted: fused.headingTrusted } : null;
+
+    let toStand: Observation['toStand'] = null;
+    if (mode === 'site' && location?.latest && plan!.stand) {
+      const fix = location.latest;
+      toStand = { meters: distanceM(fix.at, plan!.stand), bearing: bearingDeg(fix.at, plan!.stand), accuracy: fix.accuracy, radius: Math.max(plan!.standRadius, fix.accuracy) };
+    }
+    const a = assess(target, { attitude: fused.attitude, headingTrusted: fused.headingTrusted, frameAspect: aspect, longFov: fov, pose: lastPose, align: fused.align, toStand });
+    lastA = a;
+    const { instruction, events } = session.update(a, now);
+    if (instruction !== shown) renderInstruction(instruction);
+    shown = instruction;
+    for (const e of events) {
+      if (e.type === 'speak' && e.text) feedback.speak(e.text);
+      if (e.type === 'armed') {
+        feedback.chime();
+        feedback.vibrate(20);
+      }
+      if (e.type === 'burst' && !capturing) void burst(a);
+    }
+    renderHud(a, fused.attitude, now, aspect, fov);
+  }
+
+  function renderInstruction(i: Instruction) {
+    instrText.textContent = i.text;
+    instrDetail.textContent = i.detail;
+    instrGlyph.replaceChildren(glyph(i.action));
+    (magnitude.firstChild as HTMLElement).style.width = `${Math.round(i.magnitude * 100)}%`;
+    page.dataset.factor = i.factor;
+    page.classList.toggle('is-ready', i.factor === 'ready');
+  }
+
+  function renderHud(a: Assessment, att: { heading: number; pitch: number; roll: number } | null, now: number, aspect: number, fov: number) {
+    const total = Math.round(a.total * 100);
+    scoreNum.textContent = String(total);
+    ringArc.setAttribute('stroke-dashoffset', String(213.6 * (1 - a.total)));
+    const hold = session.holdProgress(now);
+    holdArc.setAttribute('stroke-dashoffset', String(175.9 * (1 - hold)));
+    // 光圈叶片随总分张开：分越高，光圈开得越大
+    blades.setAttribute('style', `--open:${a.total.toFixed(3)}`);
+    shutter.classList.toggle('ready', a.ready);
+    for (const li of stages.children) {
+      const k = (li as HTMLElement).dataset.stage;
+      const idx = STAGES.findIndex(([x]) => x === k);
+      const cur = STAGES.findIndex(([x]) => x === a.stage);
+      li.className = idx < cur ? 'done' : idx === cur ? 'cur' : '';
+    }
+    chips.replaceChildren(
+      ...FACTOR_ORDER.map((k) => a.factors.find((f) => f.key === k))
+        .filter((f) => f && f.available && !(f.key === 'arrive' && mode !== 'site'))
+        .map((f) => h('span', { class: `fchip ${f!.ok ? 'ok' : f!.score > 0.5 ? 'mid' : 'bad'}`, title: f!.detail }, FACTOR_LABEL[f!.key])),
+    );
+    badge.dataset.fusion = fusionState;
+    badge.title = FUSION_LABEL[fusionState];
+    page.dataset.fusion = fusionState;
+
+    // 叠加层
+    const w = overlay.width;
+    const hh = overlay.height;
+    const f = focalY({ aspect, longFov: fov });
+    const err = a.aimError;
+    const aimOk = a.factors.find((x) => x.key === 'aim')?.ok ?? false;
+    const off = err ? { dx: (Math.tan(err.heading / RAD) * f) / aspect, dy: -Math.tan(err.pitch / RAD) * f } : null;
+    drawOverlay(overlay.getContext('2d')!, w, hh, target, {
+      thirds: true,
+      ghost: true,
+      box: true,
+      live: lastPose,
+      edges: plan!.refEdges && off && Math.abs(off.dx) < 0.6 && Math.abs(off.dy) < 0.6 ? { pts: plan!.refEdges, dx: off.dx, dy: off.dy, scale: 1 } : null,
+      edgeAlpha: edgeFade.push(aimOk ? 0.08 : 0.6),
+      aim: off ? { x: 0.5 + off.dx, y: 0.5 + off.dy, r: (Math.tan(target.tolerance.heading / RAD) * f) / aspect } : null,
+      roll: att ? att.roll : null,
+      rollOk: a.factors.find((x) => x.key === 'level')?.ok,
+    });
+    // 朝向刻度带
+    if (att) {
+      const marks: { az: number; color: string; label: string; shape: 'tri' | 'dot' | 'sun' }[] = [];
+      if (a.aimError) marks.push({ az: att.heading + a.aimError.heading, color: COLOR.mint, label: '目标', shape: 'tri' });
+      if (plan!.spot) {
+        const sunT = sim ? sim.timeMs : clock.now();
+        const sun = sunPosition(sunT, plan!.spot.center);
+        if (sun.elevation > -4) marks.push({ az: sun.azimuth, color: COLOR.gold, label: '太阳', shape: 'sun' });
+        if (a.aimError) marks.push({ az: bearingDeg(plan!.spot.center, plan!.spot.landmark.at) + (att.heading + a.aimError.heading - target.heading), color: '#ffffff', label: plan!.spot.landmark.name, shape: 'dot' });
+      }
+      drawHeadingTape(tape.getContext('2d')!, tape.width, tape.height, att.heading, marks);
+    }
+  }
+
+  // —— 连拍 ——
+  async function burst(a: Assessment) {
+    const src = source();
+    if (!src) return;
+    capturing = true;
+    feedback.shutter();
+    feedback.vibrate([15, 40, 15]);
+    flash.classList.remove('go');
+    void flash.offsetWidth;
+    flash.classList.add('go');
+    const aspect = frameAspect();
+    for (let i = 0; i < 5; i++) {
+      if (sim) sim.render(1600);
+      const img = snapshot(src, aspect, 1600, sim ? 1 : plan!.zoom);
+      const gray = grabGray(src, 160, aspect, sim ? 1 : plan!.zoom);
+      shots.push({
+        at: clock.now(),
+        assessment: lastA ?? a,
+        sharpness: gray ? sharpness(gray) : 0,
+        light: captureLight(),
+        image: img.toDataURL('image/jpeg', 0.9),
+      });
+      await new Promise((r) => setTimeout(r, 110));
+    }
+    show(`已连拍 ${shots.length} 张，正在挑选…`, 1200);
+    const card = plan!.card;
+    setSession({
+      cardId: id,
+      title: plan!.title,
+      target,
+      lightIntent: plan!.lightIntent,
+      nextWindowText: plan!.spot && card ? windowText(plan!.spot, nextGoodWindow(plan!.spot, card, clock.now())) : null,
+      shots: [...shots],
+      mode,
+    });
+    setTimeout(() => {
+      if (!disposed) location_hash(`#/review`);
+    }, 900);
+  }
+
+  function captureLight(): LightRelation | null {
+    if (!plan!.spot) return null;
+    if (sim) {
+      const sun = sunPosition(sim.timeMs, plan!.spot.center);
+      return lightRelation(sun.azimuth, sun.elevation, sim.world.camera.heading);
+    }
+    if (!lastFused?.trusted) return null;
+    const sun = sunPosition(clock.now(), plan!.spot.center);
+    return lightRelation(sun.azimuth, sun.elevation, lastFused.heading);
+  }
+
+  shutter.addEventListener('click', () => {
+    if (lastA && !capturing) void burst(lastA);
+  });
+
+  // 首次进入时说明这页怎么用
+  if (mode === 'sim') show('跟着下方的指令操作；也可以打开「虚拟游客」看它自己照做', 3200);
+
+  return () => {
+    disposed = true;
+    for (const c of cleanups) c();
+    if ('speechSynthesis' in window) speechSynthesis.cancel();
+  };
+}
+
+function location_hash(h: string) {
+  window.location.hash = h;
+}

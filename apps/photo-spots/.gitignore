@@ -6,3 +6,5 @@ public/models/
 # 端到端验证的产物与下载的测试素材
 e2e/out/
 e2e/fixtures/
+# 开发服务器日志
+*.log

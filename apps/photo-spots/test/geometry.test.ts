@@ -226,3 +226,18 @@ test('构图：参考骨架可以整体缩放平移到指定的头顶、脚底�
   near(m.feetBottom, 0.92, 0.005);
   near(m.headTop, 0.3, 0.02);
 });
+
+test('镜头换算：0.5x 机位换成 1x 时人物距离按视场比例放大，画面中的人物大小基本不变', async () => {
+  const { adaptSpecForLens, buildTarget } = await import('../src/engine/shot.ts');
+  const { BUND } = await import('../src/data/spots.ts');
+  const spec = BUND.cards.find((c) => c.id === 'long-legs')!.spec;
+  const a = adaptSpecForLens(spec, 1);
+  assert.equal(a.lens, 1);
+  assert.ok(a.subject!.distance > spec.subject!.distance * 1.8, String(a.subject!.distance));
+  const t0 = buildTarget(spec).subject!;
+  const t1 = buildTarget(a).subject!;
+  const h0 = t0.bottom - t0.top;
+  const h1 = t1.bottom - t1.top;
+  assert.ok(Math.abs(h1 - h0) / h0 < 0.2, `大小 ${h0.toFixed(3)} → ${h1.toFixed(3)}`);
+  assert.equal(adaptSpecForLens(spec, 0.5), spec, '同一镜头原样返回');
+});
