@@ -101,3 +101,21 @@ test('视觉里程计：没有边缘的纯色画面无法跟踪', () => {
   const flat = { w: W, h: H, data: new Float32Array(W * H).fill(128) };
   assert.equal(vm.update(flat, prepareLive(flat)), null);
 });
+
+test('视觉里程计：重置后开始新的跟踪段，位移从 0 起算且编号不同，融合不会把前后两段混在一起', () => {
+  const p = panorama(5);
+  const vm = new VisualMotion();
+  let r = null;
+  for (let k = 0; k <= 10; k++) {
+    const g = frameAt(p, 0.5 + k * 0.01);
+    r = vm.update(g, prepareLive(g));
+  }
+  assert.ok(r && r.dx < -0.05, '重置前已有累计位移');
+  const before = r!.epoch;
+  vm.reset();
+  const g = frameAt(p, 0.9);
+  const after = vm.update(g, prepareLive(g));
+  assert.ok(after);
+  assert.deepEqual({ dx: after!.dx, dy: after!.dy }, { dx: 0, dy: 0 });
+  assert.notEqual(after!.epoch, before, '重置后必须是新的跟踪段');
+});

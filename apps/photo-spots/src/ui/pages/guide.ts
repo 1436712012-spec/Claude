@@ -2,11 +2,11 @@
 // 三种模式共用同一条流水线：画面来源（模拟器 / 摄像头）→ 人体关键点 → 画面对齐 → 方向融合 → 评估 → 会话防抖 → 语音/震动/连拍。
 import { RAD, Smoother } from '../../engine/angles.ts';
 import type { AlignResult } from '../../engine/align.ts';
-import { alignEdges, prepareLive, sharpness } from '../../engine/align.ts';
+import { sharpness } from '../../engine/align.ts';
 import { LENS_LONG_FOV, focalY } from '../../engine/camera.ts';
 import type { Lens } from '../../engine/camera.ts';
 import { AimFusion } from '../../engine/fusion.ts';
-import { VisualMotion, type MotionReading } from '../../engine/motion.ts';
+import type { MotionReading } from '../../engine/motion.ts';
 import type { FusionState } from '../../engine/fusion.ts';
 import type { Action, Assessment, FactorKey, Instruction, Observation, ShotTarget } from '../../engine/guidance.ts';
 import { FACTOR_LABEL, GuidanceSession, assess } from '../../engine/guidance.ts';
@@ -26,6 +26,7 @@ import { coverCrop, grabGray, snapshot } from '../../platform/frames.ts';
 import type { FrameSource } from '../../platform/frames.ts';
 import { LocationWatcher } from '../../platform/location.ts';
 import { sharedDetector } from '../../platform/pose-detector.ts';
+import { VisionClient, type Capture } from '../../platform/vision.ts';
 import type { PoseDetector } from '../../platform/pose-detector.ts';
 import { OrientationSensor, requestOrientationPermission } from '../../platform/sensors.ts';
 import { Simulator } from '../../sim/simulator.ts';
@@ -247,11 +248,18 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
   const analysis = document.createElement('canvas');
   let lastPose: Landmark[] | null = null;
   let lastPoseAt = 0;
-  let lastAlign: AlignResult | null = null;
   let lastAlignAt = 0;
-  /** 画面自身的位移：没有传感器时代替陀螺仪检验对齐（见 engine/motion.ts） */
-  const motion = new VisualMotion();
+  /**
+   * 对齐与画面位移在 Worker 里算（见 platform/vision.ts），主线程只取帧和用结果，画面与指令不随计算量卡顿。
+   * 地址加 ?vision=inline 强制在主线程计算：用来对比两种方式的流畅度，也是 Worker 出问题时的退路。
+   */
+  const vision = new VisionClient(query.get('vision') === 'inline' ? () => null : undefined);
+  vision.setRef(plan.refEdges);
+  cleanups.push(() => vision.dispose());
+  /** 画面自身的位移：没有传感器时代替陀螺仪检验对齐（见 engine/motion.ts）；跟丢或尚未计算时为 null */
   let lastMotion: MotionReading | null = null;
+  /** 流畅度统计：主线程每帧耗时、视觉计算耗时（最近约 4 秒） */
+  const perf = { step: [] as number[], vision: [] as number[], shownAt: 0 };
 
   const frameAspect = () => (sim ? sim.aspect : cam ? cam.aspect() : 4 / 3);
   const longFov = () => (sim ? sim.world.camera.longFov : LENS_LONG_FOV[plan.lens === 0.5 ? 1 : plan.lens]);
@@ -462,8 +470,29 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
     } else sizeStage();
 
     const src = source();
-    if (src) step(now, src);
+    if (src) {
+      const t0 = performance.now();
+      step(now, src);
+      perf.step.push(performance.now() - t0);
+      if (now - perf.shownAt > 1000) reportPerf(now);
+    }
     requestAnimationFrame(tick);
+  }
+
+  /** 把最近的耗时写到页面上（data-perf），端到端测试与诊断面板读取它比较两种计算方式 */
+  function reportPerf(now: number) {
+    perf.shownAt = now;
+    perf.step = perf.step.slice(-120);
+    perf.vision = perf.vision.slice(-24);
+    const q = (v: number[], k: number) => (v.length ? [...v].sort((a, b) => a - b)[Math.min(v.length - 1, Math.floor(v.length * k))] : 0);
+    page.dataset.perf = JSON.stringify({
+      vision: vision.mode,
+      stepP50: +q(perf.step, 0.5).toFixed(2),
+      stepP95: +q(perf.step, 0.95).toFixed(2),
+      stepMax: +q(perf.step, 1).toFixed(2),
+      visionP50: +q(perf.vision, 0.5).toFixed(2),
+      frames: perf.step.length,
+    });
   }
 
   function step(now: number, src: FrameSource) {
@@ -485,19 +514,25 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
         lastPose = null;
       }
     }
-    // 画面对齐：每秒约 6 次
-    if (plan!.refEdges && now - lastAlignAt > 160) {
-      lastAlignAt = now;
-      const gray = grabGray(src, 96, aspect, plan!.zoom);
-      const live = gray ? prepareLive(gray) : null;
-      lastAlign = gray && live ? alignEdges(plan!.refEdges, live) : null;
-      // 模拟器总有姿态数据，用不上画面位移；摄像头模式下与对齐共用同一份距离变换
-      lastMotion = !sim && gray && live ? motion.update(gray, live) : null;
-    } else if (!plan!.refEdges) lastAlign = null;
-
     const attitude = sim ? sim.attitude() : sensor?.read()?.attitude ?? null;
     const trusted = sim ? sim.world.compassBias === 0 : sensor?.read()?.trusted ?? false;
-    const fused = fusion.update({ now, attitude, headingTrusted: trusted, align: lastAlign, aspect, longFov: fov, target, motion: lastMotion });
+    // 画面对齐：每秒约 6 次，Worker 忙时跳过，不排队
+    let fresh: { align: AlignResult | null; capture: Capture } | null = null;
+    if (plan!.refEdges) {
+      const r = vision.take();
+      if (r) {
+        fresh = r;
+        lastMotion = r.motion;
+        perf.vision.push(r.ms);
+      }
+      if (now - lastAlignAt > 160 && !vision.busy) {
+        const gray = grabGray(src, 96, aspect, plan!.zoom);
+        // 模拟器总有姿态数据，用不上画面位移；采集时刻的姿态随帧一起记下，结果晚到也能正确配对
+        if (gray && vision.submit(gray, { at: now, attitude }, !sim)) lastAlignAt = now;
+      }
+    }
+
+    const fused = fusion.update({ now, attitude, headingTrusted: trusted, align: fresh?.align ?? null, alignCapture: fresh?.capture, aspect, longFov: fov, target, motion: lastMotion });
     fusionState = fused.state;
     page.dataset.fusion = fused.state;
     lastFused = fused.attitude ? { heading: fused.attitude.heading, trusted: fused.headingTrusted } : null;

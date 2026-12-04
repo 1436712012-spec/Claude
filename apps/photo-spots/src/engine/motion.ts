@@ -24,7 +24,9 @@ export class VisualMotion {
   private key: { pts: Float32Array; ox: number; oy: number } | null = null;
   private epoch = 0;
 
+  /** 画面不再连续（摄像头重开、从后台切回）：开始新的跟踪段，之前的累计位移不再可比 */
   reset(): void {
+    if (this.key) this.epoch++;
     this.key = null;
   }
 

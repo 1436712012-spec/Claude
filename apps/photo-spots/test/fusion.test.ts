@@ -93,6 +93,61 @@ test('手机静止且置信度一般时，不凭几帧就锁定；罗盘可信�
   assert.equal(out!.attitude!.heading, 133);
 });
 
+/**
+ * 真实管线的时序：融合每 33ms 调用一次，对齐每 160ms 取一帧、在 Worker 里算 90ms 才返回。
+ * 手机以 20°/s 匀速转动，罗盘偏 30°。paired=true 时按约定只在结果到达的那一帧传入对齐、并附上采集时刻的姿态；
+ * paired=false 是旧做法：每帧都把最近一次的对齐结果与「当前」姿态配对。
+ */
+function runPipeline(paired: boolean) {
+  const fu = new AimFusion();
+  const rate = 20; // °/s
+  const headingAt = (ms: number) => 125 + (rate * ms) / 1000;
+  const attitudeAt = (ms: number) => ({ heading: headingAt(ms) + 30, pitch: 1, roll: 0 });
+  const LATENCY = 90;
+  let pending: { at: number; align: AlignResult } | null = null;
+  let latest: AlignResult | null = null;
+  let nextGrab = 0;
+  let out = null;
+  for (let now = 0; now <= 1800; now += 33) {
+    if (now >= nextGrab && !pending) {
+      pending = { at: now, align: trueAlign(headingAt(now), 1) };
+      nextGrab = now + 160;
+    }
+    let fresh: { at: number; align: AlignResult } | null = null;
+    if (pending && now >= pending.at + LATENCY) {
+      fresh = pending;
+      latest = pending.align;
+      pending = null;
+    }
+    out = paired
+      ? fu.update({ now, attitude: attitudeAt(now), headingTrusted: false, align: fresh?.align ?? null, alignCapture: fresh ? { at: fresh.at, attitude: attitudeAt(fresh.at) } : undefined, aspect, longFov, target })
+      : fu.update({ now, attitude: attitudeAt(now), headingTrusted: false, align: latest, aspect, longFov, target });
+  }
+  return out!;
+}
+
+test('对齐结果晚到（Worker 计算耗时）时按采集时刻的姿态配对：转动中锁定，偏差准确', () => {
+  const out = runPipeline(true);
+  assert.equal(out.state, 'locked');
+  near(out.bias!, 30, 0.5, '偏差');
+  // 对照：同一时序下把旧结果与当前姿态配对，转动造成的时差会被当成罗盘偏差（20°/s × 0.09~0.25s），锁不上或锁偏
+  const naive = runPipeline(false);
+  assert.ok(naive.state !== 'locked' || Math.abs(naive.bias! - 30) > 1.5, `对照组不应准确锁定，实际 ${naive.state} ${naive.bias}`);
+});
+
+test('同一个对齐结果只计入一次：调用方每帧重复传入最近一次结果，也不能凑够样本数', () => {
+  const fu = new AimFusion();
+  let out = null;
+  // 两次真正的对齐，每次结果在随后 5 帧里被重复传入（同一个对象）
+  let latest: AlignResult | null = null;
+  for (let i = 0; i < 10; i++) {
+    const h = 128 + Math.floor(i / 5) * 4;
+    if (i % 5 === 0) latest = trueAlign(h, 1, 0.9);
+    out = fu.update({ now: i * 33, attitude: { heading: h + 30, pitch: 1, roll: 0 }, headingTrusted: false, align: latest, aspect, longFov, target });
+  }
+  assert.notEqual(out!.state, 'locked', '两次独立对齐不足以锁定');
+});
+
 // —— 没有传感器：用画面自身的位移代替陀螺仪 ——
 // 约定：镜头右转时画面内容左移，motion.dx 变小；正确的对齐结果与内容同步移动，align.dx − motion.dx 不变。
 const alignAt = (dx: number, dy = 0.01, confidence = 0.6): AlignResult => ({ dx, dy, scale: 1, score: 0.82, confidence });

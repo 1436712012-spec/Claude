@@ -23,6 +23,11 @@ export interface FusionInput {
   target: { heading: number; pitch: number };
   /** 画面自身的累计位移；没有传感器时用来检验对齐，跟丢或未计算时为 null */
   motion?: MotionReading | null;
+  /**
+   * 对齐所用那一帧的采集时刻与当时的姿态。对齐在 Worker 里算，结果比画面晚几十到上百毫秒；
+   * 手机转动时若与「当前」姿态配对，这段时差会被当成罗盘偏差（20°/s × 0.1s = 2°）。缺省时按当前时刻与姿态处理。
+   */
+  alignCapture?: { at: number; attitude: Attitude | null };
 }
 
 export type FusionState = 'locked' | 'searching' | 'sensor-only' | 'align-only' | 'none';
@@ -95,6 +100,8 @@ export class AimFusion {
   private visualLock: { ox: number; oy: number; template: AlignResult } | null = null;
   private conflicts = 0;
   private epoch = -1;
+  /** 上一次计入的对齐结果：调用方可能每帧都传入最近一次结果，同一个结果只能算一个样本 */
+  private lastAlign: AlignResult | null = null;
 
   get locked(): boolean {
     return this.lock !== null || this.visualLock !== null;
@@ -107,23 +114,29 @@ export class AimFusion {
     this.visualLock = null;
     this.conflicts = 0;
     this.epoch = -1;
+    this.lastAlign = null;
   }
 
   update(inp: FusionInput): FusionOutput {
     const f = focalY({ aspect: inp.aspect, longFov: inp.longFov });
-    const align = inp.align && inp.align.confidence >= ALIGN_MIN_CONFIDENCE ? inp.align : null;
+    // 一致性检验靠的是「多个独立观测」：重复计入同一个结果会让 6 个样本实际只有一两次对齐
+    const fresh = inp.align !== null && inp.align !== this.lastAlign;
+    if (inp.align) this.lastAlign = inp.align;
+    const align = fresh && inp.align!.confidence >= ALIGN_MIN_CONFIDENCE ? inp.align : null;
     this.samples = this.samples.filter((s) => inp.now - s.t <= WINDOW_MS);
 
     if (!inp.attitude) return this.alignOnly(inp, align);
 
+    // 对齐描述的是采集那一刻的画面，要和那一刻的姿态配对
+    const at = inp.alignCapture?.attitude ?? inp.attitude;
     if (align) {
       const eH = Math.atan((align.dx * inp.aspect) / f) * RAD;
       const eP = -Math.atan(align.dy / f) * RAD;
       this.samples.push({
-        t: inp.now,
-        bias: angleDiff(inp.attitude.heading, inp.target.heading - eH),
-        pitchBias: inp.attitude.pitch - (inp.target.pitch - eP),
-        heading: inp.attitude.heading,
+        t: inp.alignCapture?.at ?? inp.now,
+        bias: angleDiff(at.heading, inp.target.heading - eH),
+        pitchBias: at.pitch - (inp.target.pitch - eP),
+        heading: at.heading,
         confidence: align.confidence,
       });
       this.tryLock();
@@ -202,7 +215,7 @@ export class AimFusion {
     }
     this.visual = this.visual.filter((s) => inp.now - s.t <= WINDOW_MS);
     if (align) {
-      const sample = { t: inp.now, ox: align.dx - m.dx, oy: align.dy - m.dy, mx: m.dx, my: m.dy };
+      const sample = { t: inp.alignCapture?.at ?? inp.now, ox: align.dx - m.dx, oy: align.dy - m.dy, mx: m.dx, my: m.dy };
       this.visual.push(sample);
       if (this.visualLock) {
         const off = Math.max(Math.abs(sample.ox - this.visualLock.ox), Math.abs(sample.oy - this.visualLock.oy));
