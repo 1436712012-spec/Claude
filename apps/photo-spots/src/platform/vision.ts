@@ -30,6 +30,8 @@ export interface VisionOutput {
   capture: Capture;
   /** 计算耗时 */
   ms: number;
+  /** 退回主线程时发出的「跟丢」通知，没有对应的帧 */
+  lost?: boolean;
 }
 
 /** 在途超过这么久仍没有结果，视为 Worker 卡死 */
@@ -57,6 +59,8 @@ export class VisionClient {
   private readonly now: () => number;
   /** 退回主线程的原因，便于在页面上排查 */
   fallbackReason: string | null = null;
+  /** 退回主线程的那一刻同步调用：现场记录要按原顺序记下「之后的帧换了一个计算内核」 */
+  onFallback: (() => void) | null = null;
 
   constructor(spawn: () => WorkerLike | null = spawnVisionWorker, now: () => number = () => performance.now()) {
     this.now = now;
@@ -146,6 +150,7 @@ export class VisionClient {
     if (this.ref) this.inline.handle({ type: 'ref', edges: this.ref });
     this.invalidate();
     // 新内核的跟踪段编号从 0 重新开始，可能与旧编号相同；先报一次「跟丢」，让融合清掉基于旧位移的样本与锁定
-    this.ready = { align: null, motion: null, capture: { at: this.now(), attitude: null }, ms: 0 };
+    this.ready = { align: null, motion: null, capture: { at: this.now(), attitude: null }, ms: 0, lost: true };
+    this.onFallback?.();
   }
 }

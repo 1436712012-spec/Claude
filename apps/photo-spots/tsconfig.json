@@ -16,5 +16,5 @@
     "noImplicitOverride": true,
     "skipLibCheck": true
   },
-  "include": ["src", "test", "vite.config.ts", "dev"]
+  "include": ["src", "test", "scripts", "vite.config.ts", "dev"]
 }

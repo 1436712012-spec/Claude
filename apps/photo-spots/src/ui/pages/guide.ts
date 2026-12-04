@@ -1,15 +1,15 @@
 // 取景引导：实时画面 + 一次一条的指令 + 达标自动连拍。
 // 三种模式共用同一条流水线：画面来源（模拟器 / 摄像头）→ 人体关键点 → 画面对齐 → 方向融合 → 评估 → 会话防抖 → 语音/震动/连拍。
 import { RAD, Smoother } from '../../engine/angles.ts';
-import type { AlignResult } from '../../engine/align.ts';
 import { sharpness } from '../../engine/align.ts';
 import { LENS_LONG_FOV, focalY } from '../../engine/camera.ts';
 import type { Lens } from '../../engine/camera.ts';
-import { AimFusion } from '../../engine/fusion.ts';
-import type { MotionReading } from '../../engine/motion.ts';
 import type { FusionState } from '../../engine/fusion.ts';
 import type { Action, Assessment, FactorKey, Instruction, Observation, ShotTarget } from '../../engine/guidance.ts';
-import { FACTOR_LABEL, GuidanceSession, assess } from '../../engine/guidance.ts';
+import { FACTOR_LABEL } from '../../engine/guidance.ts';
+import { GuidePipeline, type StepInput } from '../../engine/pipeline.ts';
+import { TraceWriter, type StepShown } from '../../engine/trace.ts';
+import { quantizeGray } from '../../engine/vision.ts';
 import { bearingDeg, distanceM } from '../../engine/geo.ts';
 import type { LightIntent, LightRelation } from '../../engine/light.ts';
 import { lightRelation } from '../../engine/light.ts';
@@ -27,7 +27,8 @@ import { coverCrop, grabGray, snapshot } from '../../platform/frames.ts';
 import type { FrameSource } from '../../platform/frames.ts';
 import { LocationWatcher } from '../../platform/location.ts';
 import { sharedDetector } from '../../platform/pose-detector.ts';
-import { VisionClient, type Capture } from '../../platform/vision.ts';
+import { VisionClient } from '../../platform/vision.ts';
+import { deliverFile, formatSize, gzip, type TraceFile } from '../../platform/trace-io.ts';
 import type { PoseDetector } from '../../platform/pose-detector.ts';
 import { OrientationSensor, requestOrientationPermission } from '../../platform/sensors.ts';
 import { Simulator } from '../../sim/simulator.ts';
@@ -176,6 +177,10 @@ const FUSION_LABEL: Record<FusionState, string> = {
   none: '无方向信息',
 };
 
+/** 现场记录的上限：约 6 帧/秒的 96 像素灰度图加每帧输入，2 分钟约 5 MB（压缩前） */
+const RECORD_MAX_MS = 120_000;
+const RECORD_MAX_BYTES = 24 << 20;
+
 // ———————————————— 页面 ————————————————
 
 export function guidePage(root: HTMLElement, id: string, params: URLSearchParams): () => void {
@@ -187,8 +192,9 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
   }
   const { target } = plan;
   const feedback = new Feedback();
-  const fusion = new AimFusion();
-  const session = new GuidanceSession();
+  /** 融合 → 评估 → 会话防抖，与离线回放共用（engine/pipeline.ts）；开始现场记录时换一个新的，保证回放从同样的初始状态出发 */
+  const newPipeline = () => new GuidePipeline(target, { practice: mode === 'demo' });
+  let pipeline = newPipeline();
   let disposed = false;
   let autopilot = false;
   const cleanups: (() => void)[] = [];
@@ -202,6 +208,8 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
   const interruptText = h('p', null, '');
   const interruptRetry = h('button', { class: 'btn small' }, '重新打开摄像头');
   const interrupt = h('div', { class: 'g-interrupt', hidden: true }, h('i', { class: 'spin' }), interruptText, interruptRetry);
+  const recClock = h('span', null, '00:00');
+  const recBadge = h('div', { class: 'g-rec', hidden: true }, h('i'), 'REC ', recClock);
   const tape = h('canvas', { class: 'g-tape', height: 34 });
   const instrText = h('div', { class: 'instr-text' }, '准备中…');
   const instrDetail = h('div', { class: 'instr-detail' });
@@ -263,10 +271,12 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
   const vision = new VisionClient(query.get('vision') === 'inline' ? () => null : undefined);
   vision.setRef(plan.refEdges);
   cleanups.push(() => vision.dispose());
-  /** 画面自身的位移：没有传感器时代替陀螺仪检验对齐（见 engine/motion.ts）；跟丢或尚未计算时为 null */
-  let lastMotion: MotionReading | null = null;
+  /** 现场记录：进行中时每一步的输入、送去视觉计算的帧、重置事件都写进去，可离线回放（engine/trace.ts） */
+  let recorder: TraceWriter | null = null;
+  let finishedTrace: TraceFile | null = null;
+  vision.onFallback = () => recorder?.control(performance.now(), 'vision-fallback');
   /** 流畅度统计：主线程每帧耗时、视觉计算耗时（最近约 4 秒） */
-  const perf = { step: [] as number[], vision: [] as number[], shownAt: 0 };
+  const perf = { step: [] as number[], vision: [] as number[], pose: [] as number[], shownAt: 0 };
 
   const frameAspect = () => (sim ? sim.aspect : cam ? cam.aspect() : 4 / 3);
   const longFov = () => (sim ? sim.world.camera.longFov : LENS_LONG_FOV[plan.lens === 0.5 ? 1 : plan.lens]);
@@ -310,14 +320,14 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
     const seed = Number(params.get('seed') ?? query.get('seed') ?? 0);
     if (seed) sim.seed(seed);
     sim.canvas.classList.add('g-source');
-    stage.append(sim.canvas, overlay, flash, toast);
+    stage.append(sim.canvas, overlay, flash, toast, recBadge);
     cleanups.push(sim.bindPointer(stage));
     side.append(simPanel(sim, spot));
     badge.textContent = '模拟现场';
     if ((params.get('auto') ?? query.get('auto')) === '1') setAutopilot(true);
     start();
   } else {
-    stage.append(overlay, flash, toast, interrupt);
+    stage.append(overlay, flash, toast, interrupt, recBadge);
     badge.textContent = mode === 'site' ? '现场' : '就地练习';
     const gate = h(
       'div',
@@ -398,7 +408,7 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
         class: 'btn small',
         onclick: () => {
           sensor?.calibrate(bearingDeg(plan!.stand ?? spot.center, spot.landmark.at));
-          fusion.reset();
+          resetFusion();
           show('已按地标校准方向');
         },
       }, '以此为准'),
@@ -411,12 +421,20 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
    * 视觉里程计的累计位移、达标保持的计时（否则回来的第一帧就可能按旧计时连拍）。
    */
   function discontinuity() {
-    session.interrupt();
-    fusion.reset();
+    // 记录的顺序与执行顺序一致，回放才能复现
+    const t = performance.now();
+    recorder?.control(t, 'discontinuity');
+    pipeline.discontinuity();
+    recorder?.control(t, 'vision-reset');
     vision.reset();
-    lastMotion = null;
     lastPose = null;
     lastAlignAt = 0;
+  }
+
+  /** 方向基准变了（手动校准、切换罗盘偏差）：融合重新开始 */
+  function resetFusion() {
+    recorder?.control(performance.now(), 'fusion-reset');
+    pipeline.resetFusion();
   }
 
   function showInterrupt(status: CameraStatus, reason: string) {
@@ -450,6 +468,69 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
   document.addEventListener('visibilitychange', onVisibility);
   cleanups.push(() => document.removeEventListener('visibilitychange', onVisibility));
 
+  // —— 现场记录 ——
+  const recBtn = h('button', { class: 'btn small rec-btn' }, '开始记录');
+  const recInfo = h('p', { class: 'muted small' }, '把这一次取景的画面与传感器读数存下来，回去后可以离线回放，查看每条指令是怎么来的。');
+  const exportBtn = h('button', { class: 'btn small ghost', hidden: true }, '导出记录');
+  const diag = h('p', { class: 'diag mono' }, '');
+  recBtn.addEventListener('click', () => (recorder ? void stopRecording('已停止记录') : startRecording()));
+  exportBtn.addEventListener('click', () => {
+    if (!finishedTrace) return;
+    const how = deliverFile(finishedTrace);
+    show(how === 'shared' ? '已打开分享' : '已开始下载', 1600);
+  });
+  side.append(h('div', { class: 'rec-panel' }, h('div', { class: 'rec-row' }, h('strong', null, '现场记录'), recBtn, exportBtn), recInfo, diag));
+
+  function startRecording() {
+    // 从干净的状态开始：融合锁定、防抖计时、里程计都无法写进文件，回放必须与现场从同一起点出发
+    pipeline = newPipeline();
+    vision.reset();
+    lastAlignAt = 0;
+    shown = null;
+    finishedTrace = null;
+    exportBtn.hidden = true;
+    const now = performance.now();
+    recorder = new TraceWriter(
+      {
+        version: 1,
+        createdAt: new Date().toISOString(),
+        title: plan!.title,
+        cardId: id,
+        mode,
+        practice: mode === 'demo',
+        target,
+        refEdges: plan!.refEdges ? Array.from(plan!.refEdges) : null,
+        userAgent: navigator.userAgent,
+      },
+      now,
+    );
+    page.classList.add('recording');
+    recBadge.hidden = false;
+    recBtn.textContent = '停止';
+    show('开始记录：引导从头开始，慢慢转动手机', 2200);
+  }
+
+  /** 结束记录并压缩好，等用户点「导出」（分享与下载都要由点击触发） */
+  async function stopRecording(message: string): Promise<TraceFile | null> {
+    const w = recorder;
+    if (!w) return null;
+    recorder = null;
+    page.classList.remove('recording');
+    recBadge.hidden = true;
+    recBtn.textContent = '开始记录';
+    const seconds = Math.round((performance.now() - w.startedAt) / 1000);
+    const bytes = await gzip(w.finish());
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+    // 文件名只用 ASCII：部分浏览器遇到中文下载名会退回成「download」
+    finishedTrace = { name: `photo-spots-${id}-${stamp}.pstrace`, blob: new Blob([bytes as BlobPart]), seconds, frames: w.frames };
+    page.dataset.trace = JSON.stringify({ seconds, frames: w.frames, steps: w.steps, bytes: bytes.length });
+    exportBtn.hidden = false;
+    exportBtn.textContent = `导出记录（${formatSize(bytes.length)}）`;
+    recInfo.textContent = `${seconds} 秒，${w.frames} 帧画面、${w.steps} 步。用 npm run replay 离线回放。`;
+    show(message, 1600);
+    return finishedTrace;
+  }
+
   // —— 模拟器操作面板 ——
   function setAutopilot(on: boolean) {
     autopilot = on;
@@ -474,7 +555,7 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
     const bias = h('input', { type: 'checkbox', id: 'bias' });
     bias.addEventListener('change', () => {
       sm.world = { ...sm.world, compassBias: bias.checked ? 25 : 0 };
-      fusion.reset();
+      resetFusion();
     });
     const btn = (label: string, fn: () => void, title?: string) => h('button', { class: 'pad no-drag', onclick: fn, title }, label);
     return h(
@@ -556,6 +637,7 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
     perf.shownAt = now;
     perf.step = perf.step.slice(-120);
     perf.vision = perf.vision.slice(-24);
+    perf.pose = perf.pose.slice(-40);
     const q = (v: number[], k: number) => (v.length ? [...v].sort((a, b) => a - b)[Math.min(v.length - 1, Math.floor(v.length * k))] : 0);
     page.dataset.perf = JSON.stringify({
       vision: vision.mode,
@@ -563,10 +645,26 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
       stepP95: +q(perf.step, 0.95).toFixed(2),
       stepMax: +q(perf.step, 1).toFixed(2),
       visionP50: +q(perf.vision, 0.5).toFixed(2),
+      poseP50: +q(perf.pose, 0.5).toFixed(2),
+      poseMax: +q(perf.pose, 1).toFixed(2),
       frames: perf.step.length,
     });
     if (wake) page.dataset.wake = wake.state;
     if (keeper) page.dataset.recoveries = String(keeper.recoveries);
+    const WAKE_LABEL = { held: '常亮', off: '未常亮', denied: '常亮被拒', unsupported: '不支持常亮' };
+    diag.textContent = [
+      `分析 ${vision.mode === 'worker' ? 'Worker' : '主线程'} ${q(perf.vision, 0.5).toFixed(1)}ms`,
+      `每帧 p95 ${q(perf.step, 0.95).toFixed(1)}ms`,
+      perf.pose.length ? `人体 ${q(perf.pose, 0.5).toFixed(0)}ms` : null,
+      wake ? WAKE_LABEL[wake.state] : null,
+      keeper && keeper.recoveries ? `摄像头恢复 ${keeper.recoveries} 次` : null,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    if (recorder) {
+      const sec = Math.floor((now - recorder.startedAt) / 1000);
+      recClock.textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+    }
   }
 
   function step(now: number, src: FrameSource) {
@@ -582,43 +680,46 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
       analysis.width = aspect >= 1 ? 480 : Math.round(480 * aspect);
       analysis.height = aspect >= 1 ? Math.round(480 / aspect) : 480;
       analysis.getContext('2d')!.drawImage(cam!.video, crop.x + (crop.w - zw) / 2, crop.y + (crop.h - zh) / 2, zw, zh, 0, 0, analysis.width, analysis.height);
+      const tp = performance.now();
       try {
         lastPose = detector.detectVideo(analysis, now);
       } catch {
         lastPose = null;
       }
+      perf.pose.push(performance.now() - tp);
     }
     const attitude = sim ? sim.attitude() : sensor?.read()?.attitude ?? null;
     const trusted = sim ? sim.world.compassBias === 0 : sensor?.read()?.trusted ?? false;
     // 画面对齐：每秒约 6 次，Worker 忙时跳过，不排队
-    let fresh: { align: AlignResult | null; capture: Capture } | null = null;
-    if (plan!.refEdges) {
-      const r = vision.take();
-      if (r) {
-        fresh = r;
-        lastMotion = r.motion;
-        perf.vision.push(r.ms);
-      }
-      if (now - lastAlignAt > 160 && !vision.busy) {
-        const gray = grabGray(src, 96, aspect, plan!.zoom);
+    const delivered = plan!.refEdges ? vision.take() : null;
+    if (delivered) perf.vision.push(delivered.ms);
+    if (plan!.refEdges && now - lastAlignAt > 160 && !vision.busy) {
+      const gray = grabGray(src, 96, aspect, plan!.zoom);
+      if (gray) {
+        // 取整后再算：记录存 8 位，回放才与现场一致。先记录再提交，提交后内存转移给 Worker
+        quantizeGray(gray);
         // 模拟器总有姿态数据，用不上画面位移；采集时刻的姿态随帧一起记下，结果晚到也能正确配对
-        if (gray && vision.submit(gray, { at: now, attitude }, !sim)) lastAlignAt = now;
+        recorder?.frame(now, attitude, !sim, gray);
+        if (vision.submit(gray, { at: now, attitude }, !sim)) lastAlignAt = now;
       }
     }
-
-    const fused = fusion.update({ now, attitude, headingTrusted: trusted, align: fresh?.align ?? null, alignCapture: fresh?.capture, aspect, longFov: fov, target, motion: lastMotion });
-    fusionState = fused.state;
-    page.dataset.fusion = fused.state;
-    lastFused = fused.attitude ? { heading: fused.attitude.heading, trusted: fused.headingTrusted } : null;
 
     let toStand: Observation['toStand'] = null;
     if (mode === 'site' && location?.latest && plan!.stand) {
       const fix = location.latest;
       toStand = { meters: distanceM(fix.at, plan!.stand), bearing: bearingDeg(fix.at, plan!.stand), accuracy: fix.accuracy, radius: Math.max(plan!.standRadius, fix.accuracy) };
     }
-    const a = assess(target, { attitude: fused.attitude, headingTrusted: fused.headingTrusted, frameAspect: aspect, longFov: fov, pose: lastPose, align: fused.align, toStand, practice: mode === 'demo' });
+    const input: StepInput = { now, attitude, headingTrusted: trusted, aspect, longFov: fov, pose: lastPose, toStand, vision: delivered };
+    const { fused, assessment: a, instruction, events } = pipeline.step(input);
+    fusionState = fused.state;
+    page.dataset.fusion = fused.state;
+    lastFused = fused.attitude ? { heading: fused.attitude.heading, trusted: fused.headingTrusted } : null;
     lastA = a;
-    const { instruction, events } = session.update(a, now);
+    if (recorder) {
+      const shownNow: StepShown = { ins: instruction.key, text: instruction.text, fusion: fused.state, score: Math.round(a.total * 100), burst: events.some((e) => e.type === 'burst') };
+      recorder.step(input, shownNow, !!delivered?.lost);
+      if (now - recorder.startedAt > RECORD_MAX_MS || recorder.size > RECORD_MAX_BYTES) void stopRecording('已到记录上限，自动停止');
+    }
     if (instruction !== shown) renderInstruction(instruction);
     shown = instruction;
     for (const e of events) {
@@ -645,7 +746,7 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
     const total = Math.round(a.total * 100);
     scoreNum.textContent = String(total);
     ringArc.setAttribute('stroke-dashoffset', String(213.6 * (1 - a.total)));
-    const hold = session.holdProgress(now);
+    const hold = pipeline.session.holdProgress(now);
     holdArc.setAttribute('stroke-dashoffset', String(175.9 * (1 - hold)));
     // 光圈叶片随总分张开：分越高，光圈开得越大
     blades.setAttribute('style', `--open:${a.total.toFixed(3)}`);
@@ -702,6 +803,8 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
     const src = source();
     if (!src) return;
     capturing = true;
+    // 记录到触发连拍的这一步为止：一次完整的取景过程；复盘页提供导出
+    const tracePromise = recorder ? stopRecording('记录已随连拍结束') : Promise.resolve(finishedTrace);
     feedback.shutter();
     feedback.vibrate([15, 40, 15]);
     flash.classList.remove('go');
@@ -722,6 +825,7 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
       await new Promise((r) => setTimeout(r, 110));
     }
     show(`已连拍 ${shots.length} 张，正在挑选…`, 1200);
+    const trace = await tracePromise;
     const card = plan!.card;
     setSession({
       cardId: id,
@@ -731,6 +835,7 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
       nextWindowText: plan!.spot && card ? windowText(plan!.spot, nextGoodWindow(plan!.spot, card, clock.now())) : null,
       shots: [...shots],
       mode,
+      trace,
     });
     setTimeout(() => {
       if (!disposed) location_hash(`#/review`);

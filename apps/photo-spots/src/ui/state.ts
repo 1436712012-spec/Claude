@@ -5,6 +5,7 @@ import type { LightIntent } from '../engine/light.ts';
 import type { ShotTarget } from '../engine/guidance.ts';
 import type { ReferenceAnalysis } from '../engine/reference.ts';
 import type { Lens } from '../engine/camera.ts';
+import type { TraceFile } from '../platform/trace-io.ts';
 
 export interface Shot extends Capture {
   image: string;
@@ -18,6 +19,8 @@ export interface Session {
   nextWindowText: string | null;
   shots: Shot[];
   mode: string;
+  /** 这一组连拍时正在进行的现场记录（连拍时自动结束），复盘页提供导出 */
+  trace?: TraceFile | null;
 }
 
 export let lastSession: Session | null = null;

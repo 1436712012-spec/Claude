@@ -1,6 +1,7 @@
 // 拍后复盘：从连拍里挑出最好的一张，逐项对照机位卡，只给一条最值得改的建议。
 import { reviewShot } from '../../engine/review.ts';
 import type { Status } from '../../engine/review.ts';
+import { deliverFile, formatSize } from '../../platform/trace-io.ts';
 import { h, mount } from '../dom.ts';
 import { lastSession } from '../state.ts';
 import { backBar } from './browse.ts';
@@ -61,6 +62,15 @@ export function reviewPage(root: HTMLElement) {
           ...r.items.map((it) => h('li', { class: it.status }, h('i'), h('span', { class: 'rv-label' }, it.label), h('span', { class: 'rv-detail' }, it.detail), h('span', { class: 'rv-status' }, STATUS_LABEL[it.status]))),
         ),
       ),
+      s.trace
+        ? h(
+            'section',
+            { class: 'panel rv-trace' },
+            h('h3', null, '现场记录'),
+            h('p', { class: 'muted' }, `从开始记录到这组连拍，共 ${s.trace.seconds} 秒、${s.trace.frames} 帧画面。导出后可以用 npm run replay 离线回放，逐条查看指令是怎么得出的。`),
+            h('button', { class: 'btn small ghost', onclick: () => deliverFile(s.trace!) }, `导出记录（${formatSize(s.trace.blob.size)}）`),
+          )
+        : null,
       h('div', { class: 'btn-row' }, download, h('a', { class: 'btn ghost', href: `#/guide/${s.cardId}?mode=${s.mode}` }, '再拍一组')),
       h('p', { class: 'footnote' }, '照片只保存在当前页面的内存里，离开或刷新后不保留；需要的话先点「保存这张」。'),
     ),

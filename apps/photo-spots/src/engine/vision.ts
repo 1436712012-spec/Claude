@@ -47,3 +47,16 @@ export class VisionCore {
     return { type: 'result', seq: msg.seq, align, motion, ms: this.clock() - t0 };
   }
 }
+
+/**
+ * 送进视觉计算之前把灰度取整到 0~255。摄像头本来就是 8 位，取整不损失信息；
+ * 这样现场记录存下的 8 位帧与当时计算用的数据完全一致，离线回放才能逐步复现。
+ */
+export function quantizeGray(g: GrayImage): GrayImage {
+  const d = g.data;
+  for (let i = 0; i < d.length; i++) {
+    const v = Math.round(d[i]);
+    d[i] = v < 0 ? 0 : v > 255 ? 255 : v;
+  }
+  return g;
+}

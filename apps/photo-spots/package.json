@@ -12,6 +12,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test test/*.test.ts",
     "e2e": "node e2e/run.mjs",
+    "replay": "node scripts/replay.ts",
     "verify": "npm run typecheck && npm test"
   },
   "devDependencies": {

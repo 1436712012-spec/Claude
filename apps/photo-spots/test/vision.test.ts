@@ -116,7 +116,7 @@ test('视觉客户端：Worker 出错后退回主线程同步计算，先报一�
   assert.equal(client.mode, 'inline');
   assert.equal(client.fallbackReason, 'Worker 出错');
   const lost = client.take();
-  assert.ok(lost && lost.motion === null && lost.align === null, '退回时应报告跟丢，让融合清掉旧位移');
+  assert.ok(lost && lost.lost === true && lost.motion === null && lost.align === null, '退回时应报告跟丢，让融合清掉旧位移');
   assert.equal(client.busy, false);
   assert.equal(client.submit(scene(5), { at: now(), attitude: null }, true), true);
   const out = client.take();

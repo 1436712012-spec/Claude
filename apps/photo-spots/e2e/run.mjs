@@ -5,17 +5,22 @@
 //                   MediaPipe 识别真实人物，自动连拍进入复盘
 //   site-off        同一参考，摄像头画面始终偏右（在 12% 与 6% 之间摆动后停在 12%）：锁定后必须提示「向左转」约 9°，且不能连拍
 //   practice-sensor 同一参考，就地练习：CDP 注入手机姿态，镜头压低时提示抬高，调到位后连拍
+//   lifecycle       防息屏、切到后台再回来、摄像头被结束 / 画面冻结 / 被占用时的恢复
+//   record-replay   现场记录到连拍为止，从复盘页导出，在 Node 里离线回放，必须与现场逐步一致
 //
 // 用法：npm run e2e（首次会下载测试照片、用 ffmpeg 生成伪造摄像头视频，存在 e2e/fixtures/，已被 git 忽略）
 // 依赖：ffmpeg、curl；Playwright 优先用项目里安装的，没有时用环境变量 PLAYWRIGHT_MODULE 指定的路径。
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { SPOTS } from '../src/data/spots.ts';
 import { deviceFromAttitude } from '../src/engine/orientation.ts';
+import { replayTrace } from '../src/engine/replay.ts';
+import { isGzip, parseTrace } from '../src/engine/trace.ts';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const FIX = join(ROOT, 'e2e/fixtures');
@@ -157,7 +162,7 @@ async function sitePan(pw, base) {
     record('site-pan/导入：识别出海天线', imp.horizonPct !== null && Math.abs(imp.horizonPct - 64) <= 3, `地平线距顶部 ${imp.horizonPct}%（照片实测约 64%）`);
     record('site-pan/导入：识别出人物', /人物\s*\n?\s*已识别/.test(imp.text), /占画面高 \d+%/.exec(imp.text)?.[0] ?? '未识别');
     await page.getByRole('button', { name: '到现场照着拍' }).click();
-    await page.getByRole('button', { name: '开始' }).click();
+    await page.getByRole('button', { name: '开始', exact: true }).click();
     let shotAt = null;
     const tl = await watch(page, 40000, (s) => {
       if (s.fusion === 'align-only' && !shotAt) shotAt = true;
@@ -182,7 +187,7 @@ async function siteOff(pw, base) {
   const errors = await withBrowser(pw, join(FIX, 'pan-swing.mjpeg'), async (page) => {
     await importPhoto(page, base);
     await page.getByRole('button', { name: '到现场照着拍' }).click();
-    await page.getByRole('button', { name: '开始' }).click();
+    await page.getByRole('button', { name: '开始', exact: true }).click();
     let turnAt = null;
     const tl = await watch(page, 22000, (s, all) => {
       if (!turnAt && /向左转/.test(s.text)) turnAt = all.length;
@@ -216,7 +221,7 @@ async function practiceSensor(pw, base) {
     const setAttitude = (pitch) => (pitchNow = pitch);
     setAttitude(targetPitch - 15);
     await page.getByRole('button', { name: '先就地练习' }).click();
-    await page.getByRole('button', { name: '开始' }).click();
+    await page.getByRole('button', { name: '开始', exact: true }).click();
     const low = await watch(page, 15000, (s) => s.text.includes('镜头抬高'));
     const tilt = low.find((s) => s.text.includes('镜头抬高'));
     await page.screenshot({ path: join(OUT, 'practice-tilt.png') });
@@ -282,7 +287,7 @@ async function lifecycle(pw, base) {
     }, 100);
     try {
       await page.getByRole('button', { name: '先就地练习' }).click();
-      await page.getByRole('button', { name: '开始' }).click();
+      await page.getByRole('button', { name: '开始', exact: true }).click();
       await watch(page, 15000, (s) => s.text.includes('镜头抬高'));
       const attr = (k) => page.evaluate((key) => document.querySelector('.guide')?.dataset[key] ?? null, k);
       const waitAttr = async (k, v, ms) => {
@@ -370,7 +375,68 @@ async function lifecycle(pw, base) {
   record('lifecycle/无页面错误', errors.length === 0, errors.join('; ') || '无');
 }
 
-const SCENARIOS = { 'sim-autopilot': simAutopilot, 'site-pan': sitePan, 'site-off': siteOff, 'practice-sensor': practiceSensor, lifecycle };
+/** 从复盘页导出现场记录，在 Node 里离线回放并核对 */
+async function exportAndReplay(page, label) {
+  const btn = page.getByRole('button', { name: /导出记录/ });
+  await btn.waitFor({ timeout: 5000 });
+  const [download] = await Promise.all([page.waitForEvent('download'), btn.click()]);
+  const file = join(OUT, `${label}.pstrace`);
+  await download.saveAs(file);
+  const raw = readFileSync(file);
+  const trace = parseTrace(isGzip(raw) ? gunzipSync(raw) : raw);
+  const r = replayTrace(trace);
+  record(`record-replay/${label}：导出`, isGzip(raw) && r.frames > 10, `${download.suggestedFilename()}，${(raw.length / 1024).toFixed(0)} KB（gzip），${r.duration.toFixed(1)} 秒、${r.frames} 帧、${r.steps} 步`);
+  record(
+    `record-replay/${label}：离线回放与现场逐步一致`,
+    r.divergence === null && r.visionDelta === 0 && r.bursts.length >= 1,
+    r.divergence ? `第 ${r.divergence.index + 1} 步起不同（${r.divergence.field}）：现场「${r.divergence.recorded.text}」回放「${r.divergence.replayed.text}」` : `视觉重算误差 ${r.visionDelta}；首次锁定 ${r.lockedAt?.toFixed(1)}s，连拍 ${r.bursts.map((b) => b.toFixed(1) + 's').join('、')}`,
+  );
+  return file;
+}
+
+async function recordReplay(pw, base) {
+  let siteFile = null;
+  const errors = await withBrowser(pw, join(FIX, 'pan-to-target.mjpeg'), async (page) => {
+    // 现场模式：真实照片作参考、伪造摄像头转到位、没有传感器（画面比对 + 视觉里程计，Worker 计算）
+    await importPhoto(page, base);
+    await page.getByRole('button', { name: '到现场照着拍' }).click();
+    await page.getByRole('button', { name: '开始', exact: true }).click();
+    await page.getByRole('button', { name: '开始记录' }).click();
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: join(OUT, 'recording.png'), fullPage: true });
+    const rec = await page.evaluate(() => ({ badge: !document.querySelector('.g-rec')?.hidden, diag: document.querySelector('.diag')?.textContent ?? '' }));
+    record('record-replay/记录中显示 REC 与诊断信息', rec.badge && /Worker/.test(rec.diag), `REC ${rec.badge ? '显示' : '未显示'}；诊断「${rec.diag}」`);
+    const tl = await watch(page, 40000, (s) => s.hash.startsWith('#/review'));
+    if (!tl[tl.length - 1]?.hash.startsWith('#/review')) throw new Error(`现场未连拍：${fmt(tl)}`);
+    await page.waitForTimeout(800);
+    await page.locator('.rv-trace').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: join(OUT, 'review-trace.png') });
+    siteFile = await exportAndReplay(page, 'site');
+
+    // 模拟现场：有姿态数据，走陀螺仪一致性锁定的分支
+    await page.goto(`${base}/?t=${encodeURIComponent(NOW)}#/guide/golden-hour-bridge?mode=sim&auto=1&seed=5`);
+    await page.getByRole('button', { name: '开始记录' }).click();
+    const tl2 = await watch(page, 40000, (s) => s.hash.startsWith('#/review'));
+    if (!tl2[tl2.length - 1]?.hash.startsWith('#/review')) throw new Error(`模拟现场未连拍：${fmt(tl2)}`);
+    await page.waitForTimeout(800);
+    await exportAndReplay(page, 'sim');
+  });
+  record('record-replay/无页面错误', errors.length === 0, errors.join('; ') || '无');
+  if (siteFile) {
+    // 命令行工具：同一份记录，退出码 0 表示逐步一致
+    let out = '';
+    let code = 0;
+    try {
+      out = execFileSync(process.execPath, [join(ROOT, 'scripts/replay.ts'), siteFile], { encoding: 'utf8' });
+    } catch (e) {
+      code = e.status ?? 1;
+      out = String(e.stdout ?? '');
+    }
+    record('record-replay/npm run replay 命令行', code === 0 && out.includes('逐步一致'), `退出码 ${code}；${out.split('\n').find((l) => l.includes('首次锁定'))?.trim() ?? ''}`);
+  }
+}
+
+const SCENARIOS = { 'sim-autopilot': simAutopilot, 'site-pan': sitePan, 'site-off': siteOff, 'practice-sensor': practiceSensor, lifecycle, 'record-replay': recordReplay };
 
 prepareFixtures();
 const pw = await loadPlaywright();
