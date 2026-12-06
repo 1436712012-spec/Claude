@@ -90,9 +90,9 @@ export class Night {
     const L = BEAM_LEN, hw = Math.tan(HALF) * L;
     const cx = p.x + c * L / 2, cy = p.y + s * L / 2;
     const rot = Math.atan2(-s, -c) - Math.PI / 2;
-    LA.push(cx, cy, hw, L / 2, rot, 0, SH.TRI, 40, 0.55, 0.75, 1, 1, 0.16 * k, 3, 0, 0);
+    LA.push(cx, cy, hw, L / 2, rot, 0, SH.TRI, 40, 0.55, 0.75, 1, 1, 0.12 * k, 3, 0, 0);
     LA.push(cx + c * L * 0.1, cy + s * L * 0.1, hw * 0.45, L * 0.4, rot, 0, SH.TRI, 16, 0.8, 0.9, 1, 1, 0.14 * k, 3, 0, 0);
-    LA.glowLine(p.x, p.y, p.x + c * L * 0.85, p.y + s * L * 0.85, 1, 6, [0.8, 0.92, 1, 1], 0.35 * k);
+    LA.glowLine(p.x, p.y, p.x + c * L * 0.85, p.y + s * L * 0.85, 1, 6, [0.8, 0.92, 1, 1], 0.18 * k);
     LA.glowDot(p.x + c * 5, p.y + s * 5, 5, 16, [0.9, 0.95, 1, 1], 3.2 * this.on);
   }
 

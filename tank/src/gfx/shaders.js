@@ -111,6 +111,7 @@ flat in vec4 fB;
 flat in vec4 fC;
 flat in vec4 fD;
 out vec4 o;
+uniform float uGlowK;
 
 float dot2(vec2 v){ return dot(v, v); }
 float sdRBox(vec2 p, vec2 b, float r){
@@ -180,7 +181,7 @@ void main(){
   if(mat == 3){ // additive glow
     float md = bevel*4.5;
     float g = exp(-max(d, 0.0)/bevel) * (1.0 - smoothstep(md*0.45, md, max(d, 0.0)));
-    o = vec4(min(fC.rgb * emis * g * fC.a, vec3(12.0)), 1.0);
+    o = vec4(min(fC.rgb * emis * g * fC.a * uGlowK, vec3(8.0)), 1.0);
     return;
   }
   if(mat == 4){ // soft blob (shadows)
@@ -562,6 +563,7 @@ flat in float fL;
 flat in float fSize;
 out vec4 o;
 uniform float uTime;
+uniform float uGlowK;
 vec3 ramp(vec3 base, float l){
   vec3 hot = mix(base, vec3(1.0, 0.92, 0.7), 0.4);
   return l > 0.5 ? mix(base, hot, (l - 0.5)*2.0) : mix(base*0.15, base, l*2.0);
@@ -575,16 +577,16 @@ void main(){
     float hx = (vQ.x - 0.78)*3.2;
     float head = exp(-hx*hx);
     vec3 c = ramp(fC.rgb, l) * (1.9 + head*3.2) * g * (0.25 + 0.75*sqrt(l));
-    o = vec4(c, 1.0);
+    o = vec4(c * uGlowK, 1.0);
   } else if(ty == 1){
     float g = exp(-dot(vQ, vQ)*4.5);
     float fl = 0.75 + 0.25*sin(uTime*30.0 + sd*80.0);
-    o = vec4(ramp(fC.rgb, l) * g * (1.6 + 1.4*l) * fl, 1.0);
+    o = vec4(ramp(fC.rgb, l) * g * (1.6 + 1.4*l) * fl * uGlowK, 1.0);
   } else if(ty == 4){
     float r = length(vQ);
     float n = fbm(vQ*2.6 + sd*20.0 + uTime*0.6);
     float g = smoothstep(1.0, 0.05, r + (n - 0.5)*0.7);
-    o = vec4(ramp(fC.rgb, l) * g*g * (1.0 + 1.1*l), 1.0);
+    o = vec4(ramp(fC.rgb, l) * g*g * (1.0 + 1.1*l) * uGlowK, 1.0);
   } else if(ty == 2 || ty == 5){
     float r = length(vQ);
     float n = fbm(vQ*2.2 + sd*30.0);

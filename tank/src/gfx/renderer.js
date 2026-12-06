@@ -94,6 +94,7 @@ export class Renderer {
     p.f3('uRim', s.rim[0], s.rim[1], s.rim[2]);
     p.f3('uHor', s.hor[0], s.hor[1], s.hor[2]);
     p.f2('uSunDir', s.sunDir[0], s.sunDir[1]);
+    p.f1('uGlowK', f.post.glowK);
   }
 
   _fullscreen() {

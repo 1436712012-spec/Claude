@@ -347,7 +347,7 @@ export class Game {
       shake, time: this.time + fx.t * 0, wind: this.wind.v, fxDt: this.fxDt, attr: this.attr, attrCount: this.attrCount,
       sky, lightCount, lightPos: this.lp, lightCol: this.lc, shockCount, shocks: this.shocks,
       post: {
-        exposure: 1.0 + fx.exposure, bloom: 0.42 * set.bloom, threshold: 1.15, ca: 0.0009 + fx.ca + this.combo.odBlend * 0.0016, vig: 1.0,
+        exposure: 1.0 + fx.exposure, bloom: 0.26 * set.bloom, threshold: 1.45, glowK: 0.4 + 0.3 * Math.min(1.5, set.bloom), ca: 0.0009 + fx.ca + this.combo.odBlend * 0.0016, vig: 1.0,
         grain: 0.03, hurt: Math.min(1, fx.hurt * 0.9 + lowHp), od: this.combo.odBlend, ray: sky.rayAmt * set.rays, flash: fx.flash,
         sunUv: [(sky.rayUv[0] - 0.5) + 0.5, sky.rayUv[1]],
       },
