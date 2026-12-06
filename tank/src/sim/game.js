@@ -147,7 +147,8 @@ export class Game {
   _spawnEvent(ev) {
     const T = this.terrain;
     if (ev.kind === 'bomber') {
-      const x = clamp(TOWN_X + ev.side * this.rng.range(1150, 1450), -200, T.W + 200);
+      // spawn just outside the current view so the fight comes to the player
+      const x = clamp(this.camera.x + ev.side * (this.camera.halfW + 140), 60, T.W - 60);
       spawnEnemy(this, 'bomber', ev.side, { x, dir: -ev.side, hpMul: 1 + (this.wave.n - 1) * 0.06 });
     } else if (ev.kind === 'scout') spawnEnemy(this, 'scout', ev.side, { hpMul: 1 + (this.wave.n - 1) * 0.04 });
     else spawnEnemy(this, 'diver', ev.side, {});

@@ -2857,8 +2857,7 @@ function spawnEnemy(w, kind, side, o = {}) {
     e.y0 = o.y ?? rr(210, 300); e.y = e.y0; e.vx = dir * e.speed; e.phase2 = 'in'; e.burst = 0; e.burstCd = 0; e.fireCd = rr(0.5, 1.4); e.tgtY = e.y0;
   } else {
     e.y0 = o.y ?? rr(440, 480); e.y = e.y0; e.phase2 = 'approach'; e.bombs = 1;
-    const alive = w.town.houses.filter((h) => h.alive);
-    e.target = (alive.length && Math.random() < 0.75) ? alive[(Math.random() * alive.length) | 0] : w.tank;
+    e.target = diverTarget(w);
     e.dir = Math.sign(e.target.x - e.x) || dir; e.vx = e.dir * e.speed;
   }
   w.enemies.push(e);
@@ -2918,8 +2917,12 @@ function updateEnemies(w, dt) {
         for (const h of town.houses) {
           if (h.alive && Math.abs(ix - h.x) < 28) { dropBomb(w, e); e.bombs--; e.bombCd = 0.34; break; }
         }
+        if (e.bombCd <= 0 && !tank.dead && Math.abs(ix - tank.x) < 26) { dropBomb(w, e); e.bombs--; e.bombCd = 0.5; }
       }
-      if ((e.dir > 0 && e.x > T.W + 500) || (e.dir < 0 && e.x < -500)) { w.enemies.splice(i, 1); w.escaped++; continue; }
+      // off-screen and flying away: swing round for another pass instead of flying to the map edge
+      const away = Math.sign(e.x - w.camera.x) === e.dir;
+      if (away && Math.abs(e.x - w.camera.x) > w.camera.halfW + 420) { e.dir = -e.dir; e.vx = -e.vx; e.bombs = Math.max(e.bombs, 2); }
+      if (Math.abs(e.x - w.camera.x) > 5000) { w.enemies.splice(i, 1); w.escaped++; continue; }
     } else if (e.kind === 'scout') {
       updateScout(w, e, edt);
     } else {
@@ -2972,6 +2975,13 @@ function updateScout(w, e, dt) {
   }
 }
 
+/** dive at the town while the tank is defending it, otherwise go for the tank */
+function diverTarget(w) {
+  const alive = w.town.houses.filter((h) => h.alive);
+  if (Math.abs(w.tank.x - w.town.cx) > 900 || !alive.length || Math.random() < 0.3) return w.tank;
+  return alive[(Math.random() * alive.length) | 0];
+}
+
 function updateDiver(w, e, dt) {
   const T = w.terrain, tank = w.tank;
   if (e.phase2 === 'approach') {
@@ -2990,7 +3000,7 @@ function updateDiver(w, e, dt) {
       e.vx = Math.cos(ang) * 440; e.vy = Math.sin(ang) * 440; e.diveRot = ang;
       w.sfx('dive', e.x, {});
     }
-    if ((e.dir > 0 && e.x > T.W + 500) || (e.dir < 0 && e.x < -500)) e.gone = true;
+    if (Math.sign(e.x - w.camera.x) === e.dir && Math.abs(e.x - w.camera.x) > w.camera.halfW + 420) { e.target = diverTarget(w); e.dir = Math.sign(e.target.x - e.x) || -e.dir; e.vx = e.dir * Math.abs(e.vx || e.speed); }
   } else if (e.phase2 === 'dive') {
     e.x += e.vx * dt; e.y += e.vy * dt;
     e.rot = (e.vx >= 0 ? 1 : -1) * Math.atan2(e.vy, Math.abs(e.vx));
@@ -3002,7 +3012,11 @@ function updateDiver(w, e, dt) {
   } else {
     e.x += e.vx * dt; e.y += e.vy * dt; e.vy = damp(e.vy, 260, 2.2, dt);
     e.rot = damp(e.rot, 0.5 * e.dir, 4, dt);
-    if (e.y > 700 || e.x < -500 || e.x > T.W + 500) e.gone = true;
+    if (e.y > 640 || Math.abs(e.x - w.camera.x) > w.camera.halfW + 420) {
+      // re-arm and come back for another dive
+      e.phase2 = 'approach'; e.bombs = 1; e.vy = 0; e.y0 = Math.min(e.y, 500); e.y = e.y0;
+      e.target = diverTarget(w); e.dir = Math.sign(e.target.x - e.x) || 1; e.vx = e.dir * e.speed;
+    }
   }
 }
 
@@ -4468,7 +4482,8 @@ class Game {
   _spawnEvent(ev) {
     const T = this.terrain;
     if (ev.kind === 'bomber') {
-      const x = clamp(TOWN_X + ev.side * this.rng.range(1150, 1450), -200, T.W + 200);
+      // spawn just outside the current view so the fight comes to the player
+      const x = clamp(this.camera.x + ev.side * (this.camera.halfW + 140), 60, T.W - 60);
       spawnEnemy(this, 'bomber', ev.side, { x, dir: -ev.side, hpMul: 1 + (this.wave.n - 1) * 0.06 });
     } else if (ev.kind === 'scout') spawnEnemy(this, 'scout', ev.side, { hpMul: 1 + (this.wave.n - 1) * 0.04 });
     else spawnEnemy(this, 'diver', ev.side, {});
