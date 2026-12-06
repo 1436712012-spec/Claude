@@ -6,7 +6,8 @@ import { Particles } from './particles.js';
 const BLOOM_LEVELS = 5;
 
 export class Renderer {
-  constructor(canvas) {
+  constructor(canvas, opts = {}) {
+    this.maxLights = opts.maxLights || 16;
     const { gl, hdr } = initGL(canvas);
     this.gl = gl; this.hdr = hdr; this.canvas = canvas;
     this.bg = new Prog(gl, S.FS_VS, S.BG_FS);
@@ -15,7 +16,7 @@ export class Renderer {
     this.bloomUp = new Prog(gl, S.FS_VS, S.BLOOM_UP_FS);
     this.comp = new Prog(gl, S.FS_VS, S.COMPOSITE_FS);
     this.shapes = new ShapeBatch(gl);
-    this.particles = new Particles(gl, 65536);
+    this.particles = new Particles(gl, opts.particles || 65536);
     this.emptyVAO = gl.createVertexArray();
 
     // terrain strip buffer
@@ -83,7 +84,7 @@ export class Renderer {
   _common(p, f) {
     p.f4('uCam', f.cam.x, f.cam.y, f.cam.halfW, f.cam.halfH);
     p.f3('uShake', f.shake.x, f.shake.y, f.shake.rot);
-    p.i1('uNL', f.lightCount);
+    p.i1('uNL', Math.min(f.lightCount, this.maxLights));
     p.v4('uLP', f.lightPos);
     p.v4('uLC', f.lightCol);
     const s = f.sky;

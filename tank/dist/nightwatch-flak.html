@@ -302,7 +302,7 @@ void main(){
   if(mat == 3){ // additive glow
     float md = bevel*4.5;
     float g = exp(-max(d, 0.0)/bevel) * (1.0 - smoothstep(md*0.45, md, max(d, 0.0)));
-    o = vec4(fC.rgb * emis * g * fC.a, 1.0);
+    o = vec4(min(fC.rgb * emis * g * fC.a, vec3(12.0)), 1.0);
     return;
   }
   if(mat == 4){ // soft blob (shadows)
@@ -745,8 +745,8 @@ uniform vec2 uTexel;
 uniform float uPre;     // 1 = apply threshold
 uniform float uThresh, uKnee;
 vec3 pre(vec3 c){
-  c = clamp(c, vec3(0.0), vec3(48.0));
-  if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0);
+  if (any(isnan(c))) c = vec3(0.0);
+  c = clamp(c, vec3(0.0), vec3(48.0)); // also turns +inf into a bright, finite value
   float br = max(c.r, max(c.g, c.b));
   float soft = clamp(br - uThresh + uKnee, 0.0, 2.0*uKnee);
   soft = soft*soft/(4.0*uKnee + 1e-4);
@@ -826,7 +826,7 @@ void main(){
   col.r = texture(uScene, uv + cdir*ca).r;
   col.g = texture(uScene, uv).g;
   col.b = texture(uScene, uv - cdir*ca).b;
-  if (any(isnan(col)) || any(isinf(col))) col = vec3(0.0);
+  if (any(isnan(col))) col = vec3(0.0);
   col = clamp(col, vec3(0.0), vec3(64.0));
 
   vec3 bl = texture(uBloom, uv).rgb;
@@ -1108,7 +1108,8 @@ const { Particles } = __M[5];
 const BLOOM_LEVELS = 5;
 
 class Renderer {
-  constructor(canvas) {
+  constructor(canvas, opts = {}) {
+    this.maxLights = opts.maxLights || 16;
     const { gl, hdr } = initGL(canvas);
     this.gl = gl; this.hdr = hdr; this.canvas = canvas;
     this.bg = new Prog(gl, S.FS_VS, S.BG_FS);
@@ -1117,7 +1118,7 @@ class Renderer {
     this.bloomUp = new Prog(gl, S.FS_VS, S.BLOOM_UP_FS);
     this.comp = new Prog(gl, S.FS_VS, S.COMPOSITE_FS);
     this.shapes = new ShapeBatch(gl);
-    this.particles = new Particles(gl, 65536);
+    this.particles = new Particles(gl, opts.particles || 65536);
     this.emptyVAO = gl.createVertexArray();
 
     // terrain strip buffer
@@ -1185,7 +1186,7 @@ class Renderer {
   _common(p, f) {
     p.f4('uCam', f.cam.x, f.cam.y, f.cam.halfW, f.cam.halfH);
     p.f3('uShake', f.shake.x, f.shake.y, f.shake.rot);
-    p.i1('uNL', f.lightCount);
+    p.i1('uNL', Math.min(f.lightCount, this.maxLights));
     p.v4('uLP', f.lightPos);
     p.v4('uLC', f.lightCol);
     const s = f.sky;
@@ -4771,6 +4772,7 @@ class Hud {
     if (g.state === 'paused') { ctx.fillStyle = 'rgba(4,2,14,0.55)'; ctx.fillRect(0, 0, W, H); }
     if (g.state === 'pick') this.drawPick(g, input);
     this.drawTouch(g, input, false);
+    if (this.notice) { ctx.fillStyle = 'rgba(4,2,14,0.6)'; ctx.fillRect(0, 0, W, H); this.glowText(this.notice, W / 2, H / 2, 26, '#7af0ff', 'center', 700, 14, 4); }
     if (this.showFps) { ctx.fillStyle = '#9f9'; ctx.font = `12px monospace`; ctx.textAlign = 'left'; ctx.fillText(this.fps.toFixed(0) + ' fps', 8, H - 8); }
   }
 
@@ -5707,7 +5709,9 @@ const glCanvas = document.getElementById('gl');
 const hudCanvas = document.getElementById('hud');
 const settings = loadSettings();
 if (params.has('fx')) settings.fx = +params.get('fx');
-const renderer = new Renderer(glCanvas);
+const MOBILE = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || 'ontouchstart' in window;
+const RENDER_OPTS = MOBILE ? { particles: 16384, maxLights: 8 } : {};
+let renderer = new Renderer(glCanvas, RENDER_OPTS);
 const input = new Input(window);
 const isTouch = input.touch.enabled;
 if (settings.reduceFlash === null || settings.reduceFlash === undefined) settings.reduceFlash = isTouch;
@@ -5719,7 +5723,7 @@ const hud = new Hud(hudCanvas);
 hud.showFps = params.has('fps');
 
 // quality / adaptive resolution ---------------------------------------------------------------
-let renderScale = isTouch ? 0.75 : 1, adaptEma = 16.7, adaptCount = 0, lastAdapt = 0;
+let renderScale = isTouch ? 0.65 : 1, adaptEma = 16.7, adaptCount = 0, lastAdapt = 0;
 const QUALITY = { low: 0.6, med: 0.8, high: 1 };
 function applySize() {
   const cssW = innerWidth, cssH = innerHeight;
@@ -5798,6 +5802,21 @@ for (const ev of ['touchend', 'click', 'keydown']) addEventListener(ev, () => au
 document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
 addEventListener('blur', () => setPaused(true));
 
+// GPU reset recovery: tablets drop the WebGL context when overloaded. Rebuild the renderer, keep the run.
+let contextLost = false;
+glCanvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); contextLost = true; hud.notice = '画面恢复中…'; }, false);
+glCanvas.addEventListener('webglcontextrestored', () => {
+  try {
+    renderer = new Renderer(glCanvas, MOBILE ? { particles: 8192, maxLights: 6 } : RENDER_OPTS);
+    game.r = renderer; game.fx.P = renderer.particles;
+    renderer.initTerrain(game.terrain); game.terrain.dirtyMin = 0; game.terrain.dirtyMax = game.terrain.n - 1;
+    renderScale = Math.max(0.55, renderScale - 0.1); game.fx.auto = Math.min(game.fx.auto, 0.7);
+    glCanvas.width = 0; applySize();
+    window.__game.renderer = renderer;
+    contextLost = false; hud.notice = null;
+  } catch (err) { console.error('renderer rebuild failed', err); hud.notice = '画面出错，请刷新页面'; }
+}, false);
+
 // loop ------------------------------------------------------------------------------------------
 let last = performance.now(), acc = 0, frames = 0, frameEma = 16.7;
 function frame(now) {
@@ -5815,7 +5834,7 @@ function frame(now) {
   if (n === 5) acc = 0;
   if (window.__noRender) return; // test hook: skip drawing while stepping headless
   audio.update(game, dt);
-  game.draw(dt);
+  if (!contextLost) game.draw(dt);
   hud.draw(game, input);
 
   // adaptive resolution

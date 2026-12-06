@@ -180,7 +180,7 @@ void main(){
   if(mat == 3){ // additive glow
     float md = bevel*4.5;
     float g = exp(-max(d, 0.0)/bevel) * (1.0 - smoothstep(md*0.45, md, max(d, 0.0)));
-    o = vec4(fC.rgb * emis * g * fC.a, 1.0);
+    o = vec4(min(fC.rgb * emis * g * fC.a, vec3(12.0)), 1.0);
     return;
   }
   if(mat == 4){ // soft blob (shadows)
@@ -623,8 +623,8 @@ uniform vec2 uTexel;
 uniform float uPre;     // 1 = apply threshold
 uniform float uThresh, uKnee;
 vec3 pre(vec3 c){
-  c = clamp(c, vec3(0.0), vec3(48.0));
-  if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0);
+  if (any(isnan(c))) c = vec3(0.0);
+  c = clamp(c, vec3(0.0), vec3(48.0)); // also turns +inf into a bright, finite value
   float br = max(c.r, max(c.g, c.b));
   float soft = clamp(br - uThresh + uKnee, 0.0, 2.0*uKnee);
   soft = soft*soft/(4.0*uKnee + 1e-4);
@@ -704,7 +704,7 @@ void main(){
   col.r = texture(uScene, uv + cdir*ca).r;
   col.g = texture(uScene, uv).g;
   col.b = texture(uScene, uv - cdir*ca).b;
-  if (any(isnan(col)) || any(isinf(col))) col = vec3(0.0);
+  if (any(isnan(col))) col = vec3(0.0);
   col = clamp(col, vec3(0.0), vec3(64.0));
 
   vec3 bl = texture(uBloom, uv).rgb;

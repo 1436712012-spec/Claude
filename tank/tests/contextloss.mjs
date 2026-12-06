@@ -1,0 +1,28 @@
+// Simulates the GPU dropping the WebGL context mid-fight (what tablets do when overloaded) and checks recovery.
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url); const { chromium } = require('playwright');
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const shot = process.argv[2];
+const server = http.createServer((req, res) => { let p = decodeURIComponent(req.url.split('?')[0]); if (p === '/') p = '/index.html'; const f = path.join(root, p); if (!fs.existsSync(f)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'Content-Type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }); fs.createReadStream(f).pipe(res); });
+await new Promise((r) => server.listen(0, r)); const port = server.address().port;
+const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const pg = await b.newPage({ viewport: { width: 960, height: 540 } });
+const errs = []; pg.on('pageerror', (e) => errs.push(e.message)); pg.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+await pg.goto(`http://127.0.0.1:${port}/?noadapt=1&dpr=1&autostart=1&bot=1&arms=tesla,rail,ion&lv=2`);
+await pg.waitForFunction(() => window.__game);
+await pg.evaluate(() => window.__game.advance(6));
+const before = await pg.evaluate(() => ({ score: window.__game.game.score, wave: window.__game.game.wave.n, arms: window.__game.game.arms.list.length }));
+await pg.evaluate(() => { window.__ext = window.__game.renderer.gl.getExtension('WEBGL_lose_context'); window.__ext.loseContext(); });
+await pg.waitForTimeout(800);
+const lost = await pg.evaluate(() => window.__game.hud.notice);
+await pg.evaluate(() => window.__ext.restoreContext());
+await pg.waitForTimeout(2500);
+await pg.evaluate(() => window.__game.advance(3));
+await pg.waitForTimeout(1500);
+const after = await pg.evaluate(() => ({ score: window.__game.game.score, wave: window.__game.game.wave.n, arms: window.__game.game.arms.list.length, notice: window.__game.hud.notice, lost: window.__game.renderer.gl.isContextLost() }));
+if (shot) await pg.screenshot({ path: shot });
+const ok = lost === '画面恢复中…' && !after.lost && after.notice === null && after.arms === before.arms && after.score >= before.score && errs.length === 0;
+console.log(JSON.stringify({ before, lost, after }), errs.length ? 'ERR ' + errs.slice(0, 3).join(' | ') : 'no errors');
+console.log(ok ? 'PASS context loss -> recovered, run kept' : 'FAIL');
+await b.close(); server.close();
+process.exit(ok ? 0 : 1);

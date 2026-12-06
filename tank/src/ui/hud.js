@@ -60,6 +60,7 @@ export class Hud {
     if (g.state === 'paused') { ctx.fillStyle = 'rgba(4,2,14,0.55)'; ctx.fillRect(0, 0, W, H); }
     if (g.state === 'pick') this.drawPick(g, input);
     this.drawTouch(g, input, false);
+    if (this.notice) { ctx.fillStyle = 'rgba(4,2,14,0.6)'; ctx.fillRect(0, 0, W, H); this.glowText(this.notice, W / 2, H / 2, 26, '#7af0ff', 'center', 700, 14, 4); }
     if (this.showFps) { ctx.fillStyle = '#9f9'; ctx.font = `12px monospace`; ctx.textAlign = 'left'; ctx.fillText(this.fps.toFixed(0) + ' fps', 8, H - 8); }
   }
 

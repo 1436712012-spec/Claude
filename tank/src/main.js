@@ -15,7 +15,9 @@ const glCanvas = document.getElementById('gl');
 const hudCanvas = document.getElementById('hud');
 const settings = loadSettings();
 if (params.has('fx')) settings.fx = +params.get('fx');
-const renderer = new Renderer(glCanvas);
+const MOBILE = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || 'ontouchstart' in window;
+const RENDER_OPTS = MOBILE ? { particles: 16384, maxLights: 8 } : {};
+let renderer = new Renderer(glCanvas, RENDER_OPTS);
 const input = new Input(window);
 const isTouch = input.touch.enabled;
 if (settings.reduceFlash === null || settings.reduceFlash === undefined) settings.reduceFlash = isTouch;
@@ -27,7 +29,7 @@ const hud = new Hud(hudCanvas);
 hud.showFps = params.has('fps');
 
 // quality / adaptive resolution ---------------------------------------------------------------
-let renderScale = isTouch ? 0.75 : 1, adaptEma = 16.7, adaptCount = 0, lastAdapt = 0;
+let renderScale = isTouch ? 0.65 : 1, adaptEma = 16.7, adaptCount = 0, lastAdapt = 0;
 const QUALITY = { low: 0.6, med: 0.8, high: 1 };
 function applySize() {
   const cssW = innerWidth, cssH = innerHeight;
@@ -106,6 +108,21 @@ for (const ev of ['touchend', 'click', 'keydown']) addEventListener(ev, () => au
 document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
 addEventListener('blur', () => setPaused(true));
 
+// GPU reset recovery: tablets drop the WebGL context when overloaded. Rebuild the renderer, keep the run.
+let contextLost = false;
+glCanvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); contextLost = true; hud.notice = '画面恢复中…'; }, false);
+glCanvas.addEventListener('webglcontextrestored', () => {
+  try {
+    renderer = new Renderer(glCanvas, MOBILE ? { particles: 8192, maxLights: 6 } : RENDER_OPTS);
+    game.r = renderer; game.fx.P = renderer.particles;
+    renderer.initTerrain(game.terrain); game.terrain.dirtyMin = 0; game.terrain.dirtyMax = game.terrain.n - 1;
+    renderScale = Math.max(0.55, renderScale - 0.1); game.fx.auto = Math.min(game.fx.auto, 0.7);
+    glCanvas.width = 0; applySize();
+    window.__game.renderer = renderer;
+    contextLost = false; hud.notice = null;
+  } catch (err) { console.error('renderer rebuild failed', err); hud.notice = '画面出错，请刷新页面'; }
+}, false);
+
 // loop ------------------------------------------------------------------------------------------
 let last = performance.now(), acc = 0, frames = 0, frameEma = 16.7;
 function frame(now) {
@@ -123,7 +140,7 @@ function frame(now) {
   if (n === 5) acc = 0;
   if (window.__noRender) return; // test hook: skip drawing while stepping headless
   audio.update(game, dt);
-  game.draw(dt);
+  if (!contextLost) game.draw(dt);
   hud.draw(game, input);
 
   // adaptive resolution
