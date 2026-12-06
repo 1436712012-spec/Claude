@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#bfe0ff">
+<title>凝视 · 眼动测试台</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 梦核——温柔、明亮、略带诡异；测试数据要像体检单一样清楚
+   IDEA: 一片会回望你的粉蓝天空：漂浮的眼睛全都盯着你在看的地方
+   PICTURE: 满屏画布：粉蓝渐变、云、透视棋盘地板、漂浮眼睛、误差点云
+   COLOUR/TYPE: 天蓝 #bfe0ff → 樱粉 #ffd9ec，墨紫 #3a2a5c，糖粉 #ff7eb6，晴蓝 #5fb8ff；ZCOOL KuaiLe + Noto Sans SC
+   LAYOUT: 画布铺满；顶部状态，底部信息卡，贴安全区 */
+:root{color-scheme:light;--ink:#3a2a5c;--soft:#6d5a92;--pink:#ff7eb6;--blue:#5fb8ff;--mint:#3fbf9f;--card:rgba(255,255,255,.8);--line:rgba(58,42,92,.12)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;background:#ffd9ec;color:var(--ink);font:16px/1.55 "Noto Sans SC",system-ui,sans-serif;overflow:hidden;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+h1,h2,.k{font-family:"ZCOOL KuaiLe","Noto Sans SC",sans-serif;font-weight:400}
+button{font:inherit;color:inherit;cursor:pointer;border:0;min-height:44px;border-radius:999px;padding:0 18px}
+button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.btn{background:linear-gradient(180deg,#ff9cc8,#ff6fae);color:#fff;font-weight:700;box-shadow:0 6px 20px rgba(255,111,174,.4)}
+.ghost{background:rgba(255,255,255,.75);border:1px solid var(--line);color:var(--ink)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="c" style="position:fixed;inset:0;width:100%;height:100%;display:block"></canvas>
+
+<style>
+#top{position:fixed;top:0;left:0;right:0;display:flex;align-items:center;gap:8px;padding:max(12px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) 0 max(14px,env(safe-area-inset-left));pointer-events:none}
+.pill{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:13px;white-space:nowrap;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+#cam{margin-left:auto;width:64px;height:64px;border-radius:50%;object-fit:cover;transform:scaleX(-1);border:3px solid #fff;box-shadow:0 4px 18px rgba(95,184,255,.5);background:#ddd;transition:border-color .3s}
+#cam.lost{border-color:var(--pink)}
+#msg{position:fixed;left:50%;bottom:calc(28px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(90vw,440px);text-align:center;font-size:16px;font-weight:500;padding:10px 16px;border-radius:18px;background:var(--card);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);pointer-events:none}
+#msg:empty{display:none}
+#bar{height:6px;border-radius:3px;background:rgba(58,42,92,.1);margin-top:8px;overflow:hidden}
+#bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--pink));transition:width .2s}
+#toast{position:fixed;left:50%;top:calc(92px + env(safe-area-inset-top));transform:translate(-50%,-6px);opacity:0;transition:.35s;font-size:22px;color:var(--ink);text-shadow:0 2px 0 #fff;white-space:nowrap;pointer-events:none}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+</style>
+<div id="top" hidden><span class="pill" id="fps">— fps</span><span class="pill" id="inf">— ms</span><video id="cam" playsinline muted autoplay></video></div>
+<div id="toast" class="k"></div>
+<div id="msg"></div>
+
+<style>
+.sheet{position:fixed;left:0;right:0;bottom:0;max-height:70vh;overflow-y:auto;padding:18px max(18px,env(safe-area-inset-right)) max(18px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));background:var(--card);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-radius:26px 26px 0 0;box-shadow:0 -10px 40px rgba(58,42,92,.15);touch-action:pan-y;-webkit-user-select:text;user-select:text}
+.sheet.min{max-height:96px;overflow:hidden;cursor:pointer}
+.sheet.min h2::after{content:' · 点这里展开';font-size:16px;color:var(--soft)}
+.inner{max-width:560px;margin:0 auto}
+.sheet h2{font-size:30px;line-height:1.05;margin:0 0 4px}
+.verdict{margin:0 0 14px;color:var(--soft)}
+.big{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.stat{background:#fff;border-radius:18px;padding:10px 14px;border:1px solid var(--line)}
+.stat b{display:block;font-size:28px;line-height:1.1;font-variant-numeric:tabular-nums;color:var(--ink)}
+.stat span{font-size:13px;color:var(--soft)}
+.rows{width:100%;border-collapse:collapse;font-size:15px;margin-bottom:14px}
+.rows td{padding:7px 0;border-bottom:1px solid var(--line)}
+.rows td:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:500}
+.sec{font-size:13px;color:var(--soft);margin:4px 0 2px}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.acts button{flex:1 1 auto}
+#raw{width:100%;height:120px;margin-top:10px;font:13px/1.4 ui-monospace,monospace;border-radius:12px;border:1px solid var(--line);padding:8px}
+.grab{display:block;width:44px;height:5px;border-radius:3px;background:rgba(58,42,92,.2);margin:-6px auto 12px}
+</style>
+<section class="sheet" id="res" hidden>
+  <div class="inner">
+    <span class="grab"></span>
+    <h2>测试结果</h2>
+    <p class="verdict" id="verdict"></p>
+    <div class="big">
+      <div class="stat"><b id="r-err">—</b><span>平均误差</span></div>
+      <div class="stat"><b id="r-jit">—</b><span>注视抖动</span></div>
+    </div>
+    <table class="rows" id="r-rows"></table>
+    <p class="sec">建议的游戏参数（起点，之后按手感调）</p>
+    <table class="rows" id="r-rec"></table>
+    <div class="acts">
+      <button class="btn" id="b-free">自由试玩</button>
+      <button class="ghost" id="b-copy">复制结果</button>
+      <button class="ghost" id="b-map">看误差图</button>
+      <button class="ghost" id="b-retest">再测一次</button>
+      <button class="ghost" id="b-recal">重新校准</button>
+    </div>
+    <textarea id="raw" readonly hidden></textarea>
+  </div>
+</section>
+
+<style>
+#free{position:fixed;left:0;right:0;bottom:0;padding:12px max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
+.meters{max-width:560px;margin:0 auto;background:var(--card);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-radius:22px;padding:12px 14px;border:1px solid var(--line)}
+.m{display:grid;grid-template-columns:4.5em minmax(0,1fr) 3.2em;align-items:center;gap:8px;font-size:14px;padding:3px 0}
+.m i{height:8px;border-radius:4px;background:rgba(58,42,92,.08);overflow:hidden;display:block}
+.m i s{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--pink))}
+.m em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums;color:var(--soft)}
+.m.on{color:var(--pink);font-weight:700}
+</style>
+<section id="free" hidden>
+  <div class="meters">
+    <div class="m" id="m-blink"><span>用力眨眼</span><i><s></s></i><em>0 次</em></div>
+    <div class="m" id="m-jaw"><span>张嘴</span><i><s></s></i><em>0</em></div>
+    <div class="m" id="m-smile"><span>微笑</span><i><s></s></i><em>0</em></div>
+    <div class="m" id="m-brow"><span>挑眉</span><i><s></s></i><em>0</em></div>
+    <div class="m" id="m-head"><span>头部</span><i><s></s></i><em>0°</em></div>
+    <div class="acts"><button class="ghost" id="b-back">看结果</button><button class="ghost" id="b-recal2">重新校准</button></div>
+  </div>
+</section>
+
+<style>
+#intro{position:fixed;inset:0;display:grid;place-items:center;overflow-y:auto;padding:max(20px,env(safe-area-inset-top)) 18px max(20px,env(safe-area-inset-bottom));touch-action:pan-y}
+.card{width:min(100%,420px);background:var(--card);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-radius:28px;padding:24px 22px;box-shadow:0 20px 60px rgba(58,42,92,.18);text-align:center}
+.card h1{font-size:52px;line-height:1.05;margin:0;color:var(--pink);text-shadow:3px 3px 0 #fff}
+.card .sub{margin:4px 0 16px;color:var(--soft);font-size:15px}
+.steps{list-style:none;padding:0;margin:0 0 16px;text-align:left;display:grid;gap:8px}
+.steps li{display:grid;grid-template-columns:1.4em minmax(0,1fr);gap:8px;align-items:start;background:#fff;border-radius:16px;padding:9px 12px;border:1px solid var(--line);font-size:15px}
+.steps li b{font-family:"ZCOOL KuaiLe",sans-serif;font-weight:400;font-size:20px;color:var(--blue);line-height:1.2}
+.tips{font-size:13px;color:var(--soft);margin:0 0 16px;text-align:left}
+#go{width:100%;font-size:17px}
+#err{color:#d6336c;font-size:14px;margin:12px 0 0}
+#err:empty{display:none}
+</style>
+<div id="intro">
+  <div class="card">
+    <h1>凝视</h1>
+    <p class="sub">眼动测试台 · 先看看你的眼睛能多准</p>
+    <ol class="steps">
+      <li><b>1</b><span><strong>校准</strong>：天上会依次睁开 9 只眼睛，盯住它们</span></li>
+      <li><b>2</b><span><strong>精度测试</strong>：再看 6 个新位置，测出误差和抖动</span></li>
+      <li><b>3</b><span><strong>自由试玩</strong>：满天的眼睛都会跟着你的目光转</span></li>
+    </ol>
+    <p class="tips">全程约 40 秒。光线亮一点，手机竖着举在脸前约 30 cm，头尽量别动，只动眼睛。画面只在手机本地处理，不会上传。</p>
+    <button class="btn" id="go">睁开眼睛</button>
+    <p id="err"></p>
+  </div>
+</div>
+
+<script type="module">
+const $=s=>document.querySelector(s);
+const cv=$('#c'),g=cv.getContext('2d'),bgc=document.createElement('canvas'),bg=bgc.getContext('2d'),vid=$('#cam');
+const TAU=Math.PI*2,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),avg=a=>a.reduce((s,v)=>s+v,0)/(a.length||1);
+const MM=.16; // 手机上 1 CSS px 约 0.16 mm（估算）
+const TV='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const MODEL='https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
+const CAL=[[.5,.5],[.14,.2],[.5,.2],[.86,.2],[.86,.5],[.86,.8],[.5,.8],[.14,.8],[.14,.5]];
+const TEST=[[.3,.3],[.72,.24],[.5,.62],[.24,.74],[.78,.7],[.55,.38]];
+let W=0,H=0,DPR=1,T=0,last=0,state='intro',seq=null,R=null;
+let fl=null,model=null,fE=null,gaze=null;
+const sm={x:0,y:0},trail=[],face={closed:false,jaw:0,smile:0,brow:0,yaw:0,pitch:0};
+const perf={n:0,t0:0,fps:0,inf:[]};
+let blinks=0,closedAt=0,skip=0,lastSeen=-9,lastVT=-1,blinkFlash=-9;
+
+/* ---------- 背景：粉蓝天空 + 透视棋盘 ---------- */
+function resize(){
+ DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;
+ for(const c of [cv,bgc]){c.width=W*DPR;c.height=H*DPR}
+ g.setTransform(DPR,0,0,DPR,0,0);bg.setTransform(DPR,0,0,DPR,0,0);paintBg();
+ if(!sm.x){sm.x=W/2;sm.y=H/2}
+}
+function paintBg(){
+ const gr=bg.createLinearGradient(0,0,0,H);gr.addColorStop(0,'#bfe0ff');gr.addColorStop(.55,'#ffd9ec');gr.addColorStop(1,'#fff1f7');
+ bg.fillStyle=gr;bg.fillRect(0,0,W,H);
+ const hz=H*.74,k=H-hz,k2=W*.22;
+ const sg=bg.createRadialGradient(W/2,hz,0,W/2,hz,W*.75);sg.addColorStop(0,'rgba(255,255,255,.9)');sg.addColorStop(1,'rgba(255,255,255,0)');
+ bg.fillStyle=sg;bg.fillRect(0,0,W,H);
+ for(let i=0;i<16;i++){const z0=1.22**i,z1=1.22**(i+1),y0=hz+k/z0,y1=hz+k/z1;
+  for(let j=-16;j<16;j++){bg.fillStyle=(i+j)&1?`rgba(255,126,182,${.5-i*.025})`:`rgba(255,255,255,${.7-i*.035})`;
+   bg.beginPath();bg.moveTo(W/2+j*k2/z0,y0);bg.lineTo(W/2+(j+1)*k2/z0,y0);bg.lineTo(W/2+(j+1)*k2/z1,y1);bg.lineTo(W/2+j*k2/z1,y1);bg.fill()}}
+ const fg=bg.createLinearGradient(0,hz-2,0,hz+k*.4);fg.addColorStop(0,'rgba(255,236,246,1)');fg.addColorStop(1,'rgba(255,236,246,0)');
+ bg.fillStyle=fg;bg.fillRect(0,hz-2,W,k*.4);
+}
+const clouds=Array.from({length:6},()=>({x:Math.random()*1.4-.2,y:.06+Math.random()*.5,s:.55+Math.random()*.8,v:.006+Math.random()*.01}));
+function drawClouds(dt){g.fillStyle='rgba(255,255,255,.72)';
+ for(const c of clouds){c.x+=c.v*dt;if(c.x>1.3)c.x=-.3;const x=c.x*W,y=c.y*H,r=34*c.s*(Math.min(W,700)/400);
+  g.beginPath();for(const [a,b,s] of [[0,0,1],[.85,.18,.72],[-.85,.22,.68],[.38,-.38,.7],[-.32,-.3,.6]]){g.moveTo(x+a*r+s*r,y+b*r);g.arc(x+a*r,y+b*r,s*r,0,TAU)}g.fill()}}
+
+/* ---------- 眼睛 ---------- */
+function almond(r,h){g.beginPath();g.moveTo(-r,0);g.quadraticCurveTo(0,-h*2,r,0);g.quadraticCurveTo(0,h*2,-r,0);g.closePath()}
+function drawEye(x,y,r,lx,ly,open,col,a=1){
+ g.save();g.globalAlpha=a;g.translate(x,y);const h=Math.max(.5,r*.5*open);
+ almond(r,h);g.fillStyle='#fff';g.fill();g.save();g.clip();
+ const dx=lx-x,dy=ly-y,d=Math.hypot(dx,dy)||1,m=Math.min(r*.42,d*.06),ix=dx/d*m,iy=dy/d*m*.55;
+ g.fillStyle=col;g.beginPath();g.arc(ix,iy,r*.44,0,TAU);g.fill();
+ g.fillStyle='#2b1d44';g.beginPath();g.arc(ix,iy,r*.2,0,TAU);g.fill();
+ g.fillStyle='rgba(255,255,255,.95)';g.beginPath();g.arc(ix-r*.13,iy-r*.13,r*.09,0,TAU);g.fill();g.restore();
+ almond(r,h);g.strokeStyle='#3a2a5c';g.lineWidth=Math.max(1.2,r*.07);g.lineJoin='round';g.stroke();
+ if(open>.6){g.lineWidth=Math.max(1,r*.05);g.lineCap='round';g.beginPath();
+  for(const s of [.25,.5,.75]){const ex=r*(2*s-1),ey=-4*h*s*(1-s);g.moveTo(ex,ey);g.lineTo(ex*1.18,ey-r*.22)}g.stroke()}
+ g.restore();
+}
+const EYES=Array.from({length:7},(_,i)=>({x:.1+.8*((i*.37+.05)%1),y:.08+.56*((i*.61+.1)%1),r:14+((i*7)%5)*5,ph:i*1.7,nb:1+i*.8,bk:-9,col:['#ff7eb6','#5fb8ff','#a98bff','#3fbf9f'][i%4]}));
+function drawEyes(){const sc=Math.min(W,H)/400+.25;
+ for(const e of EYES){const x=e.x*W+Math.sin(T*.5+e.ph)*10,y=e.y*H+Math.cos(T*.7+e.ph)*8;
+  if(T>e.nb){e.nb=T+2+Math.random()*4;e.bk=T}const o=T-e.bk<.2?Math.abs((T-e.bk)/.1-1):1;
+  drawEye(x,y,e.r*sc,sm.x,sm.y,o,e.col,state==='calib'||state==='test'?.35:.8)}}
+
+/* ---------- 声音 ---------- */
+let AC=null;
+function unlock(){try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();AC.resume()}catch(e){AC=null}}
+function ping(f=880,v=.07){if(!AC)return;const t=AC.currentTime,o=AC.createOscillator(),a=AC.createGain();o.type='sine';o.frequency.value=f;
+ a.gain.setValueAtTime(0,t);a.gain.linearRampToValueAtTime(v,t+.01);a.gain.exponentialRampToValueAtTime(.0005,t+.6);o.connect(a);a.connect(AC.destination);o.start(t);o.stop(t+.6)}
+
+/* ---------- 校准回归（标准化 + 岭回归） ---------- */
+function solve(A,b){const n=b.length;
+ for(let i=0;i<n;i++){let p=i;for(let r=i+1;r<n;r++)if(Math.abs(A[r][i])>Math.abs(A[p][i]))p=r;
+  [A[i],A[p]]=[A[p],A[i]];[b[i],b[p]]=[b[p],b[i]];
+  for(let r=i+1;r<n;r++){const k=A[r][i]/A[i][i];for(let c=i;c<n;c++)A[r][c]-=k*A[i][c];b[r]-=k*b[i]}}
+ const x=new Array(n).fill(0);for(let i=n-1;i>=0;i--){let s=b[i];for(let c=i+1;c<n;c++)s-=A[i][c]*x[c];x[i]=s/A[i][i]}return x}
+function fit(S){
+ const d=S[0].f.length,N=S.length,mu=new Array(d).fill(0),sd=new Array(d).fill(0);
+ for(const s of S)s.f.forEach((v,i)=>mu[i]+=v/N);
+ for(const s of S)s.f.forEach((v,i)=>sd[i]+=(v-mu[i])**2/N);
+ for(let i=0;i<d;i++)sd[i]=Math.max(Math.sqrt(sd[i]),1e-4);
+ const Z=S.map(s=>[1,...s.f.map((v,i)=>(v-mu[i])/sd[i])]),lam=N*.02;
+ const one=k=>{const A=Array.from({length:d+1},()=>new Array(d+1).fill(0)),b=new Array(d+1).fill(0);
+  Z.forEach((z,r)=>{const t=S[r][k];for(let i=0;i<=d;i++){b[i]+=z[i]*t;for(let j=0;j<=d;j++)A[i][j]+=z[i]*z[j]}});
+  for(let i=1;i<=d;i++)A[i][i]+=lam;return solve(A,b)};
+ return{mu,sd,bx:one('x'),by:one('y')}}
+function predict(M,f){const z=[1,...f.map((v,i)=>(v-M.mu[i])/M.sd[i])];let x=0,y=0;
+ z.forEach((v,i)=>{x+=v*M.bx[i];y+=v*M.by[i]});return{x:x*W,y:y*H}}
+
+/* ---------- 每帧人脸追踪 ---------- */
+function track(){
+ if(!fl||vid.readyState<2||vid.currentTime===lastVT)return;lastVT=vid.currentTime;
+ const t0=performance.now();let r;try{r=fl.detectForVideo(vid,t0)}catch(e){return}
+ perf.inf.push(performance.now()-t0);if(perf.inf.length>60)perf.inf.shift();perf.n++;
+ if(!r.faceLandmarks||!r.faceLandmarks.length||!r.faceBlendshapes.length){vid.classList.toggle('lost',T-lastSeen>.6);return}
+ lastSeen=T;vid.classList.remove('lost');
+ const b={};for(const c of r.faceBlendshapes[0].categories)b[c.categoryName]=c.score;
+ const L=r.faceLandmarks[0],m=(r.facialTransformationMatrixes&&r.facialTransformationMatrixes[0]&&r.facialTransformationMatrixes[0].data)||new Array(16).fill(0);
+ face.jaw=b.jawOpen;face.smile=(b.mouthSmileLeft+b.mouthSmileRight)/2;face.brow=b.browInnerUp;
+ face.yaw=Math.atan2(m[8],m[10]);face.pitch=Math.atan2(-m[9],Math.hypot(m[8],m[10]));
+ face.closed=(b.eyeBlinkLeft+b.eyeBlinkRight)/2>.5;
+ if(face.closed){if(!closedAt)closedAt=T;return}
+ if(closedAt){const d=T-closedAt;closedAt=0;skip=3;if(d>.28&&d<1.6){blinks++;blinkFlash=T}}
+ if(skip>0){skip--;return}
+ const eye=(a,bb,c)=>{const A=L[a],B=L[bb],C=L[c],ex=B.x-A.x,ey=B.y-A.y,w2=ex*ex+ey*ey||1e-6;
+  return[((C.x-A.x)*ex+(C.y-A.y)*ey)/w2,(C.y-(A.y+B.y)/2)/Math.sqrt(w2)]};
+ const e1=L.length>473?eye(33,133,468):[0,0],e2=L.length>473?eye(362,263,473):[0,0];
+ const f=[(b.eyeLookOutLeft-b.eyeLookInLeft+b.eyeLookInRight-b.eyeLookOutRight)/2,
+  (b.eyeLookUpLeft+b.eyeLookUpRight-b.eyeLookDownLeft-b.eyeLookDownRight)/2,
+  (e1[0]+e2[0])/2,(e1[1]+e2[1])/2,face.yaw,face.pitch];
+ fE=fE?fE.map((v,i)=>v+(f[i]-v)*.35):f;
+ if(model)gaze=predict(model,fE);
+ if(seq&&state===seq.kind&&seq.t>seq.step-seq.coll){const p=seq.pts[seq.i];
+  if(seq.kind==='calib')seq.S.push({f:fE.slice(),x:p[0],y:p[1]});else if(gaze)seq.S[seq.i].push({x:gaze.x,y:gaze.y})}
+}
+
+/* ---------- 流程：校准 → 精度测试 → 结果 ---------- */
+function runSeq(kind){
+ const pts=kind==='calib'?CAL:TEST;
+ seq={kind,pts,i:0,t:0,step:kind==='calib'?1.7:1.9,coll:kind==='calib'?.8:.9,S:kind==='calib'?[]:pts.map(()=>[])};
+ state=kind;R=kind==='calib'?null:R;$('#res').hidden=true;$('#free').hidden=true;
+ if(kind==='calib'){model=null;gaze=null}
+ sayStep();
+}
+function sayStep(){say(seq.kind==='calib'?`校准：盯住睁开的那只眼睛 · ${seq.i+1}/${seq.pts.length}`:`精度测试：继续盯住眼睛 · ${seq.i+1}/${seq.pts.length}`)}
+function doneCal(){
+ if(seq.S.length<60){state='wait';say('没太看清你的眼睛，正对屏幕再来一次');setTimeout(()=>runSeq('calib'),1600);return}
+ model=fit(seq.S);state='wait';toast('校准完成');say('接下来测一下精度');setTimeout(()=>runSeq('test'),1000);
+}
+function doneTest(){
+ const res=[];
+ seq.pts.forEach((p,i)=>{const s=seq.S[i];if(s.length<4)return;const tx=p[0]*W,ty=p[1]*H,mx=avg(s.map(q=>q.x)),my=avg(s.map(q=>q.y));
+  res.push({tx,ty,mx,my,s,err:avg(s.map(q=>Math.hypot(q.x-tx,q.y-ty))),jit:Math.sqrt(avg(s.map(q=>(q.x-mx)**2+(q.y-my)**2)))})});
+ if(res.length<4){state='wait';say('测试时没看到脸，再测一次');setTimeout(()=>runSeq('test'),1600);return}
+ R={res,err:avg(res.map(r=>r.err)),jit:avg(res.map(r=>r.jit)),worst:Math.max(...res.map(r=>r.err)),W,H};
+ showResults();
+}
+function rec(){const hit=clamp(R.jit*.8,6,28);return{hit,gap:2*(hit+2*R.jit),eye:R.err*1.3}}
+function showResults(){
+ state='result';say('');$('#free').hidden=true;const s=$('#res');s.hidden=false;s.classList.remove('min');$('#b-map').textContent='看误差图';
+ const e=R.err,pct=e/R.W*100,p=rec(),inf=avg(perf.inf);
+ $('#verdict').textContent=pct<8?'精度不错：弹幕可以做得比较密，对视攻击也好瞄。':pct<15?'中等精度：子弹要大一点、缝隙要宽一点，用"纵深预判"来补。':'偏差较大：建议光线更亮、手机拿稳、头别动，再校准一次。';
+ $('#r-err').textContent=`${e|0} px`;$('#r-jit').textContent=`${R.jit|0} px`;
+ const row=(k,v)=>`<tr><td>${k}</td><td>${v}</td></tr>`;
+ $('#r-rows').innerHTML=row('误差约合',`${(e*MM).toFixed(1)} mm · 屏宽 ${pct.toFixed(0)}%`)+row('最差的点',`${R.worst|0} px`)+row('检测帧率',`${perf.fps.toFixed(0)} fps`)+row('单帧推理',`${inf.toFixed(0)} ms`)+row('屏幕',`${R.W}×${R.H} @${DPR}x`);
+ $('#r-rec').innerHTML=row('玩家判定点半径',`${p.hit|0} px`)+row('弹幕最窄缝隙',`${p.gap|0} px`)+row('对视攻击区半径',`${p.eye|0} px`);
+}
+function report(){const p=rec(),ua=(navigator.userAgent.match(/\(([^)]+)\)/)||['',''])[1].slice(0,60);
+ return `凝视 · 眼动测试结果\n设备：${ua}\n屏幕：${R.W}×${R.H} @${DPR}x\n检测帧率：${perf.fps.toFixed(0)} fps · 单帧推理 ${avg(perf.inf).toFixed(0)} ms\n平均误差：${R.err|0} px（约 ${(R.err*MM).toFixed(1)} mm，屏宽 ${(R.err/R.W*100).toFixed(0)}%）\n抖动：${R.jit|0} px · 最差点：${R.worst|0} px\n各点误差：${R.res.map(r=>r.err|0).join(' / ')} px\n建议：判定点 ${p.hit|0} px · 最窄缝隙 ${p.gap|0} px · 对视区 ${p.eye|0} px`}
+
+/* ---------- 绘制 ---------- */
+function drawTarget(x,y,t,step,col){const sc=Math.min(W,H)/400+.4,o=clamp(t/.3,0,1);
+ g.strokeStyle='rgba(255,255,255,.9)';g.lineWidth=6;g.beginPath();g.arc(x,y,40*sc,0,TAU);g.stroke();
+ g.strokeStyle=col;g.lineWidth=4;g.lineCap='round';g.beginPath();g.arc(x,y,40*sc,-Math.PI/2,-Math.PI/2+TAU*Math.min(1,t/step));g.stroke();
+ drawEye(x,y,30*sc,x,y+1,o,col)}
+function drawCursor(){
+ trail.push({x:sm.x,y:sm.y});if(trail.length>22)trail.shift();
+ trail.forEach((p,i)=>{const a=i/trail.length;g.fillStyle=`rgba(255,126,182,${a*.3})`;g.beginPath();g.arc(p.x,p.y,3+a*9,0,TAU);g.fill()});
+ const gr=g.createRadialGradient(sm.x,sm.y,0,sm.x,sm.y,30);gr.addColorStop(0,'#fff');gr.addColorStop(.35,'rgba(255,170,210,.95)');gr.addColorStop(1,'rgba(255,126,182,0)');
+ g.fillStyle=gr;g.beginPath();g.arc(sm.x,sm.y,30,0,TAU);g.fill();
+ if(R){g.strokeStyle='rgba(58,42,92,.7)';g.lineWidth=1.5;g.beginPath();g.arc(sm.x,sm.y,rec().hit,0,TAU);g.stroke()}
+ if(T-blinkFlash<.5){const k=(T-blinkFlash)/.5;g.strokeStyle=`rgba(95,184,255,${1-k})`;g.lineWidth=3;g.beginPath();g.arc(sm.x,sm.y,30+k*90,0,TAU);g.stroke()}
+}
+function drawMap(){if(!R)return;const sx=W/R.W,sy=H/R.H;
+ for(const r of R.res){g.fillStyle='rgba(95,184,255,.55)';for(const q of r.s){g.beginPath();g.arc(q.x*sx,q.y*sy,2.4,0,TAU);g.fill()}
+  g.strokeStyle='#ff7eb6';g.lineWidth=2.5;g.beginPath();g.moveTo(r.tx*sx,r.ty*sy);g.lineTo(r.mx*sx,r.my*sy);g.stroke();
+  g.strokeStyle='#3a2a5c';g.lineWidth=2;g.beginPath();g.arc(r.tx*sx,r.ty*sy,10,0,TAU);g.moveTo(r.tx*sx-16,r.ty*sy);g.lineTo(r.tx*sx+16,r.ty*sy);g.moveTo(r.tx*sx,r.ty*sy-16);g.lineTo(r.tx*sx,r.ty*sy+16);g.stroke();
+  g.fillStyle='#ff7eb6';g.beginPath();g.arc(r.mx*sx,r.my*sy,5,0,TAU);g.fill();
+  g.font='600 13px "Noto Sans SC",sans-serif';g.fillStyle='#3a2a5c';g.textAlign='left';g.fillText(`${r.err|0}px`,r.tx*sx+14,r.ty*sy-12)}}
+function loop(now){
+ const dt=Math.min(.05,(now-last)/1000||0);last=now;T+=dt;
+ track();
+ if(T-perf.t0>=1){perf.fps=perf.n/(T-perf.t0);perf.n=0;perf.t0=T;if(fl){$('#fps').textContent=`${perf.fps.toFixed(0)} fps`;$('#inf').textContent=`推理 ${avg(perf.inf).toFixed(0)} ms`}}
+ if(seq&&state===seq.kind){
+  if(T-lastSeen>.5)say('看不到你的脸，把手机举到正前方');
+  else{if(seq.t===0||$('#msg').textContent.startsWith('看不到'))sayStep();seq.t+=dt;
+   if(seq.t>=seq.step){seq.i++;seq.t=0;ping(seq.kind==='calib'?660+seq.i*40:990);
+    if(seq.i>=seq.pts.length)seq.kind==='calib'?doneCal():doneTest();else sayStep()}}}
+ const live=gaze&&(state==='free'||state==='result'),cur=seq&&state===seq.kind&&seq.pts[Math.min(seq.i,seq.pts.length-1)];
+ const tx=live?clamp(gaze.x,0,W):cur?cur[0]*W:W/2,ty=live?clamp(gaze.y,0,H):cur?cur[1]*H:H/2;
+ sm.x+=(tx-sm.x)*Math.min(1,dt*14);sm.y+=(ty-sm.y)*Math.min(1,dt*14);
+ g.drawImage(bgc,0,0,W,H);drawClouds(dt);drawEyes();
+ if(seq&&state===seq.kind&&seq.i<seq.pts.length){const p=seq.pts[seq.i];drawTarget(p[0]*W,p[1]*H,seq.t,seq.step,seq.kind==='calib'?'#ff7eb6':'#5fb8ff')}
+ if(state==='result')drawMap();
+ if(state==='free')drawCursor();
+ if(state==='free')meters();
+ requestAnimationFrame(loop);
+}
+function meter(id,v,txt,on){const el=$('#'+id);el.querySelector('s').style.width=`${clamp(v,0,1)*100}%`;el.querySelector('em').textContent=txt;el.classList.toggle('on',!!on)}
+function meters(){
+ meter('m-blink',T-blinkFlash<.6?1:0,`${blinks} 次`,T-blinkFlash<.6);
+ meter('m-jaw',face.jaw,face.jaw.toFixed(2),face.jaw>.4);
+ meter('m-smile',face.smile,face.smile.toFixed(2),face.smile>.5);
+ meter('m-brow',face.brow,face.brow.toFixed(2),face.brow>.55);
+ const deg=Math.hypot(face.yaw,face.pitch)*57.3;meter('m-head',deg/30,`${deg.toFixed(0)}°`,deg>15);
+}
+
+/* ---------- 界面 ---------- */
+let tT=0;function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('show');clearTimeout(tT);tT=setTimeout(()=>el.classList.remove('show'),2200)}
+function say(t,p){const m=$('#msg');m.textContent=t;if(p!=null){const b=document.createElement('div');b.id='bar';b.innerHTML='<i></i>';b.firstChild.style.width=`${p*100}%`;m.appendChild(b)}}
+function fail(t){$('#intro').hidden=false;$('#top').hidden=true;say('');$('#err').textContent=t;state='intro'}
+async function pull(url,size,base,span){
+ const r=await fetch(url);if(!r.ok)throw new Error('下载失败 '+r.status);
+ const tot=+r.headers.get('content-length')||size,rd=r.body.getReader(),parts=[];let got=0;
+ for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;say('正在下载视觉引擎和眼睛模型（只有第一次）',base+span*Math.min(1,got/tot))}
+ const out=new Uint8Array(got);let o=0;for(const p of parts){out.set(p,o);o+=p.length}return out}
+async function initFace(){
+ const v=await import(TV+'/vision_bundle.mjs');
+ await pull(TV+'/wasm/vision_wasm_internal.wasm',9.4e6,0,.72);
+ const buf=await pull(MODEL,3.7e6,.72,.28);
+ say('正在启动……');
+ const fs=await v.FilesetResolver.forVisionTasks(TV+'/wasm');
+ const o=d=>({baseOptions:{modelAssetBuffer:buf,delegate:d},runningMode:'VIDEO',numFaces:1,outputFaceBlendshapes:true,outputFacialTransformationMatrixes:true});
+ try{fl=await v.FaceLandmarker.createFromOptions(fs,o('GPU'))}catch(e){fl=await v.FaceLandmarker.createFromOptions(fs,o('CPU'))}
+}
+$('#go').onclick=async()=>{
+ unlock();$('#err').textContent='';
+ if(!window.isSecureContext||!navigator.mediaDevices)return fail('需要用 https 打开才能使用摄像头。');
+ $('#intro').hidden=true;$('#top').hidden=false;state='wait';say('正在打开前置摄像头…');
+ try{const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false});vid.srcObject=st;await vid.play()}
+ catch(e){return fail(e.name==='NotAllowedError'?'摄像头权限被拒绝了。请在浏览器的网站设置里允许摄像头，再刷新页面。':`打不开摄像头（${e.name}）`)}
+ try{await initFace()}catch(e){return fail('视觉模型加载失败，检查一下网络再试（'+(e.message||e)+'）')}
+ runSeq('calib');
+};
+$('#b-free').onclick=()=>{state='free';$('#res').hidden=true;$('#free').hidden=false;say('');toast('满天的眼睛都在看你看的地方')};
+$('#b-back').onclick=showResults;
+$('#b-retest').onclick=()=>runSeq('test');
+$('#b-recal').onclick=$('#b-recal2').onclick=()=>runSeq('calib');
+$('#b-map').onclick=()=>{const s=$('#res'),m=s.classList.toggle('min');$('#b-map').textContent=m?'展开结果':'看误差图';if(m)s.scrollTop=0};
+$('#b-copy').onclick=async()=>{const t=report();try{await navigator.clipboard.writeText(t);toast('已复制')}catch(e){const a=$('#raw');a.hidden=false;a.value=t;a.select();toast('长按文本框复制')}};
+$('#res').addEventListener('click',e=>{const s=$('#res');if(s.classList.contains('min')&&e.target.id!=='b-map'){s.classList.remove('min');$('#b-map').textContent='看误差图'}});
+addEventListener('resize',resize);
+resize();requestAnimationFrame(loop);
+</script>
+</body>
+</html>
