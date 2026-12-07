@@ -74,6 +74,7 @@ export function hurtTank(w, dmg, x, y) {
   const t = w.tank;
   if (t.dead || t.invuln > 0 || w.state !== 'play') return;
   // damage buffer: past 25 damage in a short window, further hits only do 35% (no sudden one-shot deaths)
+  dmg *= w.diff ? w.diff.dmg : 1;
   if (t.recent > 25) dmg *= 0.35;
   t.recent = (t.recent || 0) + dmg;
   t.hp -= dmg; t.invuln = 0.35; t.hitFlash = 1;

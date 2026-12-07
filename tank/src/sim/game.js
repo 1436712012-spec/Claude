@@ -18,6 +18,23 @@ import { WORLD_W, TOWN_X, WAVES } from '../data/consts.js';
 export { WORLD_W, TOWN_X, WAVES };
 const B = [2, 3, 3, 4, 5, 5, 6, 7], S = [3, 4, 5, 6, 7, 8, 9, 10], D = [0, 1, 2, 3, 3, 4, 5, 6];
 const NAMES = ['黄昏', '暮色', '入夜', '深夜', '午夜', '夜半', '拂晓前', '黎明'];
+export const DIFF = {
+  easy: { name: '简单', hp: 0.75, dmg: 0.6, count: 0.75 },
+  normal: { name: '普通', hp: 1, dmg: 1, count: 1 },
+  hard: { name: '困难', hp: 1.3, dmg: 1.35, count: 1.25 },
+};
+// one line of narration at the start of every wave
+const NARR = [
+  '最后一班列车开走了。镇上还有九盏灯，而你是这里唯一的炮。',
+  '侦察机记下了每一扇亮着的窗。今夜不会太平。',
+  '收音机里说，援军会在黎明前赶到——如果还有黎明的话。',
+  '灯火管制失败了：孩子们不肯吹灭窗台上的蜡烛。打开探照灯吧。',
+  '他们换上了不开灯的轰炸机。听引擎声，找剪影。',
+  '云层里有运输机的轰鸣。有什么东西要落下来了。',
+  '云层后面，有一道比整座小镇还长的影子。',
+  '东边开始泛白了。再撑一会儿，就一会儿。',
+];
+const NARR_ENDLESS = ['黎明之后，又是黄昏。灯还亮着，炮也还在。', '他们没有停下。你也没有。', '星星换了位置，敌人没有换。', '这一夜比上一夜更长。'];
 
 export class Game {
   constructor(renderer, audio, settings, input) {
@@ -64,7 +81,7 @@ export class Game {
     this.camera.x = this.tank.x; this.camera.y = this.tank.y + 120;
     this.wave = { n: 0, state: 'idle', t: 0, events: [], idx: 0, prog: 0 };
     this.skyPhase = 0.04;
-    this.banner = null;
+    this.banner = null; this.narr = null; this.endless = false;
   }
 
   startGame(seed, loadout) {
@@ -123,18 +140,24 @@ export class Game {
   }
 
   // ---- waves -----------------------------------------------------------------------------------
+  get diff() { return DIFF[this.set.diff] || DIFF.normal; }
   startWave(n) {
     const W = this.wave;
     W.n = n; W.state = 'banner'; W.t = 0; W.idx = 0; W.prog = 0;
-    const span = 15 + n * 2.6;
+    const span = 15 + Math.min(n, 12) * 2.6;
     const ev = [];
-    const r = this.rng;
-    for (let i = 0; i < B[n - 1]; i++) ev.push({ t: 1.5 + i * (span / B[n - 1]) + r.range(0, 2), kind: 'bomber', side: r.sign() });
-    for (let i = 0; i < S[n - 1]; i++) ev.push({ t: 3 + i * (span / S[n - 1]) + r.range(0, 2), kind: 'scout', side: r.sign() });
-    for (let i = 0; i < D[n - 1]; i++) ev.push({ t: 7 + i * (span / Math.max(1, D[n - 1])) + r.range(0, 2), kind: 'diver', side: r.sign() });
+    const r = this.rng, c = this.diff.count, x = Math.max(0, n - WAVES);
+    const nb = Math.round((n <= WAVES ? B[n - 1] : 7 + x * 0.7) * c);
+    const ns = Math.round((n <= WAVES ? S[n - 1] : 10 + x) * c);
+    const nd = Math.round((n <= WAVES ? D[n - 1] : 6 + x * 0.6) * c);
+    for (let i = 0; i < nb; i++) ev.push({ t: 1.5 + i * (span / nb) + r.range(0, 2), kind: 'bomber', side: r.sign() });
+    for (let i = 0; i < ns; i++) ev.push({ t: 3 + i * (span / ns) + r.range(0, 2), kind: 'scout', side: r.sign() });
+    for (let i = 0; i < nd; i++) ev.push({ t: 7 + i * (span / Math.max(1, nd)) + r.range(0, 2), kind: 'diver', side: r.sign() });
     ev.sort((a, b) => a.t - b.t);
     W.events = ev;
-    this.banner = { text: '第 ' + n + ' 波', sub: NAMES[n - 1] + (n === 4 ? ' · 夜幕降临，探照灯开启' : ''), t: 0, life: n === 4 ? 4 : 3 };
+    const name = n <= WAVES ? NAMES[n - 1] : '无尽 · 第 ' + (n - WAVES) + ' 夜';
+    this.banner = { text: '第 ' + n + ' 波', sub: name + (n === 4 ? ' · 夜幕降临，探照灯开启' : ''), t: 0, life: n === 4 ? 4 : 3 };
+    this.narr = { text: n <= WAVES ? NARR[n - 1] : NARR_ENDLESS[(n - WAVES - 1) % NARR_ENDLESS.length], t: 0 };
   }
 
   /** test helper: spawn an aircraft at an exact position */
@@ -149,12 +172,18 @@ export class Game {
     if (ev.kind === 'bomber') {
       // spawn just outside the current view so the fight comes to the player
       const x = clamp(this.camera.x + ev.side * (this.camera.halfW + 140), 60, T.W - 60);
-      spawnEnemy(this, 'bomber', ev.side, { x, dir: -ev.side, hpMul: 1 + (this.wave.n - 1) * 0.06 });
-    } else if (ev.kind === 'scout') spawnEnemy(this, 'scout', ev.side, { hpMul: 1 + (this.wave.n - 1) * 0.04 });
-    else spawnEnemy(this, 'diver', ev.side, {});
+      spawnEnemy(this, 'bomber', ev.side, { x, dir: -ev.side, hpMul: (1 + (this.wave.n - 1) * 0.06) * this.hpK() });
+    } else if (ev.kind === 'scout') spawnEnemy(this, 'scout', ev.side, { hpMul: (1 + (this.wave.n - 1) * 0.04) * this.hpK() });
+    else spawnEnemy(this, 'diver', ev.side, { hpMul: this.hpK() });
     this.sfx('incoming', this.camera.x + ev.side * this.camera.halfW, {});
   }
 
+  hpK() { return this.diff.hp * (1 + 0.12 * Math.max(0, this.wave.n - WAVES)); }
+  startEndless() {
+    if (this.state !== 'win') return;
+    this.endless = true; this.state = 'play'; this.banner = null;
+    this.startWave(WAVES + 1);
+  }
   _updateWave(dt) {
     const W = this.wave;
     if (W.state === 'idle') return;
@@ -167,7 +196,7 @@ export class Game {
       if (W.state === 'clear' && this.enemies.length === 0 && this.bombs.length === 0) { W.state = 'rest'; W.t = 0; this._waveCleared(); }
     } else if (W.state === 'rest') {
       if (W.t > 4) {
-        if (W.n >= WAVES) this._win();
+        if (W.n >= WAVES && !this.endless) this._win();
         else this.startWave(W.n + 1);
       }
     }
@@ -186,7 +215,7 @@ export class Game {
       this.fx.ring(dead.x, gy + dead.h * 0.5, 10, 160, 4, 0.6, [1, 0.75, 0.35], 2);
       this.fx.light(dead.x, gy + dead.h * 0.5, 60, 300, [1, 0.7, 0.35], 4, 1.2);
     }
-    if (W.n < WAVES) {
+    if (W.n < WAVES || this.endless) {
       if (this.bot) this._botPick(); // attract mode / hands-free runs: choose silently, never leave the title state
       else { this.pickStart = false; this.openPick(); }
     }
@@ -275,6 +304,7 @@ export class Game {
         if (this.overT > 3) this.startDemo();
       }
     }
+    if (this.narr) { this.narr.t += dt; if (this.narr.t > 7) this.narr = null; }
     if (this.banner) { this.banner.t += dt; if (this.banner.t > this.banner.life) this.banner = null; }
 
     // camera
@@ -289,6 +319,7 @@ export class Game {
     let target;
     if (this.state === 'win') target = 1;
     else if (this.state === 'title' && !this.bot?.active) target = 0.06;
+    else if (this.endless) target = 0.36 + 0.22 * (0.5 - 0.5 * Math.cos((this.wave.n - WAVES) * 1.3)); // endless: always somewhere in the night
     else target = clamp(((this.wave.n || 1) - 1 + (this.wave.prog || 0) * 0.85) / WAVES, 0, 0.98);
     this.skyPhase = damp(this.skyPhase, target, 0.6, dt);
   }
@@ -348,7 +379,7 @@ export class Game {
       shake, time: this.time + fx.t * 0, wind: this.wind.v, fxDt: this.fxDt, attr: this.attr, attrCount: this.attrCount,
       sky, lightCount, lightPos: this.lp, lightCol: this.lc, shockCount, shocks: this.shocks,
       post: {
-        exposure: 1.0 + fx.exposure, bloom: 0.26 * set.bloom, threshold: 1.45, glowK: 0.4 + 0.3 * Math.min(1.5, set.bloom), ca: 0.0009 + fx.ca + this.combo.odBlend * 0.0016, vig: 1.0,
+        exposure: 0.86 + fx.exposure, bloom: 0.2 * set.bloom, threshold: 1.5, glowK: 0.32 + 0.24 * Math.min(1.5, set.bloom), ca: 0.0009 + fx.ca + this.combo.odBlend * 0.0016, vig: 1.0,
         grain: 0.03, hurt: Math.min(1, fx.hurt * 0.9 + lowHp), od: this.combo.odBlend, ray: sky.rayAmt * set.rays, flash: fx.flash,
         sunUv: [(sky.rayUv[0] - 0.5) + 0.5, sky.rayUv[1]],
       },

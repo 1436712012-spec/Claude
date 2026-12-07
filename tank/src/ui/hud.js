@@ -156,8 +156,8 @@ export class Hud {
   drawHUD(g) {
     const ctx = this.ctx, W = this.w, H = this.h, t = g.tank, c = g.combo;
     // top-left wave & score
-    const n = Math.min(WAVES, Math.max(1, g.wave.n));
-    this.glowText('第 ' + n + ' 波 · ' + NAMES[n - 1], 28, 34, 17, CY, 'left', 700, 10, 2);
+    const realN = Math.max(1, g.wave.n), n = Math.min(WAVES, realN);
+    this.glowText('第 ' + realN + ' 波 · ' + (realN > WAVES ? '无尽' : NAMES[n - 1]) + ' · ' + g.diff.name, 28, 34, 17, CY, 'left', 700, 10, 2);
     this.glowText(String(g.score).padStart(7, '0'), 28, 66, 34, '#fff', 'left', 800, 14, 3);
     // wave progress pips
     for (let i = 0; i < WAVES; i++) {
@@ -266,7 +266,23 @@ export class Hud {
     this.glowText('风 ' + (v >= 0 ? '→' : '←') + ' ' + (a * 10).toFixed(1), x, y + 34, 12, '#bde', 'center', 600, 4, 1);
   }
 
+  drawNarr(g) {
+    const n = g.narr;
+    if (!n || g.state !== 'play') return;
+    const ctx = this.ctx, W = this.w, H = this.h;
+    const shown = n.text.slice(0, Math.floor(Math.max(0, n.t - 0.6) * 20));
+    if (!shown) return;
+    const a = Math.min(1, (7 - n.t) / 0.8);
+    ctx.globalAlpha = Math.max(0, a);
+    ctx.font = `500 17px ${FONT}`;
+    const tw = Math.min(W - 60, ctx.measureText(n.text).width + 40);
+    ctx.fillStyle = 'rgba(4,2,16,0.5)'; this.rrect(W / 2 - tw / 2, H * 0.3 + 64, tw, 34, 17); ctx.fill();
+    this.glowText(shown, W / 2, H * 0.3 + 81, 17, '#f4e6ff', 'center', 500, 6, 1);
+    ctx.globalAlpha = 1;
+  }
+
   drawBanner(g) {
+    this.drawNarr(g);
     const b = g.banner;
     if (!b || g.state === 'over' || g.state === 'win') return;
     const ctx = this.ctx, W = this.w, H = this.h;
@@ -302,12 +318,34 @@ export class Hud {
     ctx.globalAlpha = 0.65 + 0.35 * Math.sin(t * 3.2);
     this.glowText(this.touch ? '轻触屏幕开始' : '点击或按任意键开始', W / 2, H * 0.62, 20, '#fff', 'center', 600, 12, 6);
     ctx.globalAlpha = 1;
+    // difficulty pills (tap to choose, tap anywhere else to start)
+    this.diffRects = [];
+    const opts = [['easy', '简单'], ['normal', '普通'], ['hard', '困难']], pw = 96, ph = 36, gap = 14, y0 = H * 0.62 + 46;
+    opts.forEach(([id, label], i) => {
+      const x = W / 2 - (3 * pw + 2 * gap) / 2 + i * (pw + gap), on = (g.set.diff || 'normal') === id;
+      ctx.fillStyle = on ? 'rgba(25,240,255,0.22)' : 'rgba(4,2,16,0.55)';
+      this.rrect(x, y0, pw, ph, 18); ctx.fill();
+      ctx.strokeStyle = on ? CY : 'rgba(150,170,210,0.5)'; ctx.lineWidth = on ? 2 : 1; ctx.shadowColor = CY; ctx.shadowBlur = on ? 12 : 0;
+      this.rrect(x, y0, pw, ph, 18); ctx.stroke(); ctx.shadowBlur = 0;
+      this.glowText(label, x + pw / 2, y0 + ph / 2 + 1, 16, on ? '#fff' : 'rgba(190,210,240,0.85)', 'center', 700, on ? 8 : 0, 4);
+      this.diffRects.push({ id, x: x * this.s, y: y0 * this.s, w: pw * this.s, h: ph * this.s });
+    });
     ctx.globalAlpha = 0.85;
     this.glowText(this.touch ? '左摇杆行驶 · 右侧拖动指定瞄准点 · 全部武器自动开火 · 点按按钮跳跃 / 过载' : 'A/D 行驶 · 鼠标瞄准 · 左键 按住蓄力、松开开火 · 右键 机枪 · Q 导弹 · E 过载 · 空格 喷口 · T 全自动', W / 2, H - 46, 14, 'rgba(190,215,255,0.9)', 'center', 500, 4, 1);
     this.glowText('守住身后小镇的灯火，撑过 8 波，直到黎明', W / 2, H - 22, 13, 'rgba(255,200,140,0.9)', 'center', 500, 4, 2);
     ctx.globalAlpha = 1;
   }
 
+  hitDiff(x, y) {
+    if (!this.diffRects) return null;
+    for (const r of this.diffRects) if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return r.id;
+    return null;
+  }
+  hitEnd(x, y) {
+    if (!this.endRects) return null;
+    for (const r of this.endRects) if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return r.id;
+    return null;
+  }
   hitCard(x, y) {
     if (!this.cards) return -1;
     for (let i = 0; i < this.cards.length; i++) { const c = this.cards[i]; if (x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h) return i; }
@@ -479,14 +517,31 @@ export class Hud {
       ['评分', String(g.score).padStart(7, '0')],
       ['守住的灯火', g.town.litCount + ' / ' + g.town.houses.length],
       ['击落', g.kills + ' 架   (连锁 ' + g.chains + ')'],
-      ['抵达波次', Math.max(1, g.wave.n) + ' / ' + WAVES],
+      ['抵达波次', g.endless ? Math.max(1, g.wave.n) + '（无尽）' : Math.max(1, g.wave.n) + ' / ' + WAVES],
+      ['难度', g.diff.name],
     ];
     lines.forEach((l, i) => {
       this.glowText(l[0], W / 2 - 20, cy + 70 + i * 34, 17, 'rgba(180,200,240,0.9)', 'right', 600, 4, 2);
       this.glowText(l[1], W / 2 + 20, cy + 70 + i * 34, 22, '#fff', 'left', 800, 8, 2);
     });
-    ctx.globalAlpha = 0.6 + 0.4 * Math.sin(performance.now() / 300);
-    this.glowText((this.touch ? '轻触屏幕再来一局' : '点击或按 Enter 再来一局'), W / 2, cy + 70 + lines.length * 34 + 30, 18, CY, 'center', 700, 10, 4);
-    ctx.globalAlpha = 1;
+    this.endRects = null;
+    const by = cy + 70 + lines.length * 34 + 16;
+    if (win) {
+      // two buttons: continue into endless mode, or start over
+      const bw = 210, bh = 46, gap = 20;
+      const btn = (id, label, x, hot) => {
+        ctx.fillStyle = hot ? 'rgba(255,179,71,0.25)' : 'rgba(4,2,16,0.6)'; this.rrect(x, by, bw, bh, 23); ctx.fill();
+        ctx.strokeStyle = hot ? AM : CY; ctx.lineWidth = 2; ctx.shadowColor = ctx.strokeStyle; ctx.shadowBlur = 14; this.rrect(x, by, bw, bh, 23); ctx.stroke(); ctx.shadowBlur = 0;
+        this.glowText(label, x + bw / 2, by + bh / 2 + 1, 18, '#fff', 'center', 800, 8, 3);
+        this.endRects.push({ id, x: x * this.s, y: by * this.s, w: bw * this.s, h: bh * this.s });
+      };
+      this.endRects = [];
+      btn('endless', this.touch ? '继续：无尽模式' : '继续：无尽模式 [E]', W / 2 - bw - gap / 2, true);
+      btn('again', this.touch ? '再来一局' : '再来一局 [Enter]', W / 2 + gap / 2, false);
+    } else {
+      ctx.globalAlpha = 0.6 + 0.4 * Math.sin(performance.now() / 300);
+      this.glowText((this.touch ? '轻触屏幕再来一局' : '点击或按 Enter 再来一局'), W / 2, by + 14, 18, CY, 'center', 700, 10, 4);
+      ctx.globalAlpha = 1;
+    }
   }
 }

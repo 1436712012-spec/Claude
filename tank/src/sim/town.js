@@ -31,7 +31,7 @@ export class Town {
       const dy = Math.max(0, y - (gy + h.h));
       const d = Math.hypot(dx, dy);
       if (d < R) {
-        h.hp -= dmg * (1 - d / R) + 2;
+        h.hp -= (dmg * (1 - d / R) + 2) * (w.diff ? w.diff.dmg : 1);
         h.hurt = 1;
         w.fx.sparks(h.x, gy + h.h * 0.6, h.x - x, 40, 12, 400, [1, 0.7, 0.3]);
         if (h.hp <= 0) this.collapse(w, h);
@@ -110,7 +110,7 @@ export class Town {
           const wy = gy + h.h * (rows === 2 ? 0.34 + r * 0.38 : 0.58);
           const on = ((c * 7 + r * 3 + Math.floor(h.seed)) % 5) !== 0 || r === 0;
           if (!on) { L0.rbox(wx, wy, 4.6, 5.8, 0, 1, C.hullTrim, 1.5, 0, 1); continue; }
-          L0.rbox(wx, wy, 4.8, 6, 0, 1, h.winCol, 2, 1.7 * flick, 1);
+          L0.rbox(wx, wy, 4.8, 6, 0, 1, h.winCol, 2, 1.2 * flick, 1);
           LA.glow(wx, wy, 5.5, 7, 0, 1, SH.RBOX, 8, h.winCol, 0.26 * flick);
         }
       }

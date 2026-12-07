@@ -1,0 +1,40 @@
+// Difficulty pills on the title screen, endless mode after victory, wave narration.
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url); const { chromium } = require('playwright');
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const shot = process.argv[2];
+const server = http.createServer((req, res) => { let p = decodeURIComponent(req.url.split('?')[0]); if (p === '/') p = '/index.html'; const f = path.join(root, p); if (!fs.existsSync(f)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'Content-Type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }); fs.createReadStream(f).pipe(res); });
+await new Promise((r) => server.listen(0, r)); const port = server.address().port;
+const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const pg = await b.newPage({ viewport: { width: 1280, height: 720 } });
+const errs = []; pg.on('pageerror', (e) => errs.push(e.message)); pg.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+const G = (fn, a) => pg.evaluate(fn, a);
+const res = []; const check = (n, ok, x = '') => { res.push(ok); console.log((ok ? 'PASS ' : 'FAIL ') + n + (x ? '  ' + x : '')); };
+await pg.goto(`http://127.0.0.1:${port}/?noadapt=1&dpr=1`);
+await pg.waitForFunction(() => window.__game);
+await pg.waitForTimeout(600);
+const hard = await G(() => window.__game.hud.diffRects.find((r) => r.id === 'hard'));
+await pg.mouse.click(hard.x + hard.w / 2, hard.y + hard.h / 2);
+await pg.waitForTimeout(200);
+check('tapping 困难 selects hard and stays on the title', (await G(() => window.__game.settings.diff)) === 'hard' && (await G(() => window.__game.game.state)) === 'title');
+if (shot) await pg.screenshot({ path: shot + '-title.png' });
+await pg.mouse.click(640, 200); await pg.waitForTimeout(300);
+await pg.keyboard.press('Digit1'); await pg.waitForTimeout(300);
+check('run starts after choosing', (await G(() => window.__game.game.state)) === 'play');
+check('hard difficulty is applied', (await G(() => window.__game.game.diff.name)) === '困难');
+await G(() => window.__game.advance(1.5));
+check('wave narration appears', !!(await G(() => window.__game.game.narr && window.__game.game.narr.text)));
+if (shot) { await G(() => { window.__game.game.narr.t = 3; }); await pg.waitForTimeout(500); await pg.screenshot({ path: shot + '-narr.png' }); }
+// jump to victory
+await G(() => { const g = window.__game.game; g.wave.n = 8; g.enemies.length = 0; g._win(); });
+await pg.waitForTimeout(600);
+if (shot) await pg.screenshot({ path: shot + '-win.png' });
+const eb = await G(() => (window.__game.hud.endRects || []).find((r) => r.id === 'endless'));
+check('victory screen shows the endless button', !!eb);
+await pg.mouse.click(eb.x + eb.w / 2, eb.y + eb.h / 2); await pg.waitForTimeout(300);
+check('endless mode continues to wave 9', (await G(() => window.__game.game.state)) === 'play' && (await G(() => window.__game.game.wave.n)) === 9 && (await G(() => window.__game.game.endless)));
+await G(() => window.__game.advance(10));
+check('endless wave spawns tougher enemies', (await G(() => window.__game.game.enemies.length)) > 0 && (await G(() => window.__game.game.hpK())) > 1.3);
+check('no console/page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
+console.log(res.every(Boolean) ? '\nALL PASSED' : '\nSOME FAILED');
+await b.close(); server.close(); process.exit(res.every(Boolean) ? 0 : 1);

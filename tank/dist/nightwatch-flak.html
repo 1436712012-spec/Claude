@@ -422,7 +422,7 @@ vec3 layerCity(vec3 col, vec2 uv, float pf, float base, float amp, float bw, flo
     vec2 wf = vec2(fract(fx*bw/5.0), fract(wy/7.0));
     float win = step(0.2, wf.x)*step(wf.x, 0.8)*step(0.25, wf.y)*step(wf.y, 0.75);
     vec3 wc = wr > 0.88 ? vec3(0.1, 0.9, 1.0) : (wr > 0.75 ? vec3(1.0, 0.2, 0.7) : vec3(1.0, 0.65, 0.25));
-    outc += wc * win * lit * (1.0 - fog*0.6) * 2.2;
+    outc += wc * win * lit * (1.0 - fog*0.6) * 1.5;
     // roof edge light
     float edge = exp(-(hgt - uv.y)*400.0);
     outc += uHorC * edge * 0.6 * (1.0 - fog*0.5);
@@ -1722,6 +1722,7 @@ function hurtTank(w, dmg, x, y) {
   const t = w.tank;
   if (t.dead || t.invuln > 0 || w.state !== 'play') return;
   // damage buffer: past 25 damage in a short window, further hits only do 35% (no sudden one-shot deaths)
+  dmg *= w.diff ? w.diff.dmg : 1;
   if (t.recent > 25) dmg *= 0.35;
   t.recent = (t.recent || 0) + dmg;
   t.hp -= dmg; t.invuln = 0.35; t.hitFlash = 1;
@@ -2607,7 +2608,7 @@ class Town {
       const dy = Math.max(0, y - (gy + h.h));
       const d = Math.hypot(dx, dy);
       if (d < R) {
-        h.hp -= dmg * (1 - d / R) + 2;
+        h.hp -= (dmg * (1 - d / R) + 2) * (w.diff ? w.diff.dmg : 1);
         h.hurt = 1;
         w.fx.sparks(h.x, gy + h.h * 0.6, h.x - x, 40, 12, 400, [1, 0.7, 0.3]);
         if (h.hp <= 0) this.collapse(w, h);
@@ -2686,7 +2687,7 @@ class Town {
           const wy = gy + h.h * (rows === 2 ? 0.34 + r * 0.38 : 0.58);
           const on = ((c * 7 + r * 3 + Math.floor(h.seed)) % 5) !== 0 || r === 0;
           if (!on) { L0.rbox(wx, wy, 4.6, 5.8, 0, 1, C.hullTrim, 1.5, 0, 1); continue; }
-          L0.rbox(wx, wy, 4.8, 6, 0, 1, h.winCol, 2, 1.7 * flick, 1);
+          L0.rbox(wx, wy, 4.8, 6, 0, 1, h.winCol, 2, 1.2 * flick, 1);
           LA.glow(wx, wy, 5.5, 7, 0, 1, SH.RBOX, 8, h.winCol, 0.26 * flick);
         }
       }
@@ -4353,6 +4354,23 @@ const { WORLD_W, TOWN_X, WAVES } = __M[22];
 
 const B = [2, 3, 3, 4, 5, 5, 6, 7], S = [3, 4, 5, 6, 7, 8, 9, 10], D = [0, 1, 2, 3, 3, 4, 5, 6];
 const NAMES = ['黄昏', '暮色', '入夜', '深夜', '午夜', '夜半', '拂晓前', '黎明'];
+const DIFF = {
+  easy: { name: '简单', hp: 0.75, dmg: 0.6, count: 0.75 },
+  normal: { name: '普通', hp: 1, dmg: 1, count: 1 },
+  hard: { name: '困难', hp: 1.3, dmg: 1.35, count: 1.25 },
+};
+// one line of narration at the start of every wave
+const NARR = [
+  '最后一班列车开走了。镇上还有九盏灯，而你是这里唯一的炮。',
+  '侦察机记下了每一扇亮着的窗。今夜不会太平。',
+  '收音机里说，援军会在黎明前赶到——如果还有黎明的话。',
+  '灯火管制失败了：孩子们不肯吹灭窗台上的蜡烛。打开探照灯吧。',
+  '他们换上了不开灯的轰炸机。听引擎声，找剪影。',
+  '云层里有运输机的轰鸣。有什么东西要落下来了。',
+  '云层后面，有一道比整座小镇还长的影子。',
+  '东边开始泛白了。再撑一会儿，就一会儿。',
+];
+const NARR_ENDLESS = ['黎明之后，又是黄昏。灯还亮着，炮也还在。', '他们没有停下。你也没有。', '星星换了位置，敌人没有换。', '这一夜比上一夜更长。'];
 
 class Game {
   constructor(renderer, audio, settings, input) {
@@ -4399,7 +4417,7 @@ class Game {
     this.camera.x = this.tank.x; this.camera.y = this.tank.y + 120;
     this.wave = { n: 0, state: 'idle', t: 0, events: [], idx: 0, prog: 0 };
     this.skyPhase = 0.04;
-    this.banner = null;
+    this.banner = null; this.narr = null; this.endless = false;
   }
 
   startGame(seed, loadout) {
@@ -4458,18 +4476,24 @@ class Game {
   }
 
   // ---- waves -----------------------------------------------------------------------------------
+  get diff() { return DIFF[this.set.diff] || DIFF.normal; }
   startWave(n) {
     const W = this.wave;
     W.n = n; W.state = 'banner'; W.t = 0; W.idx = 0; W.prog = 0;
-    const span = 15 + n * 2.6;
+    const span = 15 + Math.min(n, 12) * 2.6;
     const ev = [];
-    const r = this.rng;
-    for (let i = 0; i < B[n - 1]; i++) ev.push({ t: 1.5 + i * (span / B[n - 1]) + r.range(0, 2), kind: 'bomber', side: r.sign() });
-    for (let i = 0; i < S[n - 1]; i++) ev.push({ t: 3 + i * (span / S[n - 1]) + r.range(0, 2), kind: 'scout', side: r.sign() });
-    for (let i = 0; i < D[n - 1]; i++) ev.push({ t: 7 + i * (span / Math.max(1, D[n - 1])) + r.range(0, 2), kind: 'diver', side: r.sign() });
+    const r = this.rng, c = this.diff.count, x = Math.max(0, n - WAVES);
+    const nb = Math.round((n <= WAVES ? B[n - 1] : 7 + x * 0.7) * c);
+    const ns = Math.round((n <= WAVES ? S[n - 1] : 10 + x) * c);
+    const nd = Math.round((n <= WAVES ? D[n - 1] : 6 + x * 0.6) * c);
+    for (let i = 0; i < nb; i++) ev.push({ t: 1.5 + i * (span / nb) + r.range(0, 2), kind: 'bomber', side: r.sign() });
+    for (let i = 0; i < ns; i++) ev.push({ t: 3 + i * (span / ns) + r.range(0, 2), kind: 'scout', side: r.sign() });
+    for (let i = 0; i < nd; i++) ev.push({ t: 7 + i * (span / Math.max(1, nd)) + r.range(0, 2), kind: 'diver', side: r.sign() });
     ev.sort((a, b) => a.t - b.t);
     W.events = ev;
-    this.banner = { text: '第 ' + n + ' 波', sub: NAMES[n - 1] + (n === 4 ? ' · 夜幕降临，探照灯开启' : ''), t: 0, life: n === 4 ? 4 : 3 };
+    const name = n <= WAVES ? NAMES[n - 1] : '无尽 · 第 ' + (n - WAVES) + ' 夜';
+    this.banner = { text: '第 ' + n + ' 波', sub: name + (n === 4 ? ' · 夜幕降临，探照灯开启' : ''), t: 0, life: n === 4 ? 4 : 3 };
+    this.narr = { text: n <= WAVES ? NARR[n - 1] : NARR_ENDLESS[(n - WAVES - 1) % NARR_ENDLESS.length], t: 0 };
   }
 
   /** test helper: spawn an aircraft at an exact position */
@@ -4484,12 +4508,18 @@ class Game {
     if (ev.kind === 'bomber') {
       // spawn just outside the current view so the fight comes to the player
       const x = clamp(this.camera.x + ev.side * (this.camera.halfW + 140), 60, T.W - 60);
-      spawnEnemy(this, 'bomber', ev.side, { x, dir: -ev.side, hpMul: 1 + (this.wave.n - 1) * 0.06 });
-    } else if (ev.kind === 'scout') spawnEnemy(this, 'scout', ev.side, { hpMul: 1 + (this.wave.n - 1) * 0.04 });
-    else spawnEnemy(this, 'diver', ev.side, {});
+      spawnEnemy(this, 'bomber', ev.side, { x, dir: -ev.side, hpMul: (1 + (this.wave.n - 1) * 0.06) * this.hpK() });
+    } else if (ev.kind === 'scout') spawnEnemy(this, 'scout', ev.side, { hpMul: (1 + (this.wave.n - 1) * 0.04) * this.hpK() });
+    else spawnEnemy(this, 'diver', ev.side, { hpMul: this.hpK() });
     this.sfx('incoming', this.camera.x + ev.side * this.camera.halfW, {});
   }
 
+  hpK() { return this.diff.hp * (1 + 0.12 * Math.max(0, this.wave.n - WAVES)); }
+  startEndless() {
+    if (this.state !== 'win') return;
+    this.endless = true; this.state = 'play'; this.banner = null;
+    this.startWave(WAVES + 1);
+  }
   _updateWave(dt) {
     const W = this.wave;
     if (W.state === 'idle') return;
@@ -4502,7 +4532,7 @@ class Game {
       if (W.state === 'clear' && this.enemies.length === 0 && this.bombs.length === 0) { W.state = 'rest'; W.t = 0; this._waveCleared(); }
     } else if (W.state === 'rest') {
       if (W.t > 4) {
-        if (W.n >= WAVES) this._win();
+        if (W.n >= WAVES && !this.endless) this._win();
         else this.startWave(W.n + 1);
       }
     }
@@ -4521,7 +4551,7 @@ class Game {
       this.fx.ring(dead.x, gy + dead.h * 0.5, 10, 160, 4, 0.6, [1, 0.75, 0.35], 2);
       this.fx.light(dead.x, gy + dead.h * 0.5, 60, 300, [1, 0.7, 0.35], 4, 1.2);
     }
-    if (W.n < WAVES) {
+    if (W.n < WAVES || this.endless) {
       if (this.bot) this._botPick(); // attract mode / hands-free runs: choose silently, never leave the title state
       else { this.pickStart = false; this.openPick(); }
     }
@@ -4610,6 +4640,7 @@ class Game {
         if (this.overT > 3) this.startDemo();
       }
     }
+    if (this.narr) { this.narr.t += dt; if (this.narr.t > 7) this.narr = null; }
     if (this.banner) { this.banner.t += dt; if (this.banner.t > this.banner.life) this.banner = null; }
 
     // camera
@@ -4624,6 +4655,7 @@ class Game {
     let target;
     if (this.state === 'win') target = 1;
     else if (this.state === 'title' && !this.bot?.active) target = 0.06;
+    else if (this.endless) target = 0.36 + 0.22 * (0.5 - 0.5 * Math.cos((this.wave.n - WAVES) * 1.3)); // endless: always somewhere in the night
     else target = clamp(((this.wave.n || 1) - 1 + (this.wave.prog || 0) * 0.85) / WAVES, 0, 0.98);
     this.skyPhase = damp(this.skyPhase, target, 0.6, dt);
   }
@@ -4683,7 +4715,7 @@ class Game {
       shake, time: this.time + fx.t * 0, wind: this.wind.v, fxDt: this.fxDt, attr: this.attr, attrCount: this.attrCount,
       sky, lightCount, lightPos: this.lp, lightCol: this.lc, shockCount, shocks: this.shocks,
       post: {
-        exposure: 1.0 + fx.exposure, bloom: 0.26 * set.bloom, threshold: 1.45, glowK: 0.4 + 0.3 * Math.min(1.5, set.bloom), ca: 0.0009 + fx.ca + this.combo.odBlend * 0.0016, vig: 1.0,
+        exposure: 0.86 + fx.exposure, bloom: 0.2 * set.bloom, threshold: 1.5, glowK: 0.32 + 0.24 * Math.min(1.5, set.bloom), ca: 0.0009 + fx.ca + this.combo.odBlend * 0.0016, vig: 1.0,
         grain: 0.03, hurt: Math.min(1, fx.hurt * 0.9 + lowHp), od: this.combo.odBlend, ray: sky.rayAmt * set.rays, flash: fx.flash,
         sunUv: [(sky.rayUv[0] - 0.5) + 0.5, sky.rayUv[1]],
       },
@@ -4696,7 +4728,7 @@ class Game {
 
 const NO_INPUT = { axis: 0, left: false, right: false, fire: false, mg: false, jump: false, missile: false, overdrive: false, aimX: 640, aimY: 300 };
 
-return { Game, WORLD_W, TOWN_X, WAVES };
+return { DIFF, Game, WORLD_W, TOWN_X, WAVES };
 })();
 
 // ---- sim/bot.js
@@ -4887,8 +4919,8 @@ class Hud {
   drawHUD(g) {
     const ctx = this.ctx, W = this.w, H = this.h, t = g.tank, c = g.combo;
     // top-left wave & score
-    const n = Math.min(WAVES, Math.max(1, g.wave.n));
-    this.glowText('第 ' + n + ' 波 · ' + NAMES[n - 1], 28, 34, 17, CY, 'left', 700, 10, 2);
+    const realN = Math.max(1, g.wave.n), n = Math.min(WAVES, realN);
+    this.glowText('第 ' + realN + ' 波 · ' + (realN > WAVES ? '无尽' : NAMES[n - 1]) + ' · ' + g.diff.name, 28, 34, 17, CY, 'left', 700, 10, 2);
     this.glowText(String(g.score).padStart(7, '0'), 28, 66, 34, '#fff', 'left', 800, 14, 3);
     // wave progress pips
     for (let i = 0; i < WAVES; i++) {
@@ -4997,7 +5029,23 @@ class Hud {
     this.glowText('风 ' + (v >= 0 ? '→' : '←') + ' ' + (a * 10).toFixed(1), x, y + 34, 12, '#bde', 'center', 600, 4, 1);
   }
 
+  drawNarr(g) {
+    const n = g.narr;
+    if (!n || g.state !== 'play') return;
+    const ctx = this.ctx, W = this.w, H = this.h;
+    const shown = n.text.slice(0, Math.floor(Math.max(0, n.t - 0.6) * 20));
+    if (!shown) return;
+    const a = Math.min(1, (7 - n.t) / 0.8);
+    ctx.globalAlpha = Math.max(0, a);
+    ctx.font = `500 17px ${FONT}`;
+    const tw = Math.min(W - 60, ctx.measureText(n.text).width + 40);
+    ctx.fillStyle = 'rgba(4,2,16,0.5)'; this.rrect(W / 2 - tw / 2, H * 0.3 + 64, tw, 34, 17); ctx.fill();
+    this.glowText(shown, W / 2, H * 0.3 + 81, 17, '#f4e6ff', 'center', 500, 6, 1);
+    ctx.globalAlpha = 1;
+  }
+
   drawBanner(g) {
+    this.drawNarr(g);
     const b = g.banner;
     if (!b || g.state === 'over' || g.state === 'win') return;
     const ctx = this.ctx, W = this.w, H = this.h;
@@ -5033,12 +5081,34 @@ class Hud {
     ctx.globalAlpha = 0.65 + 0.35 * Math.sin(t * 3.2);
     this.glowText(this.touch ? '轻触屏幕开始' : '点击或按任意键开始', W / 2, H * 0.62, 20, '#fff', 'center', 600, 12, 6);
     ctx.globalAlpha = 1;
+    // difficulty pills (tap to choose, tap anywhere else to start)
+    this.diffRects = [];
+    const opts = [['easy', '简单'], ['normal', '普通'], ['hard', '困难']], pw = 96, ph = 36, gap = 14, y0 = H * 0.62 + 46;
+    opts.forEach(([id, label], i) => {
+      const x = W / 2 - (3 * pw + 2 * gap) / 2 + i * (pw + gap), on = (g.set.diff || 'normal') === id;
+      ctx.fillStyle = on ? 'rgba(25,240,255,0.22)' : 'rgba(4,2,16,0.55)';
+      this.rrect(x, y0, pw, ph, 18); ctx.fill();
+      ctx.strokeStyle = on ? CY : 'rgba(150,170,210,0.5)'; ctx.lineWidth = on ? 2 : 1; ctx.shadowColor = CY; ctx.shadowBlur = on ? 12 : 0;
+      this.rrect(x, y0, pw, ph, 18); ctx.stroke(); ctx.shadowBlur = 0;
+      this.glowText(label, x + pw / 2, y0 + ph / 2 + 1, 16, on ? '#fff' : 'rgba(190,210,240,0.85)', 'center', 700, on ? 8 : 0, 4);
+      this.diffRects.push({ id, x: x * this.s, y: y0 * this.s, w: pw * this.s, h: ph * this.s });
+    });
     ctx.globalAlpha = 0.85;
     this.glowText(this.touch ? '左摇杆行驶 · 右侧拖动指定瞄准点 · 全部武器自动开火 · 点按按钮跳跃 / 过载' : 'A/D 行驶 · 鼠标瞄准 · 左键 按住蓄力、松开开火 · 右键 机枪 · Q 导弹 · E 过载 · 空格 喷口 · T 全自动', W / 2, H - 46, 14, 'rgba(190,215,255,0.9)', 'center', 500, 4, 1);
     this.glowText('守住身后小镇的灯火，撑过 8 波，直到黎明', W / 2, H - 22, 13, 'rgba(255,200,140,0.9)', 'center', 500, 4, 2);
     ctx.globalAlpha = 1;
   }
 
+  hitDiff(x, y) {
+    if (!this.diffRects) return null;
+    for (const r of this.diffRects) if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return r.id;
+    return null;
+  }
+  hitEnd(x, y) {
+    if (!this.endRects) return null;
+    for (const r of this.endRects) if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return r.id;
+    return null;
+  }
   hitCard(x, y) {
     if (!this.cards) return -1;
     for (let i = 0; i < this.cards.length; i++) { const c = this.cards[i]; if (x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h) return i; }
@@ -5210,15 +5280,32 @@ class Hud {
       ['评分', String(g.score).padStart(7, '0')],
       ['守住的灯火', g.town.litCount + ' / ' + g.town.houses.length],
       ['击落', g.kills + ' 架   (连锁 ' + g.chains + ')'],
-      ['抵达波次', Math.max(1, g.wave.n) + ' / ' + WAVES],
+      ['抵达波次', g.endless ? Math.max(1, g.wave.n) + '（无尽）' : Math.max(1, g.wave.n) + ' / ' + WAVES],
+      ['难度', g.diff.name],
     ];
     lines.forEach((l, i) => {
       this.glowText(l[0], W / 2 - 20, cy + 70 + i * 34, 17, 'rgba(180,200,240,0.9)', 'right', 600, 4, 2);
       this.glowText(l[1], W / 2 + 20, cy + 70 + i * 34, 22, '#fff', 'left', 800, 8, 2);
     });
-    ctx.globalAlpha = 0.6 + 0.4 * Math.sin(performance.now() / 300);
-    this.glowText((this.touch ? '轻触屏幕再来一局' : '点击或按 Enter 再来一局'), W / 2, cy + 70 + lines.length * 34 + 30, 18, CY, 'center', 700, 10, 4);
-    ctx.globalAlpha = 1;
+    this.endRects = null;
+    const by = cy + 70 + lines.length * 34 + 16;
+    if (win) {
+      // two buttons: continue into endless mode, or start over
+      const bw = 210, bh = 46, gap = 20;
+      const btn = (id, label, x, hot) => {
+        ctx.fillStyle = hot ? 'rgba(255,179,71,0.25)' : 'rgba(4,2,16,0.6)'; this.rrect(x, by, bw, bh, 23); ctx.fill();
+        ctx.strokeStyle = hot ? AM : CY; ctx.lineWidth = 2; ctx.shadowColor = ctx.strokeStyle; ctx.shadowBlur = 14; this.rrect(x, by, bw, bh, 23); ctx.stroke(); ctx.shadowBlur = 0;
+        this.glowText(label, x + bw / 2, by + bh / 2 + 1, 18, '#fff', 'center', 800, 8, 3);
+        this.endRects.push({ id, x: x * this.s, y: by * this.s, w: bw * this.s, h: bh * this.s });
+      };
+      this.endRects = [];
+      btn('endless', this.touch ? '继续：无尽模式' : '继续：无尽模式 [E]', W / 2 - bw - gap / 2, true);
+      btn('again', this.touch ? '再来一局' : '再来一局 [Enter]', W / 2 + gap / 2, false);
+    } else {
+      ctx.globalAlpha = 0.6 + 0.4 * Math.sin(performance.now() / 300);
+      this.glowText((this.touch ? '轻触屏幕再来一局' : '点击或按 Enter 再来一局'), W / 2, by + 14, 18, CY, 'center', 700, 10, 4);
+      ctx.globalAlpha = 1;
+    }
   }
 }
 
@@ -5653,7 +5740,7 @@ return { AudioEngine, NullAudio };
 // ---- ui/settings.js
 __M[27] = (() => {
 const KEY = 'nightwatch-flak-settings-v1';
-const DEFAULTS = { ctrl: null, fx: 1, shake: 1, bloom: 1, rays: 1, reduceFlash: null, numbers: true, volume: 0.8, music: 0.65, quality: 'auto' };
+const DEFAULTS = { diff: 'normal', ctrl: null, fx: 1, shake: 1, bloom: 1, rays: 1, reduceFlash: null, numbers: true, volume: 0.8, music: 0.65, quality: 'auto' };
 
 function loadSettings() {
   const s = { ...DEFAULTS };
@@ -5689,6 +5776,7 @@ function buildPanel(settings, onChange, onResume) {
     }
     rows.append(row);
   };
+  add('难度', 'diff', 'select', { options: [['easy', '简单'], ['normal', '普通'], ['hard', '困难']] });
   add('瞄准 / 开火 (T)', 'ctrl', 'select', { options: [['manual', '手动瞄准 · 手动开火'], ['assist', '自动瞄准 · 手动开火'], ['auto', '全自动']] });
   add('特效强度', 'fx', 'range', { min: 0.25, max: 1.5 });
   add('屏幕震动', 'shake', 'range', { min: 0, max: 1.5 });
@@ -5807,12 +5895,14 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyT' && !e.repeat && game.state !== 'title') { const o = ['manual', 'assist', 'auto']; settings.ctrl = o[(o.indexOf(settings.ctrl) + 1) % 3]; saveSettings(settings); game.fx.text(game.tank.x, game.tank.y + 150, { manual: '手动瞄准 · 手动开火', assist: '自动瞄准 · 手动开火', auto: '全自动' }[settings.ctrl], '#7af0ff', 22, 1.2); return; }
   if (e.code === 'Escape' || e.code === 'KeyP') { setPaused(game.state === 'play'); return; }
   if (game.state === 'title' && !e.repeat && e.code !== 'F12') begin();
+  else if (game.state === 'win' && e.code === 'KeyE') game.startEndless();
   else if ((game.state === 'over' && game.overT > 1.5) || game.state === 'win') { if (e.code === 'Enter' || e.code === 'Space') begin(); }
 });
 input.onPointer = (e) => {
   audio.init();
   if (panel.contains(e.target)) return;
-  if (game.state === 'title') begin();
+  if (game.state === 'title') { const d = hud.hitDiff(e.clientX, e.clientY); if (d) { settings.diff = d; saveSettings(settings); return; } begin(); }
+  else if (game.state === 'win') { if (hud.hitEnd(e.clientX, e.clientY) === 'endless') { game.startEndless(); document.body.classList.add('playing'); } else begin(); }
   else if (game.state === 'pick') { const i = hud.hitCard(e.clientX, e.clientY); if (i >= 0) game.choose(i); }
   else if ((game.state === 'over' && game.overT > 1.5) || game.state === 'win') begin();
 };

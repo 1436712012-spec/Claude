@@ -94,12 +94,14 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyT' && !e.repeat && game.state !== 'title') { const o = ['manual', 'assist', 'auto']; settings.ctrl = o[(o.indexOf(settings.ctrl) + 1) % 3]; saveSettings(settings); game.fx.text(game.tank.x, game.tank.y + 150, { manual: '手动瞄准 · 手动开火', assist: '自动瞄准 · 手动开火', auto: '全自动' }[settings.ctrl], '#7af0ff', 22, 1.2); return; }
   if (e.code === 'Escape' || e.code === 'KeyP') { setPaused(game.state === 'play'); return; }
   if (game.state === 'title' && !e.repeat && e.code !== 'F12') begin();
+  else if (game.state === 'win' && e.code === 'KeyE') game.startEndless();
   else if ((game.state === 'over' && game.overT > 1.5) || game.state === 'win') { if (e.code === 'Enter' || e.code === 'Space') begin(); }
 });
 input.onPointer = (e) => {
   audio.init();
   if (panel.contains(e.target)) return;
-  if (game.state === 'title') begin();
+  if (game.state === 'title') { const d = hud.hitDiff(e.clientX, e.clientY); if (d) { settings.diff = d; saveSettings(settings); return; } begin(); }
+  else if (game.state === 'win') { if (hud.hitEnd(e.clientX, e.clientY) === 'endless') { game.startEndless(); document.body.classList.add('playing'); } else begin(); }
   else if (game.state === 'pick') { const i = hud.hitCard(e.clientX, e.clientY); if (i >= 0) game.choose(i); }
   else if ((game.state === 'over' && game.overT > 1.5) || game.state === 'win') begin();
 };

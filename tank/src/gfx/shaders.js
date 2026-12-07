@@ -300,7 +300,7 @@ vec3 layerCity(vec3 col, vec2 uv, float pf, float base, float amp, float bw, flo
     vec2 wf = vec2(fract(fx*bw/5.0), fract(wy/7.0));
     float win = step(0.2, wf.x)*step(wf.x, 0.8)*step(0.25, wf.y)*step(wf.y, 0.75);
     vec3 wc = wr > 0.88 ? vec3(0.1, 0.9, 1.0) : (wr > 0.75 ? vec3(1.0, 0.2, 0.7) : vec3(1.0, 0.65, 0.25));
-    outc += wc * win * lit * (1.0 - fog*0.6) * 2.2;
+    outc += wc * win * lit * (1.0 - fog*0.6) * 1.5;
     // roof edge light
     float edge = exp(-(hgt - uv.y)*400.0);
     outc += uHorC * edge * 0.6 * (1.0 - fog*0.5);
