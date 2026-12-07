@@ -342,7 +342,7 @@ async function initFace(){
  const buf=await pull(MODEL,3.7e6,.72,.28);
  say('正在启动……');
  const fs=await v.FilesetResolver.forVisionTasks(TV+'/wasm');
- const o=d=>({baseOptions:{modelAssetBuffer:buf,delegate:d},runningMode:'VIDEO',numFaces:1,outputFaceBlendshapes:true,outputFacialTransformationMatrixes:true});
+ const o=d=>({baseOptions:{modelAssetBuffer:buf.slice(),delegate:d},runningMode:'VIDEO',numFaces:1,outputFaceBlendshapes:true,outputFacialTransformationMatrixes:true});
  try{fl=await v.FaceLandmarker.createFromOptions(fs,o('GPU'))}catch(e){fl=await v.FaceLandmarker.createFromOptions(fs,o('CPU'))}
 }
 $('#go').onclick=async()=>{

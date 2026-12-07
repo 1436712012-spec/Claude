@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#f6c7d6">
+<title>涨潮之前</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+<style>
+/* VOICE: 乐园梦核——金色午后、粉色砖路、白栅栏、彩虹，美得过分又处处不对劲
+   IDEA: 一个正在涨潮的梦：水是倒计时，彩虹是出口，住户怕被你看见
+   PICTURE: 第一人称 3D 小镇占满屏幕，HUD 是薄薄一层奶白玻璃
+   COLOUR/TYPE: 墨紫 #3a2a5c、糖粉 #ff7eb6、潮水青 #49cbbf、晴蓝 #5fb8ff；ZCOOL KuaiLe + Noto Sans SC
+   LAYOUT: 左上潮水与清醒度，右上摄像头，底部拇指区：左摇杆、中背包、右相机 */
+:root{--ink:#3a2a5c;--soft:#6d5a92;--pink:#ff7eb6;--blue:#5fb8ff;--tide:#49cbbf;--gold:#ffc94a;--card:rgba(255,255,255,.74);--line:rgba(58,42,92,.14)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;background:#f6c7d6;color:var(--ink);font:16px/1.5 "Noto Sans SC",system-ui,sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;overscroll-behavior:none}
+canvas{display:block}
+#gl,#cal{position:fixed;inset:0;width:100%;height:100%}
+.k{font-family:"ZCOOL KuaiLe","Noto Sans SC",sans-serif;font-weight:400}
+button{font:inherit;color:inherit;border:0;cursor:pointer;min-height:44px;border-radius:999px;padding:0 18px}
+button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.btn{background:linear-gradient(180deg,#ff9cc8,#ff6fae);color:#fff;font-weight:700;box-shadow:0 6px 20px rgba(255,111,174,.4)}
+.ghost{background:rgba(255,255,255,.82);border:1px solid var(--line)}
+.glass{background:var(--card);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.65)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="cal" hidden></canvas>
+<video id="cam" playsinline muted autoplay hidden></video>
+
+<style>
+#hud{position:fixed;inset:0;pointer-events:none}
+#hud button,#bag{pointer-events:auto}
+#tl{position:absolute;left:max(12px,env(safe-area-inset-left));top:max(12px,env(safe-area-inset-top));border-radius:18px;padding:8px 12px;width:min(56vw,250px)}
+.tide{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;font-size:13px;font-weight:500}
+.tide i{height:8px;border-radius:4px;background:rgba(73,203,191,.18);overflow:hidden}
+.tide s{display:block;height:100%;width:0;background:linear-gradient(90deg,#8ff0e4,var(--tide))}
+.tide b{font-variant-numeric:tabular-nums;font-weight:700}
+.stats{display:flex;justify-content:space-between;align-items:center;margin-top:5px;font-size:13px}
+#san{display:flex;gap:3px}
+#san svg{width:24px;height:14px}
+#cam{position:fixed;right:max(12px,env(safe-area-inset-right));top:max(12px,env(safe-area-inset-top));width:56px;height:56px;border-radius:50%;object-fit:cover;transform:scaleX(-1);border:3px solid #fff;box-shadow:0 4px 14px rgba(58,42,92,.25);z-index:5}
+#faceWarn{position:absolute;right:calc(max(12px,env(safe-area-inset-right)) + 64px);top:calc(max(12px,env(safe-area-inset-top)) + 12px);font-size:13px;padding:5px 10px;border-radius:999px;color:#d6336c;font-weight:700}
+#dot{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:rgba(255,255,255,.9);box-shadow:0 0 0 1.5px rgba(58,42,92,.35)}
+#gz{position:absolute;left:0;top:0;width:52px;height:52px;margin:-26px;border-radius:50%;border:2px solid rgba(255,255,255,.75);box-shadow:0 0 14px rgba(255,126,182,.5),inset 0 0 10px rgba(255,255,255,.4);will-change:transform}
+.mk{position:absolute;left:0;top:0;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;font-weight:700;color:#fff;text-shadow:0 1px 3px rgba(58,42,92,.7);white-space:nowrap;will-change:transform}
+.mk b{width:16px;height:16px;border-radius:50%;background:conic-gradient(#ff5e5e,#ffb84d,#ffe96b,#6be07d,#5fb8ff,#a98bff,#ff5e5e);box-shadow:0 0 10px #fff}
+.mk.off b{filter:grayscale(1);opacity:.6}
+.mk i{width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:10px solid #fff;display:none}
+.mk.edge i{display:block}
+#ext{position:absolute;left:50%;top:50%;width:120px;height:120px;margin:-60px;transform:rotate(-90deg)}
+#ext circle{fill:none;stroke-width:6}
+#ext .bgc{stroke:rgba(255,255,255,.4)}
+#ext .fgc{stroke:#fff;stroke-linecap:round;stroke-dasharray:276.5;stroke-dashoffset:276.5;filter:drop-shadow(0 0 6px #ffb8e0)}
+#extTxt{position:absolute;left:50%;top:calc(50% + 72px);transform:translateX(-50%);font-size:22px;color:#fff;text-shadow:0 2px 8px rgba(58,42,92,.6)}
+#bPick{position:absolute;left:50%;bottom:calc(max(18px,env(safe-area-inset-bottom)) + 70px);transform:translateX(-50%);white-space:nowrap;max-width:80vw;overflow:hidden;text-overflow:ellipsis}
+#bBag{position:absolute;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);font-size:14px;white-space:nowrap}
+#bPhoto{position:absolute;right:max(18px,env(safe-area-inset-right));bottom:max(22px,env(safe-area-inset-bottom));width:76px;height:76px;padding:0;border-radius:50%;display:grid;place-items:center}
+#bPhoto svg{width:38px;height:38px}
+#bPhoto em{position:absolute;right:2px;top:2px;min-width:24px;height:24px;border-radius:12px;background:var(--pink);color:#fff;font:700 13px/24px "Noto Sans SC",sans-serif;font-style:normal}
+#joy{position:absolute;left:0;top:0;width:120px;height:120px;margin:-60px;border-radius:50%;background:rgba(255,255,255,.22);border:2px solid rgba(255,255,255,.6);opacity:.55;transition:opacity .2s}
+#joy.on{opacity:1}
+#joy i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:rgba(255,255,255,.85);box-shadow:0 3px 10px rgba(58,42,92,.25)}
+#bag{position:absolute;left:50%;bottom:calc(max(18px,env(safe-area-inset-bottom)) + 56px);transform:translateX(-50%);width:min(92vw,380px);border-radius:22px;padding:12px 14px;touch-action:pan-y}
+#bag h3{margin:0 0 6px;font-size:20px}
+#bagList{list-style:none;margin:0;padding:0;max-height:40vh;overflow-y:auto}
+#bagList li{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 2px;border-bottom:1px solid var(--line);cursor:pointer;font-size:15px}
+#bagList li i{width:10px;height:10px;border-radius:50%}
+#bagList li em{font-style:normal;color:var(--soft);font-variant-numeric:tabular-nums;white-space:nowrap;font-size:13px}
+#bag .hint{margin:8px 0 0;font-size:12px;color:var(--soft)}
+#fxFlash,#fxHurt,#fxWater{position:fixed;inset:0;pointer-events:none;opacity:0}
+#fxFlash{background:#fff;transition:opacity .5s}
+#fxHurt{background:radial-gradient(ellipse at center,rgba(255,126,182,0) 35%,rgba(255,90,160,.75));transition:opacity .6s}
+#fxWater{background:linear-gradient(180deg,rgba(73,203,191,.55),rgba(40,150,170,.8));transition:opacity .4s}
+#toast{position:fixed;left:50%;top:calc(max(12px,env(safe-area-inset-top)) + 84px);transform:translate(-50%,-6px);opacity:0;transition:.35s;font-size:19px;color:#fff;text-shadow:0 2px 10px rgba(58,42,92,.65);text-align:center;width:min(90vw,460px);pointer-events:none}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+#calMsg{position:fixed;left:50%;bottom:calc(28px + env(safe-area-inset-bottom));transform:translateX(-50%);padding:10px 16px;border-radius:18px;font-weight:500;width:min(90vw,420px);text-align:center}
+</style>
+<div id="hud" hidden>
+  <div id="tl" class="glass">
+    <div class="tide"><span>潮水</span><i><s id="tideFill"></s></i><b id="tideT">5:00</b></div>
+    <div class="stats"><span id="san" aria-label="清醒度"></span><span id="filmTxt">胶片 3</span></div>
+  </div>
+  <span id="faceWarn" class="glass" hidden>看不到你的脸，住户在靠近</span>
+  <div class="mk" id="mkA"><i></i><b></b><span></span></div>
+  <div class="mk" id="mkB"><i></i><b></b><span></span></div>
+  <div id="dot"></div>
+  <div id="gz" hidden></div>
+  <svg id="ext" viewBox="0 0 100 100" hidden><circle cx="50" cy="50" r="44" class="bgc"/><circle cx="50" cy="50" r="44" class="fgc" id="extArc"/></svg>
+  <div id="extTxt" class="k" hidden>正在醒来</div>
+  <div id="joy"><i></i></div>
+  <button id="bPick" class="btn" hidden></button>
+  <button id="bBag" class="glass"><span id="bagTxt">背包 0/12 · 0</span></button>
+  <button id="bPhoto" class="glass" aria-label="拍照">
+    <svg viewBox="0 0 40 40" fill="none" stroke="#3a2a5c" stroke-width="2.6" stroke-linejoin="round"><rect x="5" y="10" width="30" height="22" rx="5"/><path d="M14 10l2.5-4h7L26 10"/><circle cx="20" cy="21" r="6"/><circle cx="30" cy="15" r="1.2" fill="#ff7eb6" stroke="none"/></svg>
+    <em id="filmN">3</em>
+  </button>
+  <div id="bag" class="glass" hidden><h3 class="k">背包</h3><ul id="bagList"></ul><p class="hint">点一件物品可以把它丢在脚边</p></div>
+</div>
+<div id="fxWater"></div><div id="fxHurt"></div><div id="fxFlash"></div>
+<div id="toast" class="k"></div>
+<div id="calMsg" class="glass" hidden></div>
+
+<style>
+.screen{position:fixed;inset:0;display:grid;place-items:center;overflow-y:auto;padding:max(18px,env(safe-area-inset-top)) 16px max(18px,env(safe-area-inset-bottom));touch-action:pan-y;background:linear-gradient(180deg,rgba(191,224,255,.25),rgba(255,217,236,.45))}
+.card{width:min(100%,430px);border-radius:28px;padding:24px 20px;box-shadow:0 20px 60px rgba(58,42,92,.2);text-align:center}
+.card h1{font-size:50px;line-height:1.05;margin:0;color:var(--pink);text-shadow:3px 3px 0 #fff;text-wrap:balance}
+.sub{margin:8px 0 16px;color:var(--soft);font-size:15px;text-wrap:balance}
+.rules{list-style:none;margin:0 0 16px;padding:0;display:grid;gap:8px;text-align:left}
+.rules li{background:rgba(255,255,255,.85);border-radius:16px;padding:9px 12px;border:1px solid var(--line);font-size:14px}
+.rules b{display:block;color:var(--pink);font-size:15px}
+.card .btn,.card .ghost{width:100%;font-size:16px}
+.card .ghost{margin-top:10px}
+#load p{margin:14px 0 6px;font-size:14px;color:var(--soft)}
+.bar{height:8px;border-radius:4px;background:rgba(58,42,92,.1);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--pink));transition:width .2s}
+#err{color:#d6336c;font-size:14px;margin:12px 0 0}
+#err:empty{display:none}
+.foot{margin:12px 0 0;font-size:12px;color:var(--soft)}
+#endList{list-style:none;margin:0 0 12px;padding:0;text-align:left;max-height:34vh;overflow-y:auto}
+#endList li{display:flex;justify-content:space-between;gap:10px;padding:7px 4px;border-bottom:1px solid var(--line);font-size:15px}
+#endList li span:last-child{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--soft)}
+#endList.lost li span:first-child{text-decoration:line-through;color:var(--soft)}
+.total{font-size:18px;font-weight:700;margin:0 0 14px}
+</style>
+<section id="title" class="screen">
+  <div class="card glass">
+    <h1 class="k">涨潮之前</h1>
+    <p class="sub">潮水会在 5 分钟内淹没这座梦。带上能带走的记忆，走进彩虹醒来。</p>
+    <ul class="rules">
+      <li><b>盯住住户，它们就不敢动</b>余光里的会悄悄靠近；你一眨眼，它们就往前跳一步。</li>
+      <li><b>拍立得</b>闪光能定住视野里所有住户；拍到正中间那只，照片本身就值钱。</li>
+      <li><b>彩虹光柱是出口</b>站满 5 秒就能醒来。被潮水淹没或被吓醒，这一局的东西全部丢失。</li>
+    </ul>
+    <button class="btn" id="goEye">眼动模式（推荐）</button>
+    <button class="ghost" id="goTouch">手指模式</button>
+    <div id="load" hidden><p id="loadTxt"></p><div class="bar"><i id="loadBar"></i></div></div>
+    <p id="err"></p>
+    <p class="foot" id="bankTxt"></p>
+    <p class="foot">手机：左手按住拖动走路，右手滑动转头。电脑：WASD 走路，拖动鼠标转头，E 拾取，F 拍照，B 背包。</p>
+  </div>
+</section>
+<section id="end" class="screen" hidden>
+  <div class="card glass">
+    <h1 class="k" id="endH"></h1>
+    <p class="sub" id="endSub"></p>
+    <ul id="endList"></ul>
+    <p class="total" id="endTotal"></p>
+    <button class="btn" id="again">再入一次梦</button>
+    <button class="ghost" id="toTitle">回到标题</button>
+  </div>
+</section>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
