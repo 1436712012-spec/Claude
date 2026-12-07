@@ -67,6 +67,7 @@ export function updateEnemies(w, dt) {
   const T = w.terrain, fx = w.fx, tank = w.tank, town = w.town;
   for (let i = w.enemies.length - 1; i >= 0; i--) {
     const e = w.enemies[i];
+    if (e.kind === 'part') continue; // boss parts are driven by the Airship
     e.t += dt;
     e.flash = Math.max(0, e.flash - dt * 7);
     e.inCloud = Math.max(0, e.inCloud - dt);
@@ -292,7 +293,7 @@ export function updateEnemyShots(w, dt) {
 export function drawEnemies(w, L0, LA) {
   const cam = w.camera;
   for (const e of w.enemies) {
-    if (Math.abs(e.x - cam.x) > cam.halfW + 200) continue;
+    if (e.kind === 'part' || Math.abs(e.x - cam.x) > cam.halfW + 200) continue;
     const n0 = L0.n, nA = LA.n;
     if (e.kind === 'bomber') drawBomber(w, e, L0, LA);
     else if (e.kind === 'scout') drawScout(w, e, L0, LA);

@@ -233,6 +233,7 @@ export class AudioEngine {
         this.noise(t, 1.2, { type: 'lowpass', f0: 5200, f1: 90, gain: 0.85, pan, rev: 0.7 });
         this.tone(t, 0.9, { f0: 2200, f1: 90, type: 'sawtooth', gain: 0.12, pan });
         break;
+      case 'siren': for (let i = 0; i < 4; i++) { this.tone(t + i * 0.7, 0.35, { f0: 520, f1: 880, type: 'sawtooth', gain: 0.07, pan, rev: 0.3 }); this.tone(t + i * 0.7 + 0.35, 0.35, { f0: 880, f1: 520, type: 'sawtooth', gain: 0.07, pan, rev: 0.3 }); } break;
       case 'cardOpen': [523, 659, 784].forEach((f, i) => this.tone(t + i * 0.07, 0.25, { f0: f, type: 'triangle', gain: 0.09, pan: 0, rev: 0.3 })); break;
       case 'cardPick': [523, 659, 784, 1047].forEach((f, i) => this.tone(t + i * 0.05, 0.5, { f0: f, type: 'triangle', gain: 0.11, pan: 0, rev: 0.4 })); this.noise(t, 0.3, { type: 'highpass', f0: 4000, f1: 9000, gain: 0.08 }); break;
       default: break;

@@ -6,6 +6,7 @@ export function damageEnemy(w, e, dmg, hx, hy, o = {}) {
   const od = w.combo.odT > 0 ? 1.6 : 1;
   dmg *= o.noOD ? 1 : od;
   if (e.spot > 0) dmg *= 1.25; // caught in the searchlight / under a flare
+  if (e.armor) dmg *= e.armor;  // boss core is armoured until outer parts fall
   e.hp -= dmg;
   e.flash = 1;
   const fx = w.fx;
@@ -20,6 +21,7 @@ export function damageEnemy(w, e, dmg, hx, hy, o = {}) {
 
 export function killEnemy(w, e, chain = false, hx = e.x, hy = e.y) {
   const fx = w.fx;
+  if (e.kind === 'part') { e.state = 'dying'; fx.stop(6); w.sfx('explosion', e.x, { size: 1.6 }); registerKill(w, e, chain); return; }
   e.state = 'dying'; e.t = 0;
   e.spin = (Math.random() < 0.5 ? -1 : 1) * (1.6 + Math.random() * 2.4) * (e.kind === 'bomber' ? 0.6 : 1.3);
   e.vx *= 0.75; e.vy = Math.max(e.vy, 0) * 0.3;

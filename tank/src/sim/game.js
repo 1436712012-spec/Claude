@@ -10,6 +10,7 @@ import { updateShells, updateClouds, updateTracers, updateMissiles, drawShots } 
 import { Arsenal, DEFS } from './arsenal.js';
 import { Gunner } from './gunner.js';
 import { Night } from './night.js';
+import { Airship } from './boss.js';
 import { PT } from '../gfx/particles.js';
 import { C } from '../data/palette.js';
 import { SH } from '../gfx/shapes.js';
@@ -81,7 +82,7 @@ export class Game {
     this.camera.x = this.tank.x; this.camera.y = this.tank.y + 120;
     this.wave = { n: 0, state: 'idle', t: 0, events: [], idx: 0, prog: 0 };
     this.skyPhase = 0.04;
-    this.banner = null; this.narr = null; this.endless = false;
+    this.banner = null; this.narr = null; this.endless = false; this.boss = null;
   }
 
   startGame(seed, loadout) {
@@ -146,7 +147,8 @@ export class Game {
     W.n = n; W.state = 'banner'; W.t = 0; W.idx = 0; W.prog = 0;
     const span = 15 + Math.min(n, 12) * 2.6;
     const ev = [];
-    const r = this.rng, c = this.diff.count, x = Math.max(0, n - WAVES);
+    const bossWave = n === 7 || (n > WAVES && (n - WAVES) % 4 === 3);
+    const r = this.rng, c = this.diff.count * (bossWave ? 0.5 : 1), x = Math.max(0, n - WAVES);
     const nb = Math.round((n <= WAVES ? B[n - 1] : 7 + x * 0.7) * c);
     const ns = Math.round((n <= WAVES ? S[n - 1] : 10 + x) * c);
     const nd = Math.round((n <= WAVES ? D[n - 1] : 6 + x * 0.6) * c);
@@ -157,6 +159,7 @@ export class Game {
     W.events = ev;
     const name = n <= WAVES ? NAMES[n - 1] : '无尽 · 第 ' + (n - WAVES) + ' 夜';
     this.banner = { text: '第 ' + n + ' 波', sub: name + (n === 4 ? ' · 夜幕降临，探照灯开启' : ''), t: 0, life: n === 4 ? 4 : 3 };
+    if (bossWave) { this.bossPending = true; this.banner.sub = '警报：夜鲸号 空中堡垒接近'; this.banner.life = 4; }
     this.narr = { text: n <= WAVES ? NARR[n - 1] : NARR_ENDLESS[(n - WAVES - 1) % NARR_ENDLESS.length], t: 0 };
   }
 
@@ -188,12 +191,12 @@ export class Game {
     const W = this.wave;
     if (W.state === 'idle') return;
     W.t += dt;
-    if (W.state === 'banner') { if (W.t > 2.8) { W.state = 'spawn'; W.t = 0; } }
+    if (W.state === 'banner') { if (W.t > 2.8) { W.state = 'spawn'; W.t = 0; if (this.bossPending) { this.bossPending = false; this.boss = new Airship(this, this.rng.sign()); } } }
     else if (W.state === 'spawn' || W.state === 'clear') {
       while (W.idx < W.events.length && W.events[W.idx].t <= W.t) { this._spawnEvent(W.events[W.idx]); W.idx++; }
       W.prog = W.idx / W.events.length;
       if (W.idx >= W.events.length && W.state === 'spawn') W.state = 'clear';
-      if (W.state === 'clear' && this.enemies.length === 0 && this.bombs.length === 0) { W.state = 'rest'; W.t = 0; this._waveCleared(); }
+      if (W.state === 'clear' && this.enemies.length === 0 && this.bombs.length === 0 && !this.boss) { W.state = 'rest'; W.t = 0; this._waveCleared(); }
     } else if (W.state === 'rest') {
       if (W.t > 4) {
         if (W.n >= WAVES && !this.endless) this._win();
@@ -280,6 +283,7 @@ export class Game {
       if (this.state !== 'over') this.arms.update(dtS);
       updateShells(this, dtS); updateTracers(this, dtS); updateMissiles(this, dtS); updateClouds(this, dtS);
       updateEnemies(this, dtE); updateEnemyShots(this, dtE);
+      if (this.boss) { this.boss.update(this, dtE); if (this.boss.state === 'dead') this.boss = null; }
       this.town.update(this, dtS);
       fx.tickWorld(dtS);
       this.fxDt += dtS;
@@ -351,6 +355,7 @@ export class Game {
     this.props.draw(this, L0, LA, false);
     this.tank.draw(this, L0, LA);
     this.night.draw(this, L0, LA);
+    if (this.boss) this.boss.draw(this, L0, LA);
     drawEnemies(this, L0, LA);
     drawShots(this, L0, L1, LA);
     this.arms.draw(L0, L1, LA);

@@ -59,7 +59,7 @@ export class Night {
         const r = L.r * 0.7, dd = Math.hypot(e.x - L.x, e.y - L.y);
         if (dd < r) v = Math.max(v, Math.min(1, (L.i * (L.life / L.max)) / 3) * (1 - dd / r));
       }
-      if (e.state === 'dying') v = 1;
+      if (e.state === 'dying' || e.alwaysSeen) v = 1;
       if (e.hp < e.maxHp * 0.35) v = Math.max(v, 0.55);
       if (e.inCloud > 0) v = Math.max(v, 0.5);
       if (e.stun > 0) v = Math.max(v, 0.7);

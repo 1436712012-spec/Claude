@@ -185,6 +185,16 @@ export class Hud {
 
     // wind flag, top center
     this.drawWind(g, W / 2, 46);
+    // boss health
+    if (g.boss) {
+      const bw = Math.min(520, W * 0.42), bx = W / 2 - bw / 2, by = 112, k = g.boss.hp / g.boss.maxHp;
+      this.glowText('夜鲸号 · 空中堡垒' + (g.boss.parts.core.armor < 1 ? '  [装甲]' : ''), W / 2, by - 12, 14, '#ff8ab0', 'center', 800, 10, 4);
+      ctx.fillStyle = 'rgba(10,6,24,0.7)'; ctx.fillRect(bx - 2, by - 2, bw + 4, 12);
+      const gr = ctx.createLinearGradient(bx, 0, bx + bw, 0); gr.addColorStop(0, '#ff2fb4'); gr.addColorStop(1, '#ffb347');
+      ctx.fillStyle = gr; ctx.shadowColor = '#ff2fb4'; ctx.shadowBlur = 10; ctx.fillRect(bx, by, bw * k, 8); ctx.shadowBlur = 0;
+      const ids = ['engA', 'engB', 'turA', 'turB', 'bay'];
+      ids.forEach((id, i) => { const on = g.boss.alive(id); ctx.fillStyle = on ? '#ff8ab0' : 'rgba(120,100,140,0.4)'; ctx.fillRect(W / 2 - 50 + i * 22, by + 14, 16, 4); });
+    }
 
     // bottom-left bars
     const bx = 28, by = H - 74;
