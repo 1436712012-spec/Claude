@@ -17,6 +17,7 @@ import { SH } from '../gfx/shapes.js';
 
 import { WORLD_W, TOWN_X, WAVES } from '../data/consts.js';
 export { WORLD_W, TOWN_X, WAVES };
+const TR = [0, 0, 1, 1, 1, 2, 1, 2];
 const B = [2, 3, 3, 4, 5, 5, 6, 7], S = [3, 4, 5, 6, 7, 8, 9, 10], D = [0, 1, 2, 3, 3, 4, 5, 6];
 const NAMES = ['黄昏', '暮色', '入夜', '深夜', '午夜', '夜半', '拂晓前', '黎明'];
 export const DIFF = {
@@ -154,6 +155,8 @@ export class Game {
     const nd = Math.round((n <= WAVES ? D[n - 1] : 6 + x * 0.6) * c);
     for (let i = 0; i < nb; i++) ev.push({ t: 1.5 + i * (span / nb) + r.range(0, 2), kind: 'bomber', side: r.sign() });
     for (let i = 0; i < ns; i++) ev.push({ t: 3 + i * (span / ns) + r.range(0, 2), kind: 'scout', side: r.sign() });
+    const nt = Math.round((n <= WAVES ? TR[n - 1] : 2 + x * 0.3) * c);
+    for (let i = 0; i < nt; i++) ev.push({ t: 5 + i * (span / Math.max(1, nt)) + r.range(0, 3), kind: 'transport', side: r.sign() });
     for (let i = 0; i < nd; i++) ev.push({ t: 7 + i * (span / Math.max(1, nd)) + r.range(0, 2), kind: 'diver', side: r.sign() });
     ev.sort((a, b) => a.t - b.t);
     W.events = ev;
@@ -177,6 +180,7 @@ export class Game {
       const x = clamp(this.camera.x + ev.side * (this.camera.halfW + 140), 60, T.W - 60);
       spawnEnemy(this, 'bomber', ev.side, { x, dir: -ev.side, hpMul: (1 + (this.wave.n - 1) * 0.06) * this.hpK() });
     } else if (ev.kind === 'scout') spawnEnemy(this, 'scout', ev.side, { hpMul: (1 + (this.wave.n - 1) * 0.04) * this.hpK() });
+    else if (ev.kind === 'transport') spawnEnemy(this, 'transport', ev.side, { hpMul: this.hpK() });
     else spawnEnemy(this, 'diver', ev.side, { hpMul: this.hpK() });
     this.sfx('incoming', this.camera.x + ev.side * this.camera.halfW, {});
   }

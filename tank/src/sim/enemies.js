@@ -2,6 +2,7 @@ import { C } from '../data/palette.js';
 import { SH } from '../gfx/shapes.js';
 import { damageEnemy, hurtTank } from './combat.js';
 import { clamp, damp } from '../core/math.js';
+import { initTransport, updateTransport, drawTransport, updatePara, drawPara, updateTurret, drawTurret } from './ground.js';
 
 const rr = (a, b) => a + (b - a) * Math.random();
 const BOMB_G = 520;
@@ -10,6 +11,7 @@ export const KINDS = {
   bomber: { hp: 135, r: 38, score: 300, speed: [118, 150] },
   scout: { hp: 38, r: 19, score: 100, speed: [250, 300] },
   diver: { hp: 62, r: 22, score: 200, speed: [190, 230] },
+  transport: { hp: 230, r: 42, score: 350, speed: [85, 105] },
 };
 
 export function spawnEnemy(w, kind, side, o = {}) {
@@ -26,6 +28,8 @@ export function spawnEnemy(w, kind, side, o = {}) {
     e.y0 = o.y ?? rr(330, 410); e.y = e.y0; e.vx = dir * e.speed; e.bombs = (w.wave.n >= 4 ? 4 : 3) + (o.bombs || 0); e.bombCd = 0;
   } else if (kind === 'scout') {
     e.y0 = o.y ?? rr(210, 300); e.y = e.y0; e.vx = dir * e.speed; e.phase2 = 'in'; e.burst = 0; e.burstCd = 0; e.fireCd = rr(0.5, 1.4); e.tgtY = e.y0;
+  } else if (kind === 'transport') {
+    initTransport(w, e);
   } else {
     e.y0 = o.y ?? rr(440, 480); e.y = e.y0; e.phase2 = 'approach'; e.bombs = 1;
     e.target = diverTarget(w);
@@ -68,6 +72,7 @@ export function updateEnemies(w, dt) {
   for (let i = w.enemies.length - 1; i >= 0; i--) {
     const e = w.enemies[i];
     if (e.kind === 'part') continue; // boss parts are driven by the Airship
+    if (e.dead) { w.enemies.splice(i, 1); continue; }
     e.t += dt;
     e.flash = Math.max(0, e.flash - dt * 7);
     e.inCloud = Math.max(0, e.inCloud - dt);
@@ -76,6 +81,8 @@ export function updateEnemies(w, dt) {
     if (e.stun > 0) { e.stun -= dt; edt = dt * 0.3; if (Math.random() < 0.5) fx.sparks(e.x + (Math.random() - 0.5) * e.r * 1.4, e.y + (Math.random() - 0.5) * e.r, 0, 1, 1, 220, [0.5, 0.85, 1], 3); }
 
     // ---- behaviours ----
+    if (e.kind === 'para') { updatePara(w, e, edt); continue; }
+    if (e.kind === 'turret') { updateTurret(w, e, edt); continue; }
     if (e.kind === 'bomber') {
       e.x += e.vx * edt;
       e.y = e.y0 + Math.sin(e.t * 0.9 + e.phase) * 9;
@@ -95,6 +102,8 @@ export function updateEnemies(w, dt) {
       const away = Math.sign(e.x - w.camera.x) === e.dir;
       if (away && Math.abs(e.x - w.camera.x) > w.camera.halfW + 420) { e.dir = -e.dir; e.vx = -e.vx; e.bombs = Math.max(e.bombs, 2); }
       if (Math.abs(e.x - w.camera.x) > 5000) { w.enemies.splice(i, 1); w.escaped++; continue; }
+    } else if (e.kind === 'transport') {
+      updateTransport(w, e, edt);
     } else if (e.kind === 'scout') {
       updateScout(w, e, edt);
     } else {
@@ -106,7 +115,7 @@ export function updateEnemies(w, dt) {
     if (hf < 0.6 && Math.random() < (0.6 - hf) * 1.8 * fx.k) fx.smoke(e.x - e.dir * e.r * 0.6, e.y, -e.vx * 0.15, 20, 9 + (1 - hf) * 8, 1.1 + (1 - hf), false, [0.12, 0.1, 0.15]);
     if (hf < 0.35 && Math.random() < 0.6 * fx.k) fx.fire(e.x - e.dir * e.r * 0.35, e.y - 4, -e.vx * 0.1, 30, 8 + (1 - hf) * 8, 0.35);
     // afterburner
-    if (e.kind !== 'bomber' && Math.random() < 0.5 * fx.k) fx.ember(e.x - e.dir * (e.r + 12), e.y, -e.vx * 0.25, (Math.random() - 0.5) * 20, 2.4, 0.3, e.kind === 'scout' ? [0.4, 0.8, 1] : [1, 0.6, 0.25]);
+    if (e.kind !== 'bomber' && e.kind !== 'transport' && Math.random() < 0.5 * fx.k) fx.ember(e.x - e.dir * (e.r + 12), e.y, -e.vx * 0.25, (Math.random() - 0.5) * 20, 2.4, 0.3, e.kind === 'scout' ? [0.4, 0.8, 1] : [1, 0.6, 0.25]);
     // flak cloud tint
     if (e.inCloud > 0 && Math.random() < 0.25) fx.sparks(e.x + (Math.random() - 0.5) * e.r, e.y + (Math.random() - 0.5) * e.r, 0, 1, 2, 160, [1, 0.5, 0.2], 3);
   }
@@ -296,6 +305,9 @@ export function drawEnemies(w, L0, LA) {
     if (e.kind === 'part' || Math.abs(e.x - cam.x) > cam.halfW + 200) continue;
     const n0 = L0.n, nA = LA.n;
     if (e.kind === 'bomber') drawBomber(w, e, L0, LA);
+    else if (e.kind === 'transport') drawTransport(w, e, L0, LA);
+    else if (e.kind === 'para') drawPara(w, e, L0, LA);
+    else if (e.kind === 'turret') drawTurret(w, e, L0, LA);
     else if (e.kind === 'scout') drawScout(w, e, L0, LA);
     else drawDiver(w, e, L0, LA);
     if (w.night) w.night.shade(e, L0, n0, LA, nA);

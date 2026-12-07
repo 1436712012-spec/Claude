@@ -21,6 +21,13 @@ export function damageEnemy(w, e, dmg, hx, hy, o = {}) {
 
 export function killEnemy(w, e, chain = false, hx = e.x, hy = e.y) {
   const fx = w.fx;
+  if (e.kind === 'para' || e.kind === 'turret') {
+    e.state = 'dying'; e.dead = true;
+    fx.explosion(e.x, e.y, e.kind === 'turret' ? 1.0 : 0.3, { debris: e.kind === 'turret' });
+    if (e.kind === 'para' && e.phase === 'fall') fx.text(e.x, e.y + 30, '击落', '#ffd27a', 16, 0.8);
+    w.sfx('explosion', e.x, { size: e.kind === 'turret' ? 0.9 : 0.3 });
+    registerKill(w, e, chain); return;
+  }
   if (e.kind === 'part') { e.state = 'dying'; fx.stop(6); w.sfx('explosion', e.x, { size: 1.6 }); registerKill(w, e, chain); return; }
   e.state = 'dying'; e.t = 0;
   e.spin = (Math.random() < 0.5 ? -1 : 1) * (1.6 + Math.random() * 2.4) * (e.kind === 'bomber' ? 0.6 : 1.3);
