@@ -270,7 +270,7 @@ export function buildWorld(scene) {
     if (pathDist(x, z) < 1.5 || heightAt(x, z) < 1) continue; tufts.push([x, heightAt(x, z), z]);
     tCol.push(new THREE.Color().setHSL(.26 + Math.random() * .06, .55, .38 + Math.random() * .15));
   }
-  scene.add(instanced(new THREE.ConeGeometry(.1, .55, 3), M('#ffffff', { roughness: 1 }), tufts.map(([x, y, z]) => o => { o.position.set(x, y + .2, z); o.rotation.set(rnd(-.3, .3), Math.random() * 3, rnd(-.3, .3)); o.scale.setScalar(rnd(.7, 1.4)); }), { shadow: false, colors: tCol }));
+  scene.add(instanced(new THREE.ConeGeometry(.06, .34, 3), M('#ffffff', { roughness: 1 }), tufts.map(([x, y, z]) => o => { o.position.set(x, y + .12, z); o.rotation.set(rnd(-.3, .3), Math.random() * 3, rnd(-.3, .3)); o.scale.setScalar(rnd(.7, 1.4)); }), { shadow: false, colors: tCol }));
 
   // 远方：从海里长出来的高楼
   const winTex = canvasTex(64, 128, (g) => {
