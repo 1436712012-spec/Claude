@@ -384,7 +384,7 @@ export class Hud {
     const n = list.length, sz = 40, gap = 8, total = n * sz + (n - 1) * gap;
     const x0 = W / 2 - total / 2, y = H - 114;
     list.forEach((st, i) => {
-      const d = DEFS[st.id], x = x0 + i * (sz + gap), col = this.rgb(d.col);
+      const d0 = DEFS[st.id], d = st.evo && d0.evo ? { ...d0, glyph: d0.evo.glyph, col: [1, 0.78, 0.35] } : d0, x = x0 + i * (sz + gap), col = this.rgb(d.col);
       const rdy = g.arms.ready(st);
       ctx.fillStyle = 'rgba(8,10,30,0.72)'; this.rrect(x, y, sz, sz, 8); ctx.fill();
       ctx.save(); this.rrect(x, y, sz, sz, 8); ctx.clip();
@@ -413,7 +413,7 @@ export class Hud {
     const x0 = W / 2 - (n * cw + (n - 1) * gap) / 2, y0 = H / 2 - ch / 2 + 22 + (1 - e) * 60;
     this.cards = [];
     g.offer.forEach((o, i) => {
-      const d = DEFS[o.id], x = x0 + i * (cw + gap), y = y0;
+      const d0 = DEFS[o.id], d = o.evo ? { ...d0, name: d0.evo.name, glyph: d0.evo.glyph, desc: d0.evo.desc, stat: () => d0.evo.stat, col: [1, 0.78, 0.35] } : d0, x = x0 + i * (cw + gap), y = y0;
       const col = this.rgb(d.col), colA = (a) => this.rgb(d.col, a);
       const hover = !this.touch && input.mx >= x * sp && input.mx <= (x + cw) * sp && input.my >= y * sp && input.my <= (y + ch) * sp;
       this.cards.push({ x: x * sp, y: y * sp, w: cw * sp, h: ch * sp });
@@ -433,7 +433,7 @@ export class Hud {
       this.glowText(d.glyph, cx, cy + 2, 46, col, 'center', 900, 16);
       // tag
       ctx.globalAlpha = e;
-      this.glowText(o.lv === 0 ? 'NEW · 新武器' : `LV ${o.lv} → ${o.lv + 1}`, x + 16, y + 22, 13, o.lv === 0 ? '#7af0ff' : '#ffb347', 'left', 800, 6, 1);
+      this.glowText(o.evo ? 'EVOLVE · 进化 ← ' + d0.name : o.lv === 0 ? 'NEW · 新武器' : `LV ${o.lv} → ${o.lv + 1}`, x + 16, y + 22, 13, o.evo ? '#ffd27a' : o.lv === 0 ? '#7af0ff' : '#ffb347', 'left', 800, 6, 1);
       this.glowText(d.name, cx, y + 170, 22, '#fff', 'center', 800, 10, 2);
       ctx.font = `500 14px ${FONT}`;
       const lines = this.wrap(d.desc, cw - 40);

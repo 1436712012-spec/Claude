@@ -112,10 +112,10 @@ export class Game {
   }
   choose(i) {
     if (this.state !== 'pick' || !this.offer || !this.offer[i]) return;
-    const id = this.offer[i].id;
-    const s = this.arms.add(id);
-    const d = DEFS[id];
-    this.fx.text(this.tank.x, this.tank.y + 170, (s.lv === 1 ? '获得 ' : '升级 ') + d.name + ' Lv' + s.lv, '#fff', 28, 1.8);
+    const o = this.offer[i], id = o.id, d = DEFS[id];
+    let s;
+    if (o.evo) { s = this.arms.by[id]; s.evo = true; this.fx.text(this.tank.x, this.tank.y + 170, '进化 · ' + d.evo.name, '#ffd27a', 34, 2.2); this.fx.shock(this.tank.x, this.tank.y + 60, 500, 0.05, 0.8); }
+    else { s = this.arms.add(id); this.fx.text(this.tank.x, this.tank.y + 170, (s.lv === 1 ? '获得 ' : '升级 ') + d.name + ' Lv' + s.lv, '#fff', 28, 1.8); }
     this.fx.ring(this.tank.x, this.tank.y + 50, 10, 200, 5, 0.6, d.col, 3);
     this.fx.light(this.tank.x, this.tank.y + 60, 80, 400, d.col, 5, 0.5);
     this.sfx('cardPick', this.tank.x, {});
@@ -229,8 +229,8 @@ export class Game {
   }
   _botPick() {
     const offer = this.arms.offer(this.rng, 3);
-    const o = offer.find((x) => !DEFS[x.id].passive) || offer[0];
-    if (o) this.arms.add(o.id);
+    const o = offer.find((x) => x.evo) || offer.find((x) => !DEFS[x.id].passive) || offer[0];
+    if (o && o.evo) this.arms.by[o.id].evo = true; else if (o) this.arms.add(o.id);
   }
   _win() {
     this.wave.state = 'idle';

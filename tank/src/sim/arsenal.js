@@ -78,6 +78,21 @@ function buildBolt(pts) {
   }
   return { main, branches };
 }
+function skyBolt(w, s, x, y) {
+  const fx = w.fx, top = w.camera.y + w.camera.halfH + 60;
+  const pts = [[x + rr(-80, 80), top], [x + rr(-30, 30), (top + y) / 2], [x, y]];
+  s.bolts.push({ pts, age: 0, life: 0.5, regen: 0, poly: buildBolt(pts), big: true });
+  for (const e of w.enemies) {
+    if (e.state === 'dying') continue;
+    const d = Math.hypot(e.x - x, e.y - y);
+    if (d < 140 + e.r) { damageEnemy(w, e, 90 * (1 - 0.4 * d / 140), e.x, e.y, { stop: 3, sparks: 20, color: [0.6, 0.9, 1] }); e.stun = 1.2; }
+  }
+  fx.light(x, y, 300, 1600, [0.6, 0.8, 1], 6, 0.3);
+  fx.shock(x, y, 260, 0.04, 0.5);
+  fx.glow(x, y, 60, 0.2, [0.7, 0.9, 1], 2.5);
+  fx.addTrauma(0.3); fx.pulse(0.03, 0.004, 0.03);
+  w.sfx('zap', x, { n: 6 }); w.sfx('explosion', x, { size: 1.2 });
+}
 function polyDraw(LA, poly, thick, soft, col, inten) {
   for (let i = 0; i < poly.length - 1; i++) LA.glowLine(poly[i][0], poly[i][1], poly[i + 1][0], poly[i + 1][1], thick, soft, col, inten);
 }
@@ -114,15 +129,26 @@ export const DEFS = {
     name: '特斯拉电弧', glyph: '电', col: [0.45, 0.85, 1], max: 5,
     desc: '电弧在敌机之间连锁跳跃，并使其短暂麻痹',
     stat: (lv) => `${3 + lv} 次连锁 · 伤害 ${Math.round(24 * (1 + 0.22 * (lv - 1)))} · 间隔 ${(1.75 - 0.17 * lv).toFixed(1)}s`,
-    init(s) { s.cd = 1.2; s.bolts = []; s.charge = 0; },
+    evo: { name: '雷暴', glyph: '雷', desc: '除连锁闪电外，每 2.6 秒召唤一道天雷劈向敌群，照亮全场并造成范围伤害', stat: '天雷伤害 90 · 半径 140 · 麻痹 1.2s' },
+    init(s) { s.cd = 1.2; s.bolts = []; s.charge = 0; s.stormT = 2; },
     update(w, s, dt, rate) {
       s.cd -= dt * rate;
       for (const b of s.bolts) { b.age += dt; b.regen -= dt; if (b.regen <= 0) { b.regen = 0.045; b.poly = buildBolt(b.pts); } }
       s.bolts = s.bolts.filter((b) => b.age < b.life);
       const t = w.tank, from = t.T(-26, 74);
       s.charge = Math.max(0, 1 - s.cd / 0.6);
+      if (s.evo) {
+        s.stormT -= dt * rate;
+        if (s.stormT <= 0) {
+          const c = cluster(w, w.camera.x, w.camera.y, w.camera.halfW * 1.1, 160);
+          if (c) { s.stormT = 2.6; skyBolt(w, s, c.x, c.y); } else s.stormT = 0.3;
+        }
+      }
       if (s.cd > 0) return;
-      const first = nearest(w, from.x, from.y, 540 + 40 * s.lv);
+      // combo: an active gravity well becomes the first node of the chain and turns into an EM vortex
+      const gw = w.arms.by.gravity && w.arms.by.gravity.wells.find((g) => Math.hypot(g.x - from.x, g.y - from.y) < 720);
+      let first = gw ? (nearest(w, gw.x, gw.y, gw.r * 1.7) || nearest(w, from.x, from.y, 540 + 40 * s.lv)) : nearest(w, from.x, from.y, 540 + 40 * s.lv);
+      if (gw && !first) first = null;
       if (!first) { s.cd = 0.15; return; }
       s.cd = 1.75 - 0.17 * s.lv;
       const hit = new Set([first.id]), chain = [first];
@@ -133,6 +159,11 @@ export const DEFS = {
         hit.add(nx.id); chain.push(nx); cur = nx;
       }
       const pts = [[from.x, from.y]];
+      if (gw) {
+        pts.push([gw.x, gw.y]);
+        if (!(gw.charged > 0)) w.fx.text(gw.x, gw.y + 90, '组合技 · 电磁漩涡', '#7af0ff', 26, 1.5);
+        gw.charged = 3.2;
+      }
       const dmg0 = 24 * (1 + 0.22 * (s.lv - 1));
       chain.forEach((e, j) => {
         pts.push([e.x, e.y]);
@@ -169,10 +200,10 @@ export const DEFS = {
         }
       }
       for (const b of s.bolts) {
-        const f = 1 - b.age / b.life, fl = 0.65 + 0.35 * Math.random();
+        const f = 1 - b.age / b.life, fl = 0.65 + 0.35 * Math.random(), big = b.big ? 2 : 1;
         for (const m of b.poly.main) {
-          polyDraw(LA, m, 2.2, 6, [0.2, 0.6, 1, 1], 0.7 * f * fl);
-          polyDraw(LA, m, 0.8, 2.2, [0.85, 1, 1, 1], 3.0 * f * fl);
+          polyDraw(LA, m, 2.2 * big, 6 * big, [0.2, 0.6, 1, 1], 0.7 * f * fl);
+          polyDraw(LA, m, 0.8 * big, 2.2, [0.85, 1, 1, 1], 3.0 * f * fl);
         }
         for (const br of b.poly.branches) polyDraw(LA, br, 0.6, 2.2, [0.5, 0.85, 1, 1], 1.3 * f * fl);
       }
@@ -184,6 +215,7 @@ export const DEFS = {
     name: '磁轨炮', glyph: '轨', col: [0.75, 0.9, 1], max: 5,
     desc: '蓄力后发射贯穿整条直线的光束，击穿线上所有敌机',
     stat: (lv) => `伤害 ${95 + 30 * (lv - 1)} · 间隔 ${(7.4 - 0.7 * lv).toFixed(1)}s`,
+    evo: { name: '三叉磁轨', glyph: '叉', desc: '每次同时射出三道扇形贯穿光束，蓄力更快', stat: '3 道光束 · 每道伤害 215 · 间隔 4.5s' },
     init(s) { s.cd = 3; s.state = 'idle'; s.ct = 0; s.ang = 0; s.beams = []; },
     muzzle(w) { return w.tank.T(12, 64); },
     update(w, s, dt, rate) {
@@ -205,6 +237,9 @@ export const DEFS = {
             const { d, t: tt } = segDist(o.x, o.y, from.x, from.y, from.x + Math.cos(ang) * 2400, from.y + Math.sin(ang) * 2400);
             if (d < o.r + 14 && tt > 0) wt += o.kind === 'bomber' ? 2 : 1;
           }
+          // prefer lines that pass through a gravity well (combo)
+          const gv = w.arms.by.gravity;
+          if (gv) for (const g of gv.wells) if (segDist(g.x, g.y, from.x, from.y, from.x + Math.cos(ang) * 2400, from.y + Math.sin(ang) * 2400).d < 60) wt += 3;
           if (wt > bw) { bw = wt; best = e; }
         }
         if (!best) { s.cd = 0.2; return; }
@@ -223,13 +258,24 @@ export const DEFS = {
           const a = rr(0, TAU), r = rr(30, 70);
           w.fx.ember(from.x + Math.cos(a) * r, from.y + Math.sin(a) * r, -Math.cos(a) * r / 0.2, -Math.sin(a) * r / 0.2, 2.4, 0.2, [0.6, 0.9, 1]);
         }
-        if (s.ct >= 0.8 - 0.07 * s.lv) this.fire(w, s, from);
+        if (s.ct >= (s.evo ? 0.4 : 0.8 - 0.07 * s.lv)) this.fire(w, s, from);
       }
     },
     fire(w, s, from) {
-      const t = w.tank, T = w.terrain, fx = w.fx;
-      s.state = 'idle'; s.cd = 7.4 - 0.7 * s.lv;
-      const dx = Math.cos(s.ang), dy = Math.sin(s.ang);
+      const t = w.tank;
+      s.state = 'idle'; s.cd = s.evo ? 4.5 : 7.4 - 0.7 * s.lv;
+      const angs = s.evo ? [s.ang - 0.13, s.ang, s.ang + 0.13] : [s.ang];
+      let hits = 0;
+      for (const a of angs) hits += this.beam(w, s, from, a);
+      const fx = w.fx;
+      fx.addTrauma(0.5); fx.stop(5 + Math.min(4, hits)); fx.slow(0.22, 0.3); fx.pulse(0.05, 0.006, 0.02);
+      fx.zoomPunch = Math.max(fx.zoomPunch, 0.5);
+      t.vx -= Math.cos(s.ang) * 170; t.recoil = Math.max(t.recoil, 9);
+      w.sfx('rail', t.x, {});
+    },
+    beam(w, s, from, ang) {
+      const T = w.terrain, fx = w.fx;
+      const dx = Math.cos(ang), dy = Math.sin(ang);
       let L = 2400, hitGround = false;
       for (let d = 30; d < 2400; d += 18) {
         const x = from.x + dx * d, y = from.y + dy * d;
@@ -237,29 +283,34 @@ export const DEFS = {
         if (y < T.heightAt(x)) { L = d; hitGround = true; break; }
       }
       const x1 = from.x + dx * L, y1 = from.y + dy * L;
-      const dmg = 95 + 30 * (s.lv - 1);
+      let dmg = s.evo ? 215 : 95 + 30 * (s.lv - 1);
+      // combo: the beam pierces a gravity well -> instant double-strength collapse
+      const gv = w.arms.by.gravity;
+      if (gv) for (const g of gv.wells) {
+        if (!g.combo && segDist(g.x, g.y, from.x, from.y, x1, y1).d < 70) {
+          g.combo = true; g.age = g.life; dmg *= 1.5;
+          fx.text(g.x, g.y + 100, '组合技 · 奇点贯穿', '#d9a8ff', 28, 1.6);
+        }
+      }
       let hits = 0;
       for (const e of w.enemies) {
         if (e.state === 'dying') continue;
         const { d, t: tt } = segDist(e.x, e.y, from.x, from.y, x1, y1);
         if (d < e.r + 10 && tt >= 0) { hits++; damageEnemy(w, e, dmg, e.x, e.y, { stop: 0, sparks: 24, color: [0.7, 0.95, 1] }); e.stun = 1.2; fx.glow(e.x, e.y, 30, 0.16, [0.7, 0.95, 1], 1.8); }
       }
-      s.beams.push({ x0: from.x, y0: from.y, x1, y1, ang: s.ang, age: 0, life: 0.6 });
+      s.beams.push({ x0: from.x, y0: from.y, x1, y1, ang, age: 0, life: 0.6 });
       // refraction streaks along the path + sparks
       for (let i = 1; i <= 4; i++) fx.shock(from.x + dx * L * i / 5, from.y + dy * L * i / 5, 110, 0.02, 0.5);
       const n = Math.min(70, Math.floor(L / 30));
       for (let i = 0; i < n; i++) {
-        const d = (i + Math.random()) * L / n, px = from.x + dx * d, py = from.y + dy * d, a = s.ang + Math.PI / 2 * (Math.random() < 0.5 ? 1 : -1) + rr(-0.5, 0.5);
+        const d = (i + Math.random()) * L / n, px = from.x + dx * d, py = from.y + dy * d, a = ang + Math.PI / 2 * (Math.random() < 0.5 ? 1 : -1) + rr(-0.5, 0.5);
         fx.P.emit(px, py, Math.cos(a) * rr(80, 420), Math.sin(a) * rr(80, 420), rr(0.3, 0.9), rr(1.8, 2.8), 0, 0.5, 0.85, 1.0);
       }
-      fx.glow(from.x + dx * 20, from.y + dy * 20, 60, 0.14, [0.6, 0.9, 1], 1.8, SH.RBOX, s.ang, 10);
+      fx.glow(from.x + dx * 20, from.y + dy * 20, 60, 0.14, [0.6, 0.9, 1], 1.8, SH.RBOX, ang, 10);
       fx.ring(from.x, from.y, 8, 130, 3, 0.3, [0.5, 0.85, 1], 1.4);
       fx.light(from.x, from.y, 60, 380, [0.5, 0.85, 1], 5, 0.25);
       if (hitGround) { fx.explosion(x1, y1 + 4, 0.9, { plasma: true }); T.crater(x1, 28, 14); fx.dust(x1, y1, 30, 40, 260); }
-      fx.addTrauma(0.5); fx.stop(5 + Math.min(4, hits)); fx.slow(0.22, 0.3); fx.pulse(0.05, 0.006, 0.02);
-      fx.zoomPunch = Math.max(fx.zoomPunch, 0.5);
-      t.vx -= Math.cos(s.ang) * 170; t.recoil = Math.max(t.recoil, 9);
-      w.sfx('rail', t.x, {});
+      return hits;
     },
     draw(w, s, L0, L1, LA) {
       const from = this.muzzle(w);
@@ -347,13 +398,28 @@ export const DEFS = {
             if (Math.hypot(e.x - g.x, e.y - g.y) < g.r) damageEnemy(w, e, (16 + 7 * s.lv) * 0.25 * (Math.random() < 0.15 ? 3 : 1), e.x, e.y, { stop: 0, sparks: 3, color: [0.8, 0.5, 1], noOD: false });
           }
         }
+        if (g.charged > 0) {
+          g.charged -= dt; g.arcT = (g.arcT || 0) - dt;
+          if (g.arcT <= 0) {
+            g.arcT = 0.28; g.arcs = [];
+            for (const e of w.enemies) {
+              if (e.state === 'dying' || Math.hypot(e.x - g.x, e.y - g.y) > g.r * 1.25) continue;
+              damageEnemy(w, e, 12, e.x, e.y, { stop: 0, sparks: 5, color: [0.5, 0.9, 1] }); e.stun = Math.max(e.stun || 0, 0.5);
+              g.arcs.push(jagged(g.x, g.y, e.x, e.y, 3, 0.3));
+            }
+            for (let q = 0; q < 3; q++) { const a = rr(0, TAU), L = rr(30, g.r * 0.8); g.arcs.push(jagged(g.x, g.y, g.x + Math.cos(a) * L, g.y + Math.sin(a) * L * 0.6, 3, 0.3)); }
+            if (g.arcs.length > 3) w.sfx('zap', g.x, { n: 2 });
+          }
+        } else g.arcs = null;
         if (Math.random() < 0.3) w.sfx('gravityHum', g.x, {});
         if (g.age >= g.life) {
           fx.explosion(g.x, g.y, 1.6, { plasma: true });
           fx.shock(g.x, g.y, g.r * 2.2, 0.06, 0.7);
           fx.ring(g.x, g.y, 10, g.r * 1.5, 6, 0.6, [0.8, 0.5, 1], 4);
           fx.pulse(0.08, 0.006, 0.04); fx.slow(0.25, 0.35); fx.stop(5); fx.addTrauma(0.4);
-          splash(w, g.x, g.y, g.r * 1.1, 70 + 25 * s.lv, { stop: 0 });
+          const cm = g.combo ? 2 : 1;
+          splash(w, g.x, g.y, g.r * 1.1 * (g.combo ? 1.3 : 1), (70 + 25 * s.lv) * cm, { stop: 0 });
+          if (g.combo) { fx.shock(g.x, g.y, g.r * 3, 0.08, 0.8); fx.ring(g.x, g.y, 10, g.r * 2.2, 8, 0.7, [0.85, 0.6, 1], 3); }
           w.sfx('explosion', g.x, { size: 1.6 });
           s.wells.splice(i, 1);
         }
@@ -388,6 +454,7 @@ export const DEFS = {
         LA.push(g.x, g.y, R * 0.68, 1.2, 0, 0, SH.RING, 2.2, 1, 0.7, 0.85, 1, 2.2 * k, 3, 0, 0);
         LA.push(g.x, g.y, g.r * 0.62 * k, 1.5, 0, 0, SH.RING, 5, 0.5, 0.35, 1, 1, 0.5 + 0.2 * Math.sin(g.spin * 6), 3, 0, 0);
         LA.glowDot(g.x, g.y, R * 1.0, 30, [0.5, 0.3, 1, 1], 0.25 * k);
+        if (g.arcs) for (const a of g.arcs) { polyDraw(LA, a, 1.6, 4, [0.3, 0.75, 1, 1], 0.9); polyDraw(LA, a, 0.6, 1.5, [0.9, 1, 1, 1], 2.2); }
       }
     },
   },
@@ -666,64 +733,85 @@ export const DEFS = {
     name: '轨道离子炮', glyph: '离', col: [0.6, 0.85, 1], max: 5,
     desc: '锁定敌群后，一道光柱从天而降。3 级起光柱会横扫',
     stat: (lv) => `伤害 ${150 + 30 * lv} · 光柱半径 ${62 + 8 * lv} · 间隔 ${(16 - 1.2 * lv).toFixed(1)}s`,
-    init(s) { s.cd = 5; s.mark = null; s.beam = null; },
+    evo: { name: '天罚', glyph: '罚', desc: '一次锁定最多 3 个敌群，三道更宽的光柱接连落下并全部横扫；冷却缩短到 9 秒', stat: '3 连击 · 每道伤害 330 · 半径 110 · 间隔 9s' },
+    init(s) { s.cd = 5; s.marks = []; s.beams = []; },
     update(w, s, dt, rate) {
-      const fx = w.fx, T = w.terrain;
+      const fx = w.fx, T = w.terrain, cam = w.camera;
       s.cd -= dt * rate;
-      if (!s.mark && !s.beam && s.cd <= 0) {
-        const c = cluster(w, w.camera.x, w.camera.y, w.camera.halfW * 1.1, 200);
-        if (c && (c.n >= 2 || c.score >= 2)) { s.mark = { x: c.x, y: c.y, t: 0, delay: 1.25 }; s.cd = 16 - 1.2 * s.lv; w.sfx('ionMark', c.x, {}); } else s.cd = 0.4;
+      if (!s.marks.length && !s.beams.length && s.cd <= 0) {
+        const c = cluster(w, cam.x, cam.y, cam.halfW * 1.1, 200);
+        if (c && (c.n >= 2 || c.score >= 2 || s.evo)) {
+          const targets = [c];
+          if (s.evo) {
+            for (let k = 0; k < 2; k++) {
+              let best = null, bd = 0;
+              for (const e of w.enemies) {
+                if (!seen(e) || Math.abs(e.x - cam.x) > cam.halfW * 1.1) continue;
+                const dmin = Math.min(...targets.map((q) => Math.abs(q.x - e.x)));
+                if (dmin > bd) { bd = dmin; best = e; }
+              }
+              if (best && bd > 150) targets.push({ x: best.x, y: best.y });
+            }
+          }
+          targets.forEach((q, k) => s.marks.push({ x: q.x, y: q.y, t: -k * 0.38, delay: s.evo ? 1.0 : 1.25 }));
+          s.cd = s.evo ? 9 : 16 - 1.2 * s.lv;
+          w.sfx('ionMark', c.x, {});
+        } else s.cd = 0.4;
       }
-      if (s.mark) {
-        const m = s.mark; m.t += dt;
-        // follow the densest group a little while locking on
+      for (let k = s.marks.length - 1; k >= 0; k--) {
+        const m = s.marks[k]; m.t += dt;
+        if (m.t < 0) continue;
         const c = cluster(w, m.x, m.y, 260, 200);
         if (c && m.t < m.delay * 0.7) { m.x += (c.x - m.x) * Math.min(1, dt * 3); m.y += (c.y - m.y) * Math.min(1, dt * 3); }
         if (m.t >= m.delay) {
-          s.beam = { x: m.x, x0: m.x, age: 0, life: 0.75, r: 62 + 8 * s.lv, sweep: s.lv >= 3 ? 150 + 30 * (s.lv - 3) : 0, dir: Math.random() < 0.5 ? -1 : 1, hit: new Set(), struck: false };
-          s.mark = null;
+          s.beams.push({ x: m.x, x0: m.x, age: 0, life: s.evo ? 0.95 : 0.75, r: s.evo ? 110 : 62 + 8 * s.lv, sweep: s.evo ? 260 : (s.lv >= 3 ? 150 + 30 * (s.lv - 3) : 0), dir: Math.random() < 0.5 ? -1 : 1, hit: new Set(), struck: false, dmg: s.evo ? 330 : 150 + 30 * s.lv });
+          s.marks.splice(k, 1);
         }
       }
-      if (s.beam) {
-        const b = s.beam; b.age += dt;
+      for (let k = s.beams.length - 1; k >= 0; k--) {
+        const b = s.beams[k]; b.age += dt;
         if (b.sweep) b.x = b.x0 + b.dir * b.sweep * (b.age / b.life - 0.3) * 1.6;
         const gy = T.heightAt(b.x);
         if (!b.struck) {
           b.struck = true;
-          fx.explosion(b.x, gy + 6, 1.3, { plasma: true, trauma: 0.2 });
-          fx.shock(b.x, gy + 30, 360, 0.06, 0.7);
-          fx.ring(b.x, gy + 8, 12, 300, 5, 0.6, [0.5, 0.85, 1], 2.0);
+          fx.explosion(b.x, gy + 6, s.evo ? 1.6 : 1.3, { plasma: true, trauma: 0.2 });
+          fx.shock(b.x, gy + 30, s.evo ? 460 : 360, 0.06, 0.7);
+          fx.ring(b.x, gy + 8, 12, s.evo ? 380 : 300, 5, 0.6, [0.5, 0.85, 1], 2.0);
           fx.dust(b.x, gy, 80, 90, 420);
-          T.crater(b.x, 62, 28);
+          T.crater(b.x, s.evo ? 80 : 62, s.evo ? 34 : 28);
           fx.addTrauma(0.55); fx.stop(7); fx.slow(0.35, 0.3); fx.pulse(0.05, 0.007, 0.02); fx.zoomPunch = Math.max(fx.zoomPunch, 0.8);
+          if (s.evo && k === 0 && s.beams.length === 1) fx.text(b.x, gy + 300, '天 罚', '#bfe8ff', 40, 1.4);
           w.sfx('ion', b.x, {});
         }
         fx.light(b.x, gy + 100, 80, 560, [0.5, 0.8, 1], 4.5 * (1 - b.age / b.life), 0.1);
         for (const e of w.enemies) {
           if (e.state === 'dying' || b.hit.has(e.id)) continue;
-          if (Math.abs(e.x - b.x) < b.r + e.r * 0.6) { b.hit.add(e.id); damageEnemy(w, e, 150 + 30 * s.lv, e.x, e.y, { stop: 5, sparks: 30, color: [0.7, 0.95, 1] }); e.stun = 1.5; }
+          if (Math.abs(e.x - b.x) < b.r + e.r * 0.6) { b.hit.add(e.id); damageEnemy(w, e, b.dmg, e.x, e.y, { stop: 5, sparks: 30, color: [0.7, 0.95, 1] }); e.stun = 1.5; }
         }
         if (Math.random() < 0.8) fx.P.emit(b.x + rr(-b.r, b.r), gy + 4, rr(-60, 60), rr(200, 700), rr(0.4, 1.0), rr(1.8, 2.8), 0, 0.6, 0.9, 1);
-        if (b.age >= b.life) s.beam = null;
+        if (b.age >= b.life) s.beams.splice(k, 1);
       }
     },
     draw(w, s, L0, L1, LA) {
       const cam = w.camera, T = w.terrain;
-      if (s.mark) {
-        const m = s.mark, k = m.t / m.delay, gy = T.heightAt(m.x);
+      for (const m of s.marks) {
+        if (m.t < 0) continue;
+        const k = m.t / m.delay, gy = T.heightAt(m.x);
         const blink = Math.sin(m.t * (10 + 30 * k)) > 0 ? 1 : 0.35;
-        const R = 54 * (1.25 - 0.55 * k);
-        LA.push(m.x, m.y, R, 1.6, 0, 0, SH.RING, 3, 0.6, 0.9, 1, 1, 2.2 * blink, 3, 0, 0);
+        const R = 54 * (1.25 - 0.55 * k) * (s.evo ? 1.3 : 1);
+        const col = s.evo ? [1, 0.85, 0.5, 1] : [0.6, 0.9, 1, 1];
+        LA.push(m.x, m.y, R, 1.6, 0, 0, SH.RING, 3, col[0], col[1], col[2], 1, 2.2 * blink, 3, 0, 0);
         LA.push(m.x, m.y, R * 0.55, 1.2, 0, 0, SH.RING, 2, 1, 0.4, 0.7, 1, 1.8 * blink, 3, 0, 0);
-        for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + m.t * 2; LA.glowLine(m.x + Math.cos(a) * R * 0.7, m.y + Math.sin(a) * R * 0.7, m.x + Math.cos(a) * R * 1.35, m.y + Math.sin(a) * R * 1.35, 1, 3, [0.7, 0.95, 1, 1], 2 * blink); }
+        for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + m.t * 2; LA.glowLine(m.x + Math.cos(a) * R * 0.7, m.y + Math.sin(a) * R * 0.7, m.x + Math.cos(a) * R * 1.35, m.y + Math.sin(a) * R * 1.35, 1, 3, col, 2 * blink); }
         LA.glowLine(m.x, m.y - R, m.x, gy, 0.5, 3, [0.5, 0.85, 1, 1], 0.5 + 1.2 * k);
         LA.glow(m.x, gy + 3, 40 + 40 * k, 3, 0, 0, SH.ELL, 12, [0.5, 0.85, 1, 1], 0.6 + 1.6 * k);
       }
-      if (s.beam) {
-        const b = s.beam, k = b.age / b.life, gy = T.heightAt(b.x), top = cam.y + cam.halfH + 80;
+      for (const b of s.beams) {
+        const k = b.age / b.life, gy = T.heightAt(b.x), top = cam.y + cam.halfH + 80;
         const grow = Math.min(1, b.age / 0.07), fade = Math.pow(Math.max(0, 1 - k), 1.2);
         const wv = b.r * grow * (0.35 + 0.65 * fade), mid = (top + gy) / 2, hh = (top - gy) / 2;
-        LA.glow(b.x, mid, wv * 1.2, hh, 0, wv * 1.2, SH.RBOX, 16, [0.2, 0.55, 1, 1], 0.65 * fade);
+        const tint = s.evo ? [1, 0.8, 0.45, 1] : [0.2, 0.55, 1, 1];
+        LA.glow(b.x, mid, wv * 1.2, hh, 0, wv * 1.2, SH.RBOX, 16, tint, 0.65 * fade);
         LA.glow(b.x, mid, wv * 0.5, hh, 0, wv * 0.5, SH.RBOX, 7, [0.6, 0.85, 1, 1], 1.5 * fade);
         LA.glow(b.x, mid, wv * 0.2, hh, 0, wv * 0.2, SH.RBOX, 3, [1, 1, 1, 1], 3.6 * fade);
         LA.glowDot(b.x, gy + 8, wv * 0.9, 24, [0.6, 0.88, 1, 1], 1.5 * fade);
@@ -871,7 +959,7 @@ export class Arsenal {
     const pool = [];
     for (const id of ORDER) {
       const d = DEFS[id], lv = this.lv(id);
-      if (lv >= d.max) continue;
+      if (lv >= d.max) { const st = this.by[id]; if (d.evo && st && !st.evo) pool.push({ id, lv, weight: 1.4, evo: true }); continue; }
       if (id === 'flare' && (this.w.wave.n || 1) < 3) continue;
       pool.push({ id, lv, weight: lv === 0 ? 1.5 : (d.passive ? 0.6 : 1) });
     }
