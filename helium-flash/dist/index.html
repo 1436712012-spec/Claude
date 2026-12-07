@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>冰海 · 五千尊</title>
+<meta name="claude:search" content="一部两分钟的实时渲染宽银幕短片，把一段科幻小说情节还原成电影画面：五千人被押上冰海冻成雕像，一小时后太阳氦闪爆发。点击开始即可全屏放映，画面与合成配乐都在浏览器里实时生成。冷蓝近单色的前半段、热成像里逐一熄灭的体温、白闪失明后像相纸一样显影的世界，以及最后的极光与蓝天。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@300;500;700&display=swap" rel="stylesheet">
+<style>
+/*
+VOICE   a cinema, lights down: nothing but the screen, the film speaks, the page whispers
+IDEA    a 2.39:1 projection screen in a dark room; the page is the theatre, not a website
+PICTURE the film itself, edge to edge of the letterbox; the cover is its first frozen frame
+COLOUR  projection black #050607, frost white #dfe6ec, one warm battery amber #ff8a3d
+TYPE    Noto Serif SC light for subtitles and title cards, as on a festival print
+*/
+:root{color-scheme:dark;--bg:#050607;--ink:#dfe6ec;--amber:#ff8a3d;--serif:"Noto Serif SC","Songti SC","STSong","Noto Serif CJK SC","Source Han Serif SC","WenQuanYi Zen Hei",serif}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden}
+body{font:16px/1.55 var(--serif);display:grid;place-items:center;-webkit-font-smoothing:antialiased}
+#stage{position:relative;width:min(100vw,calc(100vh*2.39));aspect-ratio:2.39/1;background:#000;container-type:size;overflow:hidden}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block}
+#subs{position:absolute;inset:0;pointer-events:none}
+.sub{position:absolute;left:50%;transform:translateX(-50%);text-align:center;white-space:nowrap;visibility:hidden;opacity:0;font-weight:300;letter-spacing:.08em}
+.card{top:calc(36cqh + var(--line)*9cqh);font-size:3.7cqh;color:#cfd8e0}
+.mono{bottom:11cqh;font-size:4.3cqh;color:#eef2f5;text-shadow:0 0 1.2cqh #000,0 0 .3cqh #000}
+.time{left:7cqh;transform:none;bottom:9cqh;font-size:3.4cqh;color:#ffd9b8;letter-spacing:.3em;padding-left:2.2cqh;border-left:.25cqh solid var(--amber)}
+.flash{top:27cqh;font-size:6.2cqh;font-weight:500;color:#15181c;letter-spacing:.22em;text-shadow:0 0 2cqh rgba(255,255,255,.85)}
+.title{top:36cqh;font-size:9cqh;font-weight:500;letter-spacing:.35em;color:#fff;text-shadow:0 0 .6cqh rgba(0,15,35,.85),0 0 4cqh rgba(0,20,45,.7)}
+.credit{top:55cqh;font-size:2.6cqh;color:#f2f5f8;letter-spacing:.12em;text-shadow:0 0 .4cqh rgba(0,10,25,.9),0 0 2cqh rgba(0,10,25,.7)}
+#cover{position:absolute;inset:0;display:grid;place-items:center;background:radial-gradient(120% 140% at 50% 120%,#0d1622 0%,#050607 60%);transition:opacity .9s ease}
+#cover.gone{opacity:0;pointer-events:none}
+.cv{display:grid;justify-items:center;gap:2.6cqh;text-align:center;padding:0 6cqh}
+.cv h1{margin:0;font-weight:500;font-size:clamp(28px,11cqh,96px);letter-spacing:.32em;line-height:1.05;padding-left:.32em}
+.cv h1 i{font-style:normal;color:var(--amber);text-shadow:0 0 2cqh rgba(255,138,61,.6)}
+.cv p{margin:0;font-size:clamp(13px,2.9cqh,19px);color:#9aa7b3;letter-spacing:.08em;text-wrap:balance}
+#play{margin-top:1.5cqh;min-height:44px;padding:1.4cqh 4.6cqh;border:1px solid rgba(255,138,61,.7);border-radius:999px;background:rgba(255,138,61,.08);color:#ffe6d2;font:500 clamp(15px,3.2cqh,20px)/1 var(--serif);letter-spacing:.3em;cursor:pointer;opacity:.35;pointer-events:none;transition:background .3s,opacity .6s}
+body.ready #play{opacity:1;pointer-events:auto}
+#play:hover,#play:focus-visible{background:rgba(255,138,61,.2);outline:none;box-shadow:0 0 0 3px rgba(255,138,61,.35)}
+#status{min-height:1.5em;font-size:clamp(13px,2.4cqh,15px);color:#6f7c88;letter-spacing:.1em}
+#bar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:12px;padding:0 14px 10px;opacity:0;transition:opacity .4s;pointer-events:none}
+body.ui.playing #bar,body.paused #bar,body.ended #bar{opacity:1;pointer-events:auto}
+#bar button{min-width:44px;min-height:44px;border:0;border-radius:50%;background:rgba(5,6,7,.55);color:var(--ink);font:16px/1 var(--serif);cursor:pointer}
+#bar button:focus-visible{outline:2px solid var(--amber)}
+#prog{flex:1;height:2px;background:rgba(223,230,236,.18);overflow:hidden;border-radius:2px}
+#prog i{display:block;height:100%;background:var(--amber);transform-origin:left;transform:scaleX(0)}
+#again{display:none}
+body.ended #again{display:inline-block}
+body.ended #pp{display:none}
+#end{position:absolute;inset:auto 0 18cqh 0;display:none;justify-content:center}
+body.render #cover,body.render #bar{display:none}
+@media (max-width:600px){.cv h1{letter-spacing:.18em}}
+@media (prefers-reduced-motion:reduce){#cover{transition:none}}
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="gl"></canvas>
+  <div id="subs"></div>
+  <div id="cover">
+    <div class="cv">
+      <h1>冰海<i>·</i>五千尊</h1>
+      <p>据刘慈欣《流浪地球》第三章“叛乱”结尾改编 · 实时渲染短片 · 2 分钟</p>
+      <p>画面与声音都在浏览器中即时生成，建议戴上耳机，全屏观看</p>
+      <button id="play" type="button">开始放映</button>
+      <div id="status">正在铸造五千尊……</div>
+    </div>
+  </div>
+  <div id="bar">
+    <button id="pp" type="button" aria-label="暂停或继续">❚❚</button>
+    <button id="again" type="button" aria-label="重新放映">↻</button>
+    <div id="prog"><i></i></div>
+    <button id="fs" type="button" aria-label="全屏">⛶</button>
+  </div>
+</div>
+<script src="./app.js"></script>
+</body>
+</html>
