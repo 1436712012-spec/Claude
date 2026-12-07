@@ -262,6 +262,8 @@ uniform vec3 uSunCol;
 uniform float uSunVis, uStars, uMoonVis, uCityLit;
 uniform vec2 uMoonPos;
 uniform vec2 uShakeUv;
+uniform float uCover, uBolt, uBoltX, uDust;
+uniform vec3 uDustCol;
 
 float horizon = 0.40;
 
@@ -362,6 +364,24 @@ void main(){
   vec3 cloudBase = mix(uMid*0.45, uTop*0.6, 0.5);
   col = mix(col, cloudBase + uHorC*(0.25 + clit*1.0) + uSunCol*clit*0.8*uSunVis, cmask*0.78);
 
+  // storm deck: a low ceiling of heavy cloud, lit from inside by lightning
+  if(uCover > 0.001){
+    vec2 dp = vec2(uv.x*uView.x*0.0011 + uCamX*0.00005 + uTime*0.012, y*3.0);
+    float d1 = fbm(dp*vec2(1.0, 2.2));
+    float d2 = fbm(dp*vec2(1.0, 2.2) + vec2(0.04, 0.07));
+    float deck = smoothstep(0.28, 0.6, d1 + (y - horizon - 0.12)*0.9) * smoothstep(horizon - 0.02, horizon + 0.12, y);
+    float relief = clamp((d1 - d2)*9.0 + 0.5, 0.0, 1.0);
+    // a night storm deck reads by the city glow on its belly and a cold sheen on its ridges
+    float belly = exp(-max(y - horizon, 0.0)*3.2);
+    vec3 deckCol = uTop*0.5 + uMid*0.22 + vec3(0.014, 0.014, 0.026)
+                 + (uHorC*0.5 + vec3(0.05, 0.02, 0.05)) * belly * (0.35 + 0.65*(1.0 - relief))
+                 + vec3(0.03, 0.035, 0.06) * smoothstep(0.55, 0.95, relief);
+    float bx = exp(-abs(uv.x - uBoltX)*3.2);
+    vec3 boltL = vec3(0.55, 0.62, 1.0) * uBolt * (0.25 + 2.2*bx) * (0.35 + 0.9*relief);
+    col = mix(col, deckCol + boltL, deck*uCover*0.94);
+    col += vec3(0.4, 0.45, 0.8) * uBolt * uCover * 0.18 * smoothstep(horizon, horizon + 0.4, y);
+  }
+
   // far layers (back to front)
   vec3 far = uTop*0.35 + uMid*0.12;
   col = layerMountain(col, uv, 0.02, -0.01, 0.09, 0.0042, 0.88, 3.0, far*0.6);
@@ -373,6 +393,12 @@ void main(){
 
   // low haze above the horizon line
   col += uHorC * 0.25 * exp(-max(y - horizon, 0.0)*14.0) * smoothstep(horizon - 0.12, horizon, y) * 0.6;
+  // sandstorm: the far city drowns in moving dust
+  if(uDust > 0.001){
+    vec2 q = vec2(uv.x*uView.x*0.002 + uCamX*0.0001 - uTime*0.09, y*4.0);
+    float dn = fbm(q) ;
+    col = mix(col, uDustCol*(0.75 + 0.6*dn), uDust*clamp(0.55 + 0.35*dn - (y - horizon)*0.3, 0.0, 0.88));
+  }
   col += (hash21(uv*uView*0.5 + uTime) - 0.5) * 0.004;
   o = vec4(col, 1.0);
 }
@@ -401,6 +427,7 @@ out vec4 o;
 uniform float uPx;    // world units per pixel
 uniform float uTime;
 uniform vec3 uRimA, uRimB;
+uniform float uWet;
 void main(){
   float edge = smoothstep(0.0, uPx*1.2, vDepth);
   vec3 n = normalize(vec3(-vSlope*1.1, 1.0, 0.55));
@@ -416,7 +443,24 @@ void main(){
   float dim = exp(-vDepth/70.0);
   vec3 col = soil * mix(uAmbG, uAmbS, n.y*0.5 + 0.5) * 0.9;
   col += soil * uSunCol * max(dot(n, normalize(vec3(uSunDir, 0.4))), 0.0) * 0.4 * dim;
-  col += pointLights(wp, n, soil*1.6, 0.0, 18.0) * dim;
+  col += pointLights(wp, n, soil*1.6, uWet*1.2, 40.0) * dim;
+  // wet ground: every light leaves a rippling neon streak on the soaked topsoil
+  if(uWet > 0.001){
+    float gy = vW.y + vDepth;
+    vec3 refl = vec3(0.0);
+    for(int i=0;i<MAXL;i++){
+      if(i >= uNL) break;
+      float hL = uLP[i].y - gy;
+      float r = uLP[i].w;
+      if(hL < -30.0 || hL > r*1.6) continue;
+      float dx = abs(vW.x - uLP[i].x);
+      float wdt = 5.0 + max(hL, 0.0)*0.07;
+      refl += uLC[i].rgb * exp(-dx/wdt) * clamp(1.0 - hL/(r*1.6), 0.0, 1.0);
+    }
+    float rip = 0.6 + 0.4*sin(vDepth*1.1 - uTime*8.0 + vW.x*0.07)*sin(vW.x*0.27 + uTime*2.3);
+    col += refl * exp(-vDepth/30.0) * rip * uWet * 0.55;
+    col += uHor * uWet * 0.2 * exp(-vDepth/5.0);
+  }
   // neon rim along the ridge
   float pulse = 0.85 + 0.15*sin(uTime*1.3 + vW.x*0.01);
   vec3 rimCol = mix(uRimA, uRimB, 0.5 + 0.5*sin(vW.x*0.0021 + 1.0));
@@ -675,8 +719,32 @@ uniform vec2 uSun;
 uniform vec4 uShock[16];
 uniform int uNS;
 uniform vec3 uGradeLift, uGradeGain;
+uniform float uRain, uDust, uCamU, uWindS, uBoltF;
+uniform vec3 uDustCol;
 
 float hash21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7)))*43758.5453); }
+float vnoise(vec2 p){
+  vec2 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f);
+  float a = hash21(i), b = hash21(i + vec2(1.0, 0.0)), c = hash21(i + vec2(0.0, 1.0)), d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+// one layer of falling streaks: columns of drops, each column a random phase; slanted by the wind
+float rainLayer(vec2 uv, float cols, float speed, float period, float len, float slant, float seed, float dens){
+  vec2 p = vec2((uv.x + uCamU*(0.6 + cols*0.003))*(uRes.x/uRes.y), uv.y);
+  p.x += p.y*slant;
+  p *= cols;
+  float cx = floor(p.x);
+  float r1 = hash21(vec2(cx, seed));
+  float yy = p.y + uTime*speed*(0.85 + 0.3*r1) + r1*period*3.0;
+  float cell = floor(yy/period);
+  float r2 = hash21(vec2(cx + seed, cell));
+  float fy = fract(yy/period)*period;
+  float on = step(fy, len) * step(1.0 - dens, r2);
+  float fx = fract(p.x) - 0.5 + (r2 - 0.5)*0.6;
+  float fw = max(fwidth(p.x), 1e-4);
+  float line = 1.0 - smoothstep(0.0, fw*1.1, abs(fx));
+  return on * line * (1.0 - 0.6*fy/len);
+}
 
 vec2 distortUV(vec2 uv){
   float asp = uRes.x/uRes.y;
@@ -726,6 +794,25 @@ void main(){
       w *= 0.93;
     }
     col += acc * (uRay/24.0);
+  }
+  // rain: thin streaks that glint wherever the scene is bright (searchlight, explosions, lightning)
+  if(uRain > 0.001){
+    float sl = -uWindS*0.18;
+    float R = rainLayer(vUv, 60.0, 130.0, 9.0, 3.4, sl, 1.0, 0.55*uRain) * 1.0
+            + rainLayer(vUv, 120.0, 230.0, 10.0, 4.5, sl*0.8, 7.0, 0.6*uRain) * 0.6
+            + rainLayer(vUv, 210.0, 330.0, 9.0, 4.0, sl*0.6, 13.0, 0.7*uRain) * 0.35;
+    float lumS = min(dot(col, vec3(0.3, 0.55, 0.15)), 4.0);
+    col += vec3(0.55, 0.65, 0.9) * R * (0.035 + 0.42*lumS + 0.9*uBoltF) * min(uRain*1.4, 1.0);
+  }
+  // sandstorm: drifting sheets and fast low streaks of dust over everything
+  if(uDust > 0.001){
+    float asp = uRes.x/uRes.y;
+    vec2 dp = vec2((vUv.x + uCamU)*asp*2.0 - uTime*0.5*uWindS, vUv.y*2.6);
+    float n1 = vnoise(dp)*0.6 + vnoise(dp*2.7 + 3.1)*0.4;
+    vec2 sp = vec2((vUv.x + uCamU)*asp*3.0 - uTime*3.2*uWindS, vUv.y*46.0 + 0.6*sin(vUv.x*9.0 + uTime));
+    float st = vnoise(sp)*0.65 + vnoise(sp*vec2(2.3, 1.7) + 5.3)*0.35; // long smooth horizontal wisps
+    float dens = uDust*(0.08 + 0.17*n1 + 0.12*smoothstep(0.6, 0.9, st)) * mix(0.95, 0.75, vUv.y);
+    col = mix(col, uDustCol*(0.7 + 0.7*n1), clamp(dens, 0.0, 0.4));
   }
   col *= uExposure;
   col += uFlash*vec3(1.0, 0.85, 0.7);

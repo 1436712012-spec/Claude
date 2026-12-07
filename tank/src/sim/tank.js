@@ -61,7 +61,8 @@ export class Tank {
     const sl = T.slopeAt(this.x);
     this.slopeCur = damp(this.slopeCur, sl, 8, dt);
     if (dir) maxV *= (1 - 0.3 * clamp(this.slopeCur * dir, 0, 1)) * Math.min(1, 0.35 + Math.abs(dir));
-    if (Math.abs(dir) > 0.05) this.vx += dir * 1700 * dt; else this.vx = approach(this.vx, 0, 1400 * dt);
+    const wet = w.weather ? w.weather.rain : 0; // wet ground: slower to grip, long slides
+    if (Math.abs(dir) > 0.05) this.vx += dir * 1700 * (1 - 0.4 * wet) * dt; else this.vx = approach(this.vx, 0, 1400 * (1 - 0.7 * wet) * dt);
     this.vx = clamp(this.vx, -maxV, maxV);
     this.x = clamp(this.x + this.vx * dt, 170, T.W - 170);
     this.odo += this.vx * dt * (this.f > 0 ? 1 : -1);

@@ -274,6 +274,40 @@ export class Hud {
     ctx.closePath(); ctx.fill();
     ctx.restore();
     this.glowText('风 ' + (v >= 0 ? '→' : '←') + ' ' + (a * 10).toFixed(1), x, y + 34, 12, '#bde', 'center', 600, 4, 1);
+    this.drawWeather(g, x, y + 54);
+  }
+
+  /** weather badge under the wind flag; its rules are spelled out for the first seconds of the wave */
+  drawWeather(g, x, y) {
+    const wx = g.weather;
+    if (!wx || wx.kind === 'clear') return;
+    const ctx = this.ctx, k = wx.kind, info = wx.info;
+    const col = k === 'sand' ? '#ffc98a' : k === 'rain' ? '#9cc8ff' : '#c9b8ff';
+    ctx.save();
+    ctx.font = `700 13px ${FONT}`;
+    const tw = ctx.measureText(info.name).width;
+    const ix = x - tw / 2 - 12;
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.6; ctx.shadowColor = col; ctx.shadowBlur = 6;
+    ctx.beginPath();
+    if (k === 'sand') for (let i = 0; i < 3; i++) { const yy = y - 5 + i * 5, ph = g.time * 6 + i; ctx.moveTo(ix - 7, yy); ctx.bezierCurveTo(ix - 3, yy - 3 * Math.sin(ph), ix + 1, yy + 3 * Math.sin(ph), ix + 6, yy); }
+    else for (let i = 0; i < 3; i++) { const xx = ix - 5 + i * 5, o = ((g.time * 2.4 + i * 0.37) % 1) * 4; ctx.moveTo(xx + 1.5, y - 6 + o); ctx.lineTo(xx - 0.5, y - 1 + o); }
+    ctx.stroke();
+    if (k === 'storm') { ctx.beginPath(); ctx.moveTo(ix + 3, y - 8); ctx.lineTo(ix - 2, y); ctx.lineTo(ix + 2, y); ctx.lineTo(ix - 3, y + 8); ctx.lineWidth = 2; ctx.stroke(); }
+    ctx.restore();
+    this.glowText(info.name, x + 6, y + 4, 13, col, 'center', 700, 6, 2);
+    const age = g.time - wx.waveStart;
+    const tipOn = g.state === 'play' && age > 2.8 && age < 13 && info.tip; // after the wave banner has gone
+    if (tipOn) {
+      ctx.globalAlpha = Math.min(1, (13 - age) / 1.2, (age - 2.8) / 0.6);
+      const parts = info.tip.split(' · ');
+      for (let i = 0; i < parts.length; i++) this.glowText(parts[i], x, y + 24 + i * 17, 12, 'rgba(225,235,255,0.92)', 'center', 500, 5, 1);
+      ctx.globalAlpha = 1;
+    }
+    if (k === 'storm' && wx.reveal > 0 && g.state === 'play') {
+      ctx.globalAlpha = Math.min(1, wx.reveal / 0.4);
+      this.glowText('闪电 · 敌机全部暴露', x, y + 24 + (tipOn ? info.tip.split(' · ').length * 17 + 8 : 0), 15, '#e8f0ff', 'center', 800, 12, 4);
+      ctx.globalAlpha = 1;
+    }
   }
 
   drawNarr(g) {

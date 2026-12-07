@@ -67,6 +67,13 @@ export class AudioEngine {
       this.windF = ctx.createBiquadFilter(); this.windF.type = 'bandpass'; this.windF.frequency.value = 500; this.windF.Q.value = 0.6;
       this.windG = ctx.createGain(); this.windG.gain.value = 0;
       this.windSrc.connect(this.windF); this.windF.connect(this.windG); this.windG.connect(this.sfx); this.windSrc.start();
+      // rain: a hiss of high noise plus a softer low patter
+      this.rainSrc = ctx.createBufferSource(); this.rainSrc.buffer = nb; this.rainSrc.loop = true;
+      this.rainF = ctx.createBiquadFilter(); this.rainF.type = 'highpass'; this.rainF.frequency.value = 1400;
+      this.rainF2 = ctx.createBiquadFilter(); this.rainF2.type = 'lowpass'; this.rainF2.frequency.value = 7500;
+      this.rainG = ctx.createGain(); this.rainG.gain.value = 0;
+      this.rainSrc.connect(this.rainF); this.rainF.connect(this.rainF2); this.rainF2.connect(this.rainG); this.rainG.connect(this.sfx);
+      this.rainSrc.start(0, 0.7);
       this.applyVolume();
       this.nextT = ctx.currentTime + 0.1;
       this.music = new Music(this);
@@ -234,6 +241,23 @@ export class AudioEngine {
         this.tone(t, 0.9, { f0: 2200, f1: 90, type: 'sawtooth', gain: 0.12, pan });
         break;
       case 'siren': for (let i = 0; i < 4; i++) { this.tone(t + i * 0.7, 0.35, { f0: 520, f1: 880, type: 'sawtooth', gain: 0.07, pan, rev: 0.3 }); this.tone(t + i * 0.7 + 0.35, 0.35, { f0: 880, f1: 520, type: 'sawtooth', gain: 0.07, pan, rev: 0.3 }); } break;
+      case 'thunderCrack': {
+        // a near strike: a dry tearing crack and a sub thump
+        this.noise(t, 0.16, { type: 'highpass', f0: 2600, f1: 900, gain: 0.32, pan });
+        this.noise(t + 0.02, 0.5, { type: 'bandpass', f0: 1400, f1: 220, q: 0.8, gain: 0.3, pan, rev: 0.5 });
+        this.tone(t, 0.45, { f0: 70, f1: 30, gain: 0.4, pan });
+        break;
+      }
+      case 'thunder': {
+        // the long roll: several overlapping low noise swells that sag in pitch
+        const g = a.near ? 1 : 0.6;
+        for (let i = 0; i < 4; i++) {
+          const t0 = t + i * rr(0.18, 0.42);
+          this.noise(t0, rr(1.4, 2.6), { type: 'lowpass', f0: rr(500, 900), f1: rr(60, 110), q: 0.9, gain: 0.34 * g * (1 - i * 0.15), pan: pan * 0.6, a: 0.06, rev: 0.6 });
+        }
+        this.tone(t, 2.2, { f0: 46, f1: 28, gain: 0.3 * g, pan: 0, a: 0.05 });
+        break;
+      }
       case 'cardOpen': [523, 659, 784].forEach((f, i) => this.tone(t + i * 0.07, 0.25, { f0: f, type: 'triangle', gain: 0.09, pan: 0, rev: 0.3 })); break;
       case 'cardPick': [523, 659, 784, 1047].forEach((f, i) => this.tone(t + i * 0.05, 0.5, { f0: f, type: 'triangle', gain: 0.11, pan: 0, rev: 0.4 })); this.noise(t, 0.3, { type: 'highpass', f0: 4000, f1: 9000, gain: 0.08 }); break;
       default: break;
@@ -254,8 +278,11 @@ export class AudioEngine {
     this.chargeG.gain.setTargetAtTime(ch * 0.05, t, 0.05);
     this.chargeOsc.frequency.setTargetAtTime(90 + ch * 520, t, 0.05);
     this.chargeF.frequency.setTargetAtTime(300 + ch * 2600, t, 0.05);
-    this.windG.gain.setTargetAtTime(0.012 + Math.abs(g.wind.v) * 0.05, t, 0.4);
-    this.windF.frequency.setTargetAtTime(380 + Math.abs(g.wind.v) * 700, t, 0.4);
+    const wx = g.weather, sand = wx ? wx.sand : 0, rain = wx ? wx.rain : 0;
+    const howl = sand * (0.6 + 0.4 * Math.sin(g.time * 1.3));
+    this.windG.gain.setTargetAtTime(0.012 + Math.abs(g.wind.v) * 0.05 + howl * 0.05, t, 0.4);
+    this.windF.frequency.setTargetAtTime(380 + Math.abs(g.wind.v) * 700 + howl * 500, t, 0.4);
+    this.rainG.gain.setTargetAtTime(g.state === 'paused' ? 0 : rain * 0.075, t, 0.6);
     const enemies = g.enemies.length;
     const target = Math.min(1, enemies * 0.12 + g.combo.n * 0.04 + g.combo.odBlend * 0.5 + (g.state === 'title' ? 0.35 : 0));
     this.intensity += (target - this.intensity) * Math.min(1, dt * 0.8);

@@ -2,6 +2,7 @@ import { initGL, Prog, makeTarget, freeTarget } from './gl.js';
 import * as S from './shaders.js';
 import { ShapeBatch } from './shapes.js';
 import { Particles } from './particles.js';
+const NO_WEATHER = { rain: 0, sand: 0, cover: 0, wet: 0, bolt: 0, boltU: 0.5, dustCol: [0, 0, 0], camU: 0 };
 
 const BLOOM_LEVELS = 5;
 
@@ -150,6 +151,8 @@ export class Renderer {
       .f1('uSunVis', s.sunVis).f1('uStars', s.stars).f1('uMoonVis', s.moonVis).f1('uCityLit', s.cityLit)
       .f2('uMoonPos', s.moonPos[0], s.moonPos[1])
       .f2('uShakeUv', -f.shake.x / (f.cam.halfW * 2), -f.shake.y / (f.cam.halfH * 2));
+    const wx = f.weather || NO_WEATHER;
+    this.bg.f1('uCover', wx.cover).f1('uBolt', wx.bolt).f1('uBoltX', wx.boltU).f1('uDust', wx.sand).f3('uDustCol', wx.dustCol[0], wx.dustCol[1], wx.dustCol[2]);
     this._fullscreen();
 
     gl.enable(gl.BLEND);
@@ -158,7 +161,7 @@ export class Renderer {
     // terrain
     const tp = this.terrainProg.use();
     this._common(tp, f);
-    tp.f1('uPx', px).f1('uTime', f.time).f3('uRimA', s.rimA[0], s.rimA[1], s.rimA[2]).f3('uRimB', s.rimB[0], s.rimB[1], s.rimB[2]);
+    tp.f1('uPx', px).f1('uTime', f.time).f3('uRimA', s.rimA[0], s.rimA[1], s.rimA[2]).f3('uRimB', s.rimB[0], s.rimB[1], s.rimB[2]).f1('uWet', wx.wet);
     const verts = this._terrainMesh(f);
     gl.bindVertexArray(this.tVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.tBuf);
@@ -226,7 +229,9 @@ export class Renderer {
       .f2('uSun', P.sunUv[0], P.sunUv[1])
       .i1('uNS', f.shockCount).v4('uShock', f.shocks)
       .f3('uGradeLift', s.gradeLift[0], s.gradeLift[1], s.gradeLift[2])
-      .f3('uGradeGain', s.gradeGain[0], s.gradeGain[1], s.gradeGain[2]);
+      .f3('uGradeGain', s.gradeGain[0], s.gradeGain[1], s.gradeGain[2])
+      .f1('uRain', wx.rain).f1('uDust', wx.sand).f1('uCamU', wx.camU).f1('uWindS', f.windV || 0).f1('uBoltF', wx.bolt)
+      .f3('uDustCol', wx.dustCol[0], wx.dustCol[1], wx.dustCol[2]);
     this._fullscreen();
     gl.activeTexture(gl.TEXTURE0);
   }

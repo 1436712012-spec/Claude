@@ -384,6 +384,8 @@ uniform vec3 uSunCol;
 uniform float uSunVis, uStars, uMoonVis, uCityLit;
 uniform vec2 uMoonPos;
 uniform vec2 uShakeUv;
+uniform float uCover, uBolt, uBoltX, uDust;
+uniform vec3 uDustCol;
 
 float horizon = 0.40;
 
@@ -484,6 +486,24 @@ void main(){
   vec3 cloudBase = mix(uMid*0.45, uTop*0.6, 0.5);
   col = mix(col, cloudBase + uHorC*(0.25 + clit*1.0) + uSunCol*clit*0.8*uSunVis, cmask*0.78);
 
+  // storm deck: a low ceiling of heavy cloud, lit from inside by lightning
+  if(uCover > 0.001){
+    vec2 dp = vec2(uv.x*uView.x*0.0011 + uCamX*0.00005 + uTime*0.012, y*3.0);
+    float d1 = fbm(dp*vec2(1.0, 2.2));
+    float d2 = fbm(dp*vec2(1.0, 2.2) + vec2(0.04, 0.07));
+    float deck = smoothstep(0.28, 0.6, d1 + (y - horizon - 0.12)*0.9) * smoothstep(horizon - 0.02, horizon + 0.12, y);
+    float relief = clamp((d1 - d2)*9.0 + 0.5, 0.0, 1.0);
+    // a night storm deck reads by the city glow on its belly and a cold sheen on its ridges
+    float belly = exp(-max(y - horizon, 0.0)*3.2);
+    vec3 deckCol = uTop*0.5 + uMid*0.22 + vec3(0.014, 0.014, 0.026)
+                 + (uHorC*0.5 + vec3(0.05, 0.02, 0.05)) * belly * (0.35 + 0.65*(1.0 - relief))
+                 + vec3(0.03, 0.035, 0.06) * smoothstep(0.55, 0.95, relief);
+    float bx = exp(-abs(uv.x - uBoltX)*3.2);
+    vec3 boltL = vec3(0.55, 0.62, 1.0) * uBolt * (0.25 + 2.2*bx) * (0.35 + 0.9*relief);
+    col = mix(col, deckCol + boltL, deck*uCover*0.94);
+    col += vec3(0.4, 0.45, 0.8) * uBolt * uCover * 0.18 * smoothstep(horizon, horizon + 0.4, y);
+  }
+
   // far layers (back to front)
   vec3 far = uTop*0.35 + uMid*0.12;
   col = layerMountain(col, uv, 0.02, -0.01, 0.09, 0.0042, 0.88, 3.0, far*0.6);
@@ -495,6 +515,12 @@ void main(){
 
   // low haze above the horizon line
   col += uHorC * 0.25 * exp(-max(y - horizon, 0.0)*14.0) * smoothstep(horizon - 0.12, horizon, y) * 0.6;
+  // sandstorm: the far city drowns in moving dust
+  if(uDust > 0.001){
+    vec2 q = vec2(uv.x*uView.x*0.002 + uCamX*0.0001 - uTime*0.09, y*4.0);
+    float dn = fbm(q) ;
+    col = mix(col, uDustCol*(0.75 + 0.6*dn), uDust*clamp(0.55 + 0.35*dn - (y - horizon)*0.3, 0.0, 0.88));
+  }
   col += (hash21(uv*uView*0.5 + uTime) - 0.5) * 0.004;
   o = vec4(col, 1.0);
 }
@@ -523,6 +549,7 @@ out vec4 o;
 uniform float uPx;    // world units per pixel
 uniform float uTime;
 uniform vec3 uRimA, uRimB;
+uniform float uWet;
 void main(){
   float edge = smoothstep(0.0, uPx*1.2, vDepth);
   vec3 n = normalize(vec3(-vSlope*1.1, 1.0, 0.55));
@@ -538,7 +565,24 @@ void main(){
   float dim = exp(-vDepth/70.0);
   vec3 col = soil * mix(uAmbG, uAmbS, n.y*0.5 + 0.5) * 0.9;
   col += soil * uSunCol * max(dot(n, normalize(vec3(uSunDir, 0.4))), 0.0) * 0.4 * dim;
-  col += pointLights(wp, n, soil*1.6, 0.0, 18.0) * dim;
+  col += pointLights(wp, n, soil*1.6, uWet*1.2, 40.0) * dim;
+  // wet ground: every light leaves a rippling neon streak on the soaked topsoil
+  if(uWet > 0.001){
+    float gy = vW.y + vDepth;
+    vec3 refl = vec3(0.0);
+    for(int i=0;i<MAXL;i++){
+      if(i >= uNL) break;
+      float hL = uLP[i].y - gy;
+      float r = uLP[i].w;
+      if(hL < -30.0 || hL > r*1.6) continue;
+      float dx = abs(vW.x - uLP[i].x);
+      float wdt = 5.0 + max(hL, 0.0)*0.07;
+      refl += uLC[i].rgb * exp(-dx/wdt) * clamp(1.0 - hL/(r*1.6), 0.0, 1.0);
+    }
+    float rip = 0.6 + 0.4*sin(vDepth*1.1 - uTime*8.0 + vW.x*0.07)*sin(vW.x*0.27 + uTime*2.3);
+    col += refl * exp(-vDepth/30.0) * rip * uWet * 0.55;
+    col += uHor * uWet * 0.2 * exp(-vDepth/5.0);
+  }
   // neon rim along the ridge
   float pulse = 0.85 + 0.15*sin(uTime*1.3 + vW.x*0.01);
   vec3 rimCol = mix(uRimA, uRimB, 0.5 + 0.5*sin(vW.x*0.0021 + 1.0));
@@ -797,8 +841,32 @@ uniform vec2 uSun;
 uniform vec4 uShock[16];
 uniform int uNS;
 uniform vec3 uGradeLift, uGradeGain;
+uniform float uRain, uDust, uCamU, uWindS, uBoltF;
+uniform vec3 uDustCol;
 
 float hash21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7)))*43758.5453); }
+float vnoise(vec2 p){
+  vec2 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f);
+  float a = hash21(i), b = hash21(i + vec2(1.0, 0.0)), c = hash21(i + vec2(0.0, 1.0)), d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+// one layer of falling streaks: columns of drops, each column a random phase; slanted by the wind
+float rainLayer(vec2 uv, float cols, float speed, float period, float len, float slant, float seed, float dens){
+  vec2 p = vec2((uv.x + uCamU*(0.6 + cols*0.003))*(uRes.x/uRes.y), uv.y);
+  p.x += p.y*slant;
+  p *= cols;
+  float cx = floor(p.x);
+  float r1 = hash21(vec2(cx, seed));
+  float yy = p.y + uTime*speed*(0.85 + 0.3*r1) + r1*period*3.0;
+  float cell = floor(yy/period);
+  float r2 = hash21(vec2(cx + seed, cell));
+  float fy = fract(yy/period)*period;
+  float on = step(fy, len) * step(1.0 - dens, r2);
+  float fx = fract(p.x) - 0.5 + (r2 - 0.5)*0.6;
+  float fw = max(fwidth(p.x), 1e-4);
+  float line = 1.0 - smoothstep(0.0, fw*1.1, abs(fx));
+  return on * line * (1.0 - 0.6*fy/len);
+}
 
 vec2 distortUV(vec2 uv){
   float asp = uRes.x/uRes.y;
@@ -848,6 +916,25 @@ void main(){
       w *= 0.93;
     }
     col += acc * (uRay/24.0);
+  }
+  // rain: thin streaks that glint wherever the scene is bright (searchlight, explosions, lightning)
+  if(uRain > 0.001){
+    float sl = -uWindS*0.18;
+    float R = rainLayer(vUv, 60.0, 130.0, 9.0, 3.4, sl, 1.0, 0.55*uRain) * 1.0
+            + rainLayer(vUv, 120.0, 230.0, 10.0, 4.5, sl*0.8, 7.0, 0.6*uRain) * 0.6
+            + rainLayer(vUv, 210.0, 330.0, 9.0, 4.0, sl*0.6, 13.0, 0.7*uRain) * 0.35;
+    float lumS = min(dot(col, vec3(0.3, 0.55, 0.15)), 4.0);
+    col += vec3(0.55, 0.65, 0.9) * R * (0.035 + 0.42*lumS + 0.9*uBoltF) * min(uRain*1.4, 1.0);
+  }
+  // sandstorm: drifting sheets and fast low streaks of dust over everything
+  if(uDust > 0.001){
+    float asp = uRes.x/uRes.y;
+    vec2 dp = vec2((vUv.x + uCamU)*asp*2.0 - uTime*0.5*uWindS, vUv.y*2.6);
+    float n1 = vnoise(dp)*0.6 + vnoise(dp*2.7 + 3.1)*0.4;
+    vec2 sp = vec2((vUv.x + uCamU)*asp*3.0 - uTime*3.2*uWindS, vUv.y*46.0 + 0.6*sin(vUv.x*9.0 + uTime));
+    float st = vnoise(sp)*0.65 + vnoise(sp*vec2(2.3, 1.7) + 5.3)*0.35; // long smooth horizontal wisps
+    float dens = uDust*(0.08 + 0.17*n1 + 0.12*smoothstep(0.6, 0.9, st)) * mix(0.95, 0.75, vUv.y);
+    col = mix(col, uDustCol*(0.7 + 0.7*n1), clamp(dens, 0.0, 0.4));
   }
   col *= uExposure;
   col += uFlash*vec3(1.0, 0.85, 0.7);
@@ -1107,6 +1194,7 @@ const { initGL, Prog, makeTarget, freeTarget } = __M[2];
 const S = __M[3];
 const { ShapeBatch } = __M[4];
 const { Particles } = __M[5];
+const NO_WEATHER = { rain: 0, sand: 0, cover: 0, wet: 0, bolt: 0, boltU: 0.5, dustCol: [0, 0, 0], camU: 0 };
 
 const BLOOM_LEVELS = 5;
 
@@ -1255,6 +1343,8 @@ class Renderer {
       .f1('uSunVis', s.sunVis).f1('uStars', s.stars).f1('uMoonVis', s.moonVis).f1('uCityLit', s.cityLit)
       .f2('uMoonPos', s.moonPos[0], s.moonPos[1])
       .f2('uShakeUv', -f.shake.x / (f.cam.halfW * 2), -f.shake.y / (f.cam.halfH * 2));
+    const wx = f.weather || NO_WEATHER;
+    this.bg.f1('uCover', wx.cover).f1('uBolt', wx.bolt).f1('uBoltX', wx.boltU).f1('uDust', wx.sand).f3('uDustCol', wx.dustCol[0], wx.dustCol[1], wx.dustCol[2]);
     this._fullscreen();
 
     gl.enable(gl.BLEND);
@@ -1263,7 +1353,7 @@ class Renderer {
     // terrain
     const tp = this.terrainProg.use();
     this._common(tp, f);
-    tp.f1('uPx', px).f1('uTime', f.time).f3('uRimA', s.rimA[0], s.rimA[1], s.rimA[2]).f3('uRimB', s.rimB[0], s.rimB[1], s.rimB[2]);
+    tp.f1('uPx', px).f1('uTime', f.time).f3('uRimA', s.rimA[0], s.rimA[1], s.rimA[2]).f3('uRimB', s.rimB[0], s.rimB[1], s.rimB[2]).f1('uWet', wx.wet);
     const verts = this._terrainMesh(f);
     gl.bindVertexArray(this.tVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.tBuf);
@@ -1331,7 +1421,9 @@ class Renderer {
       .f2('uSun', P.sunUv[0], P.sunUv[1])
       .i1('uNS', f.shockCount).v4('uShock', f.shocks)
       .f3('uGradeLift', s.gradeLift[0], s.gradeLift[1], s.gradeLift[2])
-      .f3('uGradeGain', s.gradeGain[0], s.gradeGain[1], s.gradeGain[2]);
+      .f3('uGradeGain', s.gradeGain[0], s.gradeGain[1], s.gradeGain[2])
+      .f1('uRain', wx.rain).f1('uDust', wx.sand).f1('uCamU', wx.camU).f1('uWindS', f.windV || 0).f1('uBoltF', wx.bolt)
+      .f3('uDustCol', wx.dustCol[0], wx.dustCol[1], wx.dustCol[2]);
     this._fullscreen();
     gl.activeTexture(gl.TEXTURE0);
   }
@@ -1977,12 +2069,13 @@ function drawShots(w, L0, L1, LA) {
     if (s.tier > 0) LA.glowDot(s.x, s.y, 10 * sz, 22 * sz, col, 0.9);
   }
   // tracers
+  const wet = w.weather ? w.weather.rain : 0;
   for (const b of w.tracers) {
     const px = b.px ?? b.x - b.vx * 0.02, py = b.py ?? b.y - b.vy * 0.02;
-    const len = 26;
+    const len = 26 * (1 + 0.7 * wet);
     const a = Math.atan2(b.vy, b.vx);
-    LA.glowLine(b.x - Math.cos(a) * len, b.y - Math.sin(a) * len, b.x, b.y, 1.2, 3, b.od ? C.plasma : [1, 0.75, 0.3, 1], 3.0);
-    LA.glowDot(b.x, b.y, 1.5, 3, [1, 0.95, 0.8, 1], 3);
+    LA.glowLine(b.x - Math.cos(a) * len, b.y - Math.sin(a) * len, b.x, b.y, 1.2, 3 + 3 * wet, b.od ? C.plasma : [1, 0.75, 0.3, 1], 3.0 * (1 + 0.8 * wet));
+    LA.glowDot(b.x, b.y, 1.5, 3 + 5 * wet, [1, 0.95, 0.8, 1], 3 + 2 * wet);
   }
   // missiles
   for (const m of w.missiles) {
@@ -2074,7 +2167,8 @@ class Tank {
     const sl = T.slopeAt(this.x);
     this.slopeCur = damp(this.slopeCur, sl, 8, dt);
     if (dir) maxV *= (1 - 0.3 * clamp(this.slopeCur * dir, 0, 1)) * Math.min(1, 0.35 + Math.abs(dir));
-    if (Math.abs(dir) > 0.05) this.vx += dir * 1700 * dt; else this.vx = approach(this.vx, 0, 1400 * dt);
+    const wet = w.weather ? w.weather.rain : 0; // wet ground: slower to grip, long slides
+    if (Math.abs(dir) > 0.05) this.vx += dir * 1700 * (1 - 0.4 * wet) * dt; else this.vx = approach(this.vx, 0, 1400 * (1 - 0.7 * wet) * dt);
     this.vx = clamp(this.vx, -maxV, maxV);
     this.x = clamp(this.x + this.vx * dt, 170, T.W - 170);
     this.odo += this.vx * dt * (this.f > 0 ? 1 : -1);
@@ -3462,7 +3556,7 @@ const HALF = 0.13; // cone half-angle (rad)
  * or under a flare marks a plane as "spotted": +25% damage taken.
  */
 class Night {
-  constructor() { this.k = 0; this.ang = 1.2; this.lock = null; this.sweep = 0; this.on = 0; }
+  constructor() { this.k = 0; this.ang = 1.2; this.lock = null; this.sweep = 0; this.on = 0; this.len = BEAM_LEN; this.beamK = 0; }
 
   static darkness(phase) { return smoothstep(0.28, 0.42, phase) * (1 - smoothstep(0.86, 0.96, phase)); }
 
@@ -3470,7 +3564,7 @@ class Night {
 
   inCone(w, x, y) {
     const p = this.lamp(w), dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy);
-    if (d > BEAM_LEN || d < 1) return false;
+    if (d > this.len || d < 1) return false;
     let da = Math.atan2(dy, dx) - this.ang;
     while (da > Math.PI) da -= TAU; while (da < -Math.PI) da += TAU;
     return Math.abs(da) < HALF + 18 / d;
@@ -3478,14 +3572,18 @@ class Night {
 
   update(w, dt) {
     this.k = Night.darkness(w.skyPhase);
-    this.on += ((this.k > 0.12 && !w.tank.dead ? 1 : 0) - this.on) * Math.min(1, dt * 3);
+    const wx = w.weather;
+    this.len = BEAM_LEN * (1 - 0.3 * wx.rain); // rain swallows the beam
+    this.beamK = Math.max(this.k, wx.sand * 0.75, wx.rain * 0.6); // the cone shows in dust and rain even before full night
+    this.rimK = Math.max(this.k, wx.sand * 0.8);
+    this.on += (((this.k > 0.12 || wx.sand > 0.35) && !w.tank.dead ? 1 : 0) - this.on) * Math.min(1, dt * 3);
     const t = w.tank, p = this.lamp(w);
     // --- aim the searchlight ---
     let want;
     const manual = w.ctrl === 'manual';
     if (manual) want = Math.atan2(t.aimY - p.y, t.aimX - p.x);
     else {
-      if (this.lock && (this.lock.state === 'dying' || !w.enemies.includes(this.lock) || Math.hypot(this.lock.x - p.x, this.lock.y - p.y) > BEAM_LEN)) this.lock = null;
+      if (this.lock && (this.lock.state === 'dying' || !w.enemies.includes(this.lock) || Math.hypot(this.lock.x - p.x, this.lock.y - p.y) > this.len)) this.lock = null;
       if (!this.lock) {
         // pick up whatever the sweeping beam touches, preferring bombers
         for (const e of w.enemies) if (e.state !== 'dying' && this.inCone(w, e.x, e.y) && (!this.lock || e.kind === 'bomber')) this.lock = e;
@@ -3499,14 +3597,17 @@ class Night {
 
     // --- visibility for every aircraft ---
     const flares = w.arms.by.flare ? w.arms.by.flare.flares : [];
-    const lights = w.fx.lights;
+    const lights = w.fx.lights, lr = 0.7 * (1 - 0.25 * wx.rain), tx = w.tank.x;
+    const tracers = wx.rain > 0.3 ? w.tracers : null;
     for (const e of w.enemies) {
       let v = 0;
       e.spot = Math.max(0, (e.spot || 0) - dt);
       if (this.on > 0.5 && this.inCone(w, e.x, e.y)) { v = 1; e.spot = 0.6; }
       for (const f of flares) if (Math.hypot(e.x - f.x, e.y - f.y) < f.r) { v = 1; e.spot = Math.max(e.spot, 0.4); }
+      if (wx.reveal > 0) { v = 1; e.spot = Math.max(e.spot, 0.3); } // lightning: the whole sky is exposed
+      if (tracers) for (const b of tracers) if (Math.abs(b.x - e.x) < 90 && Math.abs(b.y - e.y) < 90) { v = Math.max(v, 0.9); e.spot = Math.max(e.spot, 0.25); break; }
       for (const L of lights) {
-        const r = L.r * 0.7, dd = Math.hypot(e.x - L.x, e.y - L.y);
+        const r = L.r * lr, dd = Math.hypot(e.x - L.x, e.y - L.y);
         if (dd < r) v = Math.max(v, Math.min(1, (L.i * (L.life / L.max)) / 3) * (1 - dd / r));
       }
       if (e.state === 'dying' || e.alwaysSeen) v = 1;
@@ -3514,7 +3615,7 @@ class Night {
       if (e.inCloud > 0) v = Math.max(v, 0.5);
       if (e.stun > 0) v = Math.max(v, 0.7);
       if (!e.dark) v = Math.max(v, 0.3); // ordinary planes keep their running lights on
-      const target = Math.max(v, 1 - this.k);
+      const target = Math.max(v, 1 - Math.max(this.k, wx.hide(Math.abs(e.x - tx))));
       e.vis = e.vis === undefined ? target : e.vis + (target - e.vis) * Math.min(1, dt * (target > e.vis ? 12 : 2.5));
     }
   }
@@ -3522,7 +3623,7 @@ class Night {
   lights(w, out) {
     if (this.on < 0.05) return;
     const p = this.lamp(w), c = Math.cos(this.ang), s = Math.sin(this.ang);
-    const i = 1.6 * this.on * (0.4 + 0.6 * this.k);
+    const i = 1.6 * this.on * (0.4 + 0.6 * this.beamK);
     out.push({ x: p.x + c * 380, y: p.y + s * 380, z: 60, r: 300, col: [0.75, 0.9, 1], i });
     out.push({ x: p.x + c * 760, y: p.y + s * 760, z: 60, r: 340, col: [0.75, 0.9, 1], i: i * 0.8 });
   }
@@ -3534,10 +3635,10 @@ class Night {
     // lamp housing on the turret
     L0.rbox(p.x, p.y, 6, 4.5, this.ang, 2.5, [0.14, 0.16, 0.24, 1], 2.5, 0, 0);
     if (this.on < 0.05) return;
-    const k = this.on * (0.35 + 0.65 * this.k);
+    const k = this.on * (0.35 + 0.65 * this.beamK);
     const c = Math.cos(this.ang), s = Math.sin(this.ang);
     // volumetric cone: a soft additive triangle, apex at the lamp
-    const L = BEAM_LEN, hw = Math.tan(HALF) * L;
+    const L = this.len, hw = Math.tan(HALF) * L;
     const cx = p.x + c * L / 2, cy = p.y + s * L / 2;
     const rot = Math.atan2(-s, -c) - Math.PI / 2;
     LA.push(cx, cy, hw, L / 2, rot, 0, SH.TRI, 40, 0.55, 0.75, 1, 1, 0.12 * k, 3, 0, 0);
@@ -3554,7 +3655,7 @@ class Night {
     for (let i = n0; i < L0.n; i++) { const o = i * 16; L0.a[o + 8] *= body; L0.a[o + 9] *= body; L0.a[o + 10] *= body; L0.a[o + 12] *= body; }
     for (let i = nA; i < LA.n; i++) LA.a[i * 16 + 12] *= glow;
     // faint red rim so a hidden plane is never completely invisible
-    LA.glowDot(e.x, e.y, e.r * 0.9, e.r * 0.5, [0.7, 0.08, 0.2, 1], 0.22 * (1 - v) * this.k);
+    LA.glowDot(e.x, e.y, e.r * 0.9, e.r * 0.5, [0.7, 0.08, 0.2, 1], 0.22 * (1 - v) * (this.rimK || this.k));
   }
 }
 
@@ -3721,8 +3822,9 @@ const DEFS = {
       s.cd = 1.75 - 0.17 * s.lv;
       const hit = new Set([first.id]), chain = [first];
       let cur = first;
-      for (let j = 0; j < 2 + s.lv; j++) {
-        const nx = nearest(w, cur.x, cur.y, 260 + 25 * s.lv, hit);
+      const stat = w.weather && w.weather.sand > 0.5; // sandstorm static: longer, branchier chains
+      for (let j = 0; j < 2 + s.lv + (stat ? 2 : 0); j++) {
+        const nx = nearest(w, cur.x, cur.y, 260 + 25 * s.lv + (stat ? 80 : 0), hit);
         if (!nx) break;
         hit.add(nx.id); chain.push(nx); cur = nx;
       }
@@ -4542,7 +4644,7 @@ class Arsenal {
   }
 }
 
-return { DEFS, ORDER, Arsenal };
+return { jagged, buildBolt, polyDraw, DEFS, ORDER, Arsenal };
 })();
 
 // ---- data/consts.js
@@ -4849,6 +4951,290 @@ class Airship {
 return { Airship };
 })();
 
+// ---- sim/weather.js
+__M[25] = (() => {
+const { clamp, smoothstep, lerp } = __M[7];
+const { PT } = __M[5];
+const { WAVES } = __M[23];
+const { buildBolt, polyDraw } = __M[20];
+const { damageEnemy } = __M[14];
+
+const rr = (a, b) => a + (b - a) * Math.random();
+
+/**
+ * Weather that changes how a wave plays, not just how it looks. Every kind trades a handicap for an
+ * opening the player can exploit:
+ *   沙暴 sand   gusting wind bends shells and smoke, distant planes vanish in the dust
+ *              <-> the searchlight cuts through it, static electricity lengthens tesla chains, enemies slow down
+ *   雨夜 rain   shorter searchlight, slippery ground
+ *              <-> tracers burn brighter and expose (spot) every plane they pass
+ *   雷暴 storm  heavy rain under a full cloud deck
+ *              <-> every lightning strike exposes the whole sky (+25% damage), hits aircraft,
+ *                  charges overdrive, and is drawn into gravity wells
+ */
+const WEATHERS = {
+  clear: { name: '晴', tip: '' },
+  sand: { name: '沙暴', tip: '阵风很强 · 远处敌机隐没在沙尘里 · 探照灯能穿透沙尘 · 静电让电弧多跳 2 次 · 敌机减速' },
+  rain: { name: '雨夜', tip: '探照灯射程变短 · 地面湿滑 · 曳光弹更亮，掠过的敌机会被照亮' },
+  storm: { name: '雷暴', tip: '闪电亮起时敌机全部暴露、受伤 +25% · 落雷劈中敌机并为过载充能 · 会被引力奇点吸引' },
+};
+// the night's script: dust at dusk, rain at midnight, a thunderstorm before the airship
+const PLAN = { 3: 'sand', 5: 'rain', 6: 'storm' };
+
+// lightning brightness after a strike: the classic double flicker, then a slow fade
+function flashEnv(t) {
+  if (t < 0) return 0;
+  if (t < 0.07) return 1;
+  if (t < 0.13) return 0.22;
+  if (t < 0.22) return 0.9;
+  if (t < 0.27) return 0.35;
+  if (t < 0.33) return 0.6;
+  return 0.6 * Math.exp(-(t - 0.33) * 3.4);
+}
+
+class Weather {
+  constructor() {
+    this.kind = 'clear';
+    this.rain = 0; this.sand = 0; this.storm = 0; // smoothed 0..1 amounts
+    this.dir = 1; // sandstorm wind direction
+    this.boltT = 6; this.pre = 0; this.preX = 0; this.tgt = null;
+    this.fT = 9; this.reveal = 0; this.boltX = 0;
+    this.bolts = []; this.thunder = [];
+    this.waveStart = 0; this.strikes = 0;
+  }
+
+  static forWave(n, rng, bossWave) {
+    if (n <= WAVES) return PLAN[n] || 'clear';
+    const r = rng.next();
+    if (bossWave) return r < 0.6 ? 'storm' : 'rain';
+    return r < 0.3 ? 'clear' : r < 0.5 ? 'sand' : r < 0.75 ? 'rain' : 'storm';
+  }
+
+  set(kind, time) {
+    if (!WEATHERS[kind]) kind = 'clear';
+    this.kind = kind; this.waveStart = time || 0;
+    this.boltT = rr(3.5, 5); this.pre = 0; this.tgt = null;
+    if (kind === 'sand') this.dir = Math.random() < 0.5 ? -1 : 1;
+  }
+  get info() { return WEATHERS[this.kind]; }
+  /** overcast amount: hides stars, moon and sun, darkens the sky */
+  get cover() { return Math.max(this.rain * 0.85, this.storm, this.sand * 0.5); }
+  /** current lightning brightness 0..1 */
+  get flash() { return flashEnv(this.fT); }
+
+  /** horizontal-distance haze: how much of a plane at distance d from the tank is swallowed by weather */
+  hide(d) {
+    return Math.max(this.sand * 0.92 * smoothstep(320, 760, d), this.rain * 0.55 * smoothstep(520, 980, d));
+  }
+
+  update(w, dt) {
+    const kind = this.kind;
+    const k = Math.min(1, dt * 0.45);
+    this.rain += ((kind === 'rain' ? 0.8 : kind === 'storm' ? 1 : 0) - this.rain) * k;
+    this.sand += ((kind === 'sand' ? 1 : 0) - this.sand) * k;
+    this.storm += ((kind === 'storm' ? 1 : 0) - this.storm) * k;
+    this.fT += dt;
+    this.reveal = Math.max(0, this.reveal - dt);
+
+    // ---- gusting sandstorm wind (overrides the calm wind schedule) ----
+    if (this.sand > 0.02) {
+      const g = this.dir * (1.25 + 0.35 * Math.sin(w.time * 1.3) + 0.22 * Math.sin(w.time * 3.4 + 1.7));
+      w.wind.v += (g - w.wind.v) * this.sand * Math.min(1, dt * 2.5);
+    }
+
+    // ---- thunder rolls in after the flash ----
+    for (const th of this.thunder) { th.t -= dt; if (th.t <= 0) w.sfx('thunder', th.x, { near: th.near, size: th.size }); }
+    this.thunder = this.thunder.filter((th) => th.t > 0);
+
+    // ---- lightning ----
+    for (const b of this.bolts) { b.age += dt; b.regen -= dt; if (b.regen <= 0 && b.age < b.life * 0.6) { b.regen = 0.05; b.poly = buildBolt(b.pts); } }
+    this.bolts = this.bolts.filter((b) => b.age < b.life);
+    const live = w.state === 'play' || w.state === 'title';
+    if (this.storm > 0.6 && live) {
+      this.boltT -= dt;
+      if (this.boltT < 0.6 && !this.pre) { this.pre = 1; this._pick(w); }
+      if (this.boltT <= 0) { this.strike(w); this.boltT = rr(4.5, 7.5); this.pre = 0; }
+    }
+
+    this._particles(w, dt);
+  }
+
+  /** choose what the next bolt will hit: a gravity well first, then aircraft (higher = likelier), else open ground */
+  _pick(w) {
+    const cam = w.camera, inView = (x) => Math.abs(x - cam.x) < cam.halfW * 0.95;
+    const gs = w.arms.by.gravity;
+    const well = gs && gs.wells.find((g) => inView(g.x));
+    if (well) { this.tgt = { well }; this.preX = well.x; return; }
+    const cands = w.enemies.filter((e) => e.state !== 'dying' && !e.dead && inView(e.x) && e.y > w.terrain.heightAt(e.x) + 120);
+    if (cands.length) {
+      let tot = 0; for (const e of cands) tot += 1 + e.y / 300;
+      let r = Math.random() * tot, pick = cands[0];
+      for (const e of cands) { r -= 1 + e.y / 300; if (r <= 0) { pick = e; break; } }
+      this.tgt = { e: pick }; this.preX = pick.x; return;
+    }
+    // nothing to hit: strike open ground away from the tank and the town
+    let x = cam.x + rr(-0.85, 0.85) * cam.halfW;
+    if (Math.abs(x - w.tank.x) < 220) x += (x < w.tank.x ? -1 : 1) * 300;
+    this.tgt = { x }; this.preX = x;
+  }
+
+  strike(w) {
+    const fx = w.fx, cam = w.camera, t = this.tgt || {};
+    let x, y, hitE = null;
+    if (t.well && t.well.age < t.well.life) {
+      x = t.well.x; y = t.well.y;
+      if (!(t.well.charged > 0)) fx.text(x, y + 100, '引雷入井', '#9ad8ff', 26, 1.5);
+      t.well.charged = 4.5;
+    } else if (t.e && w.enemies.includes(t.e) && t.e.state !== 'dying' && !t.e.dead) {
+      hitE = t.e; x = hitE.x; y = hitE.y;
+    } else {
+      x = t.x !== undefined ? t.x : cam.x; y = w.terrain.heightAt(x);
+    }
+    this.boltX = x;
+    const top = cam.y + cam.halfH + 90;
+    const pts = [[x + rr(-160, 160), top], [x + rr(-70, 70), lerp(top, y, 0.45)], [x + rr(-30, 30), lerp(top, y, 0.8)], [x, y]];
+    this.bolts.push({ pts, poly: buildBolt(pts), age: 0, life: 0.6, regen: 0.05, w: 1 });
+
+    // damage: the struck plane, then the charge jumps to two neighbours
+    const wn = w.wave.n || 1, dmg = 70 + 8 * Math.min(wn, 12);
+    if (hitE) {
+      damageEnemy(w, hitE, dmg, x, y, { stop: 4, sparks: 26, color: [0.65, 0.85, 1] });
+      hitE.stun = Math.max(hitE.stun || 0, 1.1);
+      const near = w.enemies.filter((e) => e !== hitE && e.state !== 'dying' && !e.dead && Math.hypot(e.x - x, e.y - y) < 320)
+        .sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y)).slice(0, 2);
+      for (const e of near) {
+        const p2 = [[x, y], [e.x, e.y]];
+        this.bolts.push({ pts: p2, poly: buildBolt(p2), age: 0, life: 0.4, regen: 0.05, w: 0.5 });
+        damageEnemy(w, e, dmg * 0.45, e.x, e.y, { stop: 0, sparks: 12, color: [0.65, 0.85, 1] });
+        e.stun = Math.max(e.stun || 0, 0.8);
+      }
+    } else if (!t.well) {
+      fx.dust(x, y, 16, 30, 260, [0.18, 0.16, 0.22]);
+      fx.debrisBurst(x, y + 4, 10, 420, [0.2, 0.18, 0.24], true);
+    }
+    fx.sparks(x, y, 0, 1, 26, 620, [0.7, 0.88, 1], Math.PI);
+    fx.light(x, y, 220, 1500, [0.62, 0.74, 1], 9, 0.5);
+    fx.light(x, top - 80, 500, 2600, [0.55, 0.65, 1], 4, 0.7);
+    fx.glow(x, y, 90, 0.25, [0.75, 0.88, 1], 3.2);
+    fx.ring(x, y, 10, 260, 4, 0.4, [0.6, 0.8, 1], 2.4);
+    fx.shock(x, y, 340, 0.05, 0.5);
+    fx.addTrauma(0.34);
+    this.fT = 0; this.reveal = 1.6; this.strikes++;
+
+    // lightning is energy: every strike tops up the overdrive meter
+    if (w.state === 'play' && !w.tank.dead && !(w.combo.odT > 0)) {
+      w.combo.meter = Math.min(100, w.combo.meter + 12);
+      const tk = w.tank;
+      fx.ring(tk.x, tk.y + 40, 10, 110, 3, 0.45, [0.55, 0.85, 1], 2.2);
+      if (this.strikes <= 2 || Math.random() < 0.3) fx.text(tk.x, tk.y + 140, '雷电充能 +12', '#9ad8ff', 18, 1.1);
+    }
+    // sound: the crack now if close, the roll after a delay that grows with distance
+    const d = Math.abs(x - cam.x);
+    w.sfx('thunderCrack', x, {});
+    this.thunder.push({ t: 0.12 + d / 1500, x, near: d < 700, size: 1 });
+  }
+
+  _particles(w, dt) {
+    const fx = w.fx, P = fx.P, cam = w.camera, T = w.terrain, q = fx.k;
+    if (w.state === 'paused' || dt <= 0) return;
+    // rain: splashes along the visible ground and spray from the tracks
+    if (this.rain > 0.05) {
+      let n = this.rain * 55 * dt * q;
+      while (n > 0) {
+        if (Math.random() < n) {
+          const x = cam.x + rr(-1, 1) * cam.halfW, gy = T.heightAt(x);
+          P.emit(x, gy + 1, rr(-35, 35), rr(60, 150), rr(0.14, 0.26), rr(1.1, 1.7), PT.SPARK, 0.32, 0.4, 0.55);
+        }
+        n -= 1;
+      }
+      const tk = w.tank;
+      if (!tk.dead && !tk.air && Math.abs(tk.vx) > 120 && Math.random() < this.rain * 0.9) {
+        const back = -Math.sign(tk.vx);
+        for (let i = 0; i < 2; i++) P.emit(tk.x + back * rr(20, 46), T.heightAt(tk.x) + 4, back * rr(60, 200) + tk.vx * 0.2, rr(90, 240), rr(0.25, 0.45), rr(1.4, 2.2), PT.SPARK, 0.4, 0.5, 0.65);
+      }
+    }
+    // sandstorm: dust sheets roll in from the upwind edge, sand skims the ground
+    if (this.sand > 0.05) {
+      const up = -Math.sign(w.wind.v || this.dir);
+      let n = this.sand * 26 * dt * q;
+      while (n > 0) {
+        if (Math.random() < n) {
+          const x = cam.x + up * (cam.halfW + 60) + rr(-40, 40), gy = T.heightAt(x);
+          const y = Math.random() < 0.55 ? gy + rr(0, 90) : gy + rr(60, cam.halfH * 2.2);
+          const c = rr(0.85, 1.15);
+          P.emit(x, y, -up * rr(320, 620), rr(-25, 25), rr(3, 4.5), rr(24, 60), PT.DUST, 0.3 * c, 0.2 * c, 0.15 * c);
+        }
+        n -= 1;
+      }
+      let m = this.sand * 40 * dt * q;
+      while (m > 0) {
+        if (Math.random() < m) {
+          const x = cam.x + rr(-1, 1) * cam.halfW, gy = T.heightAt(x);
+          P.emit(x, gy + rr(0, 14), -up * rr(250, 480), rr(10, 60), rr(0.6, 1.2), rr(4, 9), PT.DUST, 0.38, 0.26, 0.18);
+        }
+        m -= 1;
+      }
+    }
+  }
+
+  /** wind fed to the GPU particles: storms blow smoke, embers and sparks sideways */
+  particleWind(v) { return v * (1 + 520 * this.sand + 70 * this.rain); }
+
+  /** a couple of the newest tracers glow in the rain (and so light the rain streaks around them) */
+  lights(w, out) {
+    if (this.rain > 0.2) {
+      const tr = w.tracers;
+      for (let i = tr.length - 1, n = 0; i >= 0 && n < 2; i--, n++) out.push({ x: tr[i].x, y: tr[i].y, z: 40, r: 170, col: [1, 0.7, 0.35], i: 1.3 * this.rain });
+    }
+  }
+
+  draw(w, L0, LA) {
+    for (const b of this.bolts) {
+      const f = 1 - b.age / b.life, fl = 0.6 + 0.4 * Math.random(), k = b.w;
+      for (const m of b.poly.main) {
+        polyDraw(LA, m, 5 * k, 14 * k, [0.25, 0.45, 1, 1], 0.55 * f * fl);
+        polyDraw(LA, m, 1.6 * k, 4, [0.92, 0.97, 1, 1], 3.4 * f * fl);
+      }
+      for (const br of b.poly.branches) polyDraw(LA, br, 0.9 * k, 3, [0.6, 0.8, 1, 1], 1.4 * f * fl);
+    }
+  }
+
+  /** scene relight + sky/post parameters for this frame */
+  apply(sky, post, cam, set) {
+    const cov = this.cover, fl = this.flash * (set.reduceFlash ? 0.35 : 1);
+    const pre = this.pre ? (Math.random() < 0.35 ? rr(0.1, 0.35) : 0) : 0;
+    // clouds hide stars, moon and sun and swallow their light
+    sky.stars *= 1 - 0.95 * cov; sky.moonVis *= 1 - 0.85 * cov; sky.sunVis *= 1 - 0.7 * cov;
+    sky.rayAmt *= 1 - 0.9 * cov;
+    const dim = 1 - 0.55 * cov;
+    sky.sunLight = sky.sunLight.map((c) => c * dim);
+    sky.ambS = sky.ambS.map((c) => c * (1 - 0.18 * cov));
+    // lightning floods everything with cold light from the strike's side
+    if (fl > 0.001) {
+      const add = (a, b, s) => a.map((c, i) => c + b[i] * s);
+      sky.ambS = add(sky.ambS, [0.55, 0.6, 0.9], fl * 0.9);
+      sky.ambG = add(sky.ambG, [0.3, 0.33, 0.5], fl * 0.6);
+      sky.sunLight = add(sky.sunLight, [0.7, 0.78, 1.1], fl * 1.4);
+      sky.rim = add(sky.rim, [0.4, 0.5, 0.9], fl * 0.8);
+      sky.sunDir = [this.boltX < cam.x ? -0.75 : 0.75, 0.55];
+      post.exposure += fl * 0.22;
+    }
+    post.exposure *= 1 - 0.06 * this.rain;
+    // dust picks up the sky's horizon colour but stays warm
+    const h = sky.hor, lum = 0.3 * h[0] + 0.6 * h[1] + 0.1 * h[2];
+    const b = 0.1 + 0.9 * Math.min(1, lum * 2.2);
+    const dustCol = [0.5 * b + h[0] * 0.12, 0.3 * b + h[1] * 0.08, 0.15 * b + h[2] * 0.04];
+    return {
+      rain: this.rain, sand: this.sand, cover: cov, wet: Math.min(1, this.rain * 1.1),
+      bolt: Math.max(fl, pre), boltU: this.pre ? (this.preX - cam.x) / (cam.halfW * 2) + 0.5 : (this.boltX - cam.x) / (cam.halfW * 2) + 0.5,
+      dustCol, camU: cam.x / (cam.halfW * 2),
+    };
+  }
+}
+
+return { WEATHERS, Weather };
+})();
+
 // ---- sim/game.js
 __M[8] = (() => {
 const { RNG } = __M[9];
@@ -4864,6 +5250,7 @@ const { Arsenal, DEFS } = __M[20];
 const { Gunner } = __M[22];
 const { Night } = __M[21];
 const { Airship } = __M[24];
+const { Weather } = __M[25];
 const { PT } = __M[5];
 const { C } = __M[12];
 const { SH } = __M[4];
@@ -4882,10 +5269,10 @@ const DIFF = {
 const NARR = [
   '最后一班列车开走了。镇上还有九盏灯，而你是这里唯一的炮。',
   '侦察机记下了每一扇亮着的窗。今夜不会太平。',
-  '收音机里说，援军会在黎明前赶到——如果还有黎明的话。',
+  '收音机里只剩沙沙声——不是信号，是沙暴。援军说会在黎明前赶到。',
   '灯火管制失败了：孩子们不肯吹灭窗台上的蜡烛。打开探照灯吧。',
-  '他们换上了不开灯的轰炸机。听引擎声，找剪影。',
-  '云层里有运输机的轰鸣。有什么东西要落下来了。',
+  '下雨了。他们换上了不开灯的轰炸机——让曳光弹替你照路。',
+  '雷声里混着运输机的轰鸣。闪电亮起的那一瞬，整片天空都是你的。',
   '云层后面，有一道比整座小镇还长的影子。',
   '东边开始泛白了。再撑一会儿，就一会儿。',
 ];
@@ -4932,6 +5319,7 @@ class Game {
     this.fx.trauma = 0; this.fx.hitstop = 0; this.fx.slowT = 0; this.fx.slowScale = 1; this.fx.slowCur = 1;
     this.arms = new Arsenal(this);
     this.night = new Night();
+    this.weather = new Weather();
     this.tank = new Tank(this);
     this.camera.x = this.tank.x; this.camera.y = this.tank.y + 120;
     this.wave = { n: 0, state: 'idle', t: 0, events: [], idx: 0, prog: 0 };
@@ -5017,6 +5405,9 @@ class Game {
     this.banner = { text: '第 ' + n + ' 波', sub: name + (n === 4 ? ' · 夜幕降临，探照灯开启' : ''), t: 0, life: n === 4 ? 4 : 3 };
     if (bossWave) { this.bossPending = true; this.banner.sub = '警报：夜鲸号 空中堡垒接近'; this.banner.life = 4; }
     this.narr = { text: n <= WAVES ? NARR[n - 1] : NARR_ENDLESS[(n - WAVES - 1) % NARR_ENDLESS.length], t: 0 };
+    const wk = this.state === 'title' && !this.bot?.active ? 'clear' : Weather.forWave(n, this.rng, bossWave);
+    this.weather.set(wk, this.time);
+    if (wk !== 'clear') this.banner.sub += ' · ' + this.weather.info.name;
   }
 
   /** test helper: spawn an aircraft at an exact position */
@@ -5106,7 +5497,7 @@ class Game {
     const frozen = fx.hitstop > 0;
     const od = this.combo.odT > 0;
     const dtS = frozen ? 0 : dtW;
-    const dtE = frozen ? 0 : dtW * (od ? 0.55 : 1);
+    const dtE = frozen ? 0 : dtW * (od ? 0.55 : 1) * (1 - 0.15 * this.weather.sand); // sand in the engines
 
     if (this.bot) this.bot.update(this, dt);
     // full-auto: cannon + MG are driven by the gunner; a finger / recent mouse move overrides the aim point
@@ -5135,6 +5526,7 @@ class Game {
     if (playing) {
       this.time += dtW;
       const tinp = this.state === 'over' ? NO_INPUT : inp;
+      this.weather.update(this, dtW);
       this.tank.update(this, dtW, tinp);
       this.night.update(this, dtS);
       if (this.state !== 'over') this.arms.update(dtS);
@@ -5187,7 +5579,7 @@ class Game {
 
   /** step GPU particles for the sim time accumulated since the last draw (used when stepping headless) */
   flushParticles() {
-    if (this.fxDt > 0) { this.r.simParticles(this.fxDt, this.wind.v, this.time, this.attr, this.attrCount); this.fxDt = 0; }
+    if (this.fxDt > 0) { this.r.simParticles(this.fxDt, this.weather.particleWind(this.wind.v), this.time, this.attr, this.attrCount); this.fxDt = 0; }
   }
 
   resizeCamera(cssW, cssH) {
@@ -5215,6 +5607,7 @@ class Game {
     if (this.boss) this.boss.draw(this, L0, LA);
     drawEnemies(this, L0, LA);
     drawShots(this, L0, L1, LA);
+    this.weather.draw(this, L0, LA);
     this.arms.draw(L0, L1, LA);
     fx.drawAdd(LA);
 
@@ -5229,6 +5622,7 @@ class Game {
     this.town.lights(this, persistent);
     this.night.lights(this, persistent);
     this.arms.lights(persistent);
+    this.weather.lights(this, persistent);
     const t = this.tank;
     persistent.push({ x: t.x, y: t.y - 14, z: 26, r: 170, col: [0.3, 0.85, 1.0], i: 0.65 + this.combo.odBlend * 1.8 });
     const lightCount = fx.packLights(cam, persistent, this.lp, this.lc);
@@ -5236,15 +5630,17 @@ class Game {
 
     const set = this.set;
     const lowHp = this.tank.hp < 30 && !this.tank.dead ? (0.5 + 0.5 * Math.sin(this.time * 6)) * 0.25 : 0;
+    const post = {
+      exposure: 0.86 + fx.exposure, bloom: 0.2 * set.bloom, threshold: 1.5, glowK: 0.32 + 0.24 * Math.min(1.5, set.bloom), ca: 0.0009 + fx.ca + this.combo.odBlend * 0.0016, vig: 1.0,
+      grain: 0.03, hurt: Math.min(1, fx.hurt * 0.9 + lowHp), od: this.combo.odBlend, ray: 0, flash: fx.flash,
+      sunUv: [(sky.rayUv[0] - 0.5) + 0.5, sky.rayUv[1]],
+    };
+    const weather = this.weather.apply(sky, post, cam, set);
+    post.ray = sky.rayAmt * set.rays;
     const frame = {
       cam: { x: cam.x, y: cam.y, halfW: cam.halfW, halfH: cam.halfH },
-      shake, time: this.time + fx.t * 0, wind: this.wind.v, fxDt: this.fxDt, attr: this.attr, attrCount: this.attrCount,
-      sky, lightCount, lightPos: this.lp, lightCol: this.lc, shockCount, shocks: this.shocks,
-      post: {
-        exposure: 0.86 + fx.exposure, bloom: 0.2 * set.bloom, threshold: 1.5, glowK: 0.32 + 0.24 * Math.min(1.5, set.bloom), ca: 0.0009 + fx.ca + this.combo.odBlend * 0.0016, vig: 1.0,
-        grain: 0.03, hurt: Math.min(1, fx.hurt * 0.9 + lowHp), od: this.combo.odBlend, ray: sky.rayAmt * set.rays, flash: fx.flash,
-        sunUv: [(sky.rayUv[0] - 0.5) + 0.5, sky.rayUv[1]],
-      },
+      shake, time: this.time + fx.t * 0, wind: this.weather.particleWind(this.wind.v), windV: this.wind.v, fxDt: this.fxDt, attr: this.attr, attrCount: this.attrCount,
+      sky, lightCount, lightPos: this.lp, lightCol: this.lc, shockCount, shocks: this.shocks, post, weather,
     };
     this.fxDt = 0;
     this.lastFrame = frame;
@@ -5258,7 +5654,7 @@ return { DIFF, Game, WORLD_W, TOWN_X, WAVES };
 })();
 
 // ---- sim/bot.js
-__M[25] = (() => {
+__M[26] = (() => {
 const { TOWN_X } = __M[23];
 const { Gunner } = __M[22];
 
@@ -5286,7 +5682,7 @@ return { Bot };
 })();
 
 // ---- ui/hud.js
-__M[26] = (() => {
+__M[27] = (() => {
 const { THRESH } = __M[11];
 const { TIER, GRAV } = __M[13];
 const { WAVES } = __M[23];
@@ -5563,6 +5959,40 @@ class Hud {
     ctx.closePath(); ctx.fill();
     ctx.restore();
     this.glowText('风 ' + (v >= 0 ? '→' : '←') + ' ' + (a * 10).toFixed(1), x, y + 34, 12, '#bde', 'center', 600, 4, 1);
+    this.drawWeather(g, x, y + 54);
+  }
+
+  /** weather badge under the wind flag; its rules are spelled out for the first seconds of the wave */
+  drawWeather(g, x, y) {
+    const wx = g.weather;
+    if (!wx || wx.kind === 'clear') return;
+    const ctx = this.ctx, k = wx.kind, info = wx.info;
+    const col = k === 'sand' ? '#ffc98a' : k === 'rain' ? '#9cc8ff' : '#c9b8ff';
+    ctx.save();
+    ctx.font = `700 13px ${FONT}`;
+    const tw = ctx.measureText(info.name).width;
+    const ix = x - tw / 2 - 12;
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.6; ctx.shadowColor = col; ctx.shadowBlur = 6;
+    ctx.beginPath();
+    if (k === 'sand') for (let i = 0; i < 3; i++) { const yy = y - 5 + i * 5, ph = g.time * 6 + i; ctx.moveTo(ix - 7, yy); ctx.bezierCurveTo(ix - 3, yy - 3 * Math.sin(ph), ix + 1, yy + 3 * Math.sin(ph), ix + 6, yy); }
+    else for (let i = 0; i < 3; i++) { const xx = ix - 5 + i * 5, o = ((g.time * 2.4 + i * 0.37) % 1) * 4; ctx.moveTo(xx + 1.5, y - 6 + o); ctx.lineTo(xx - 0.5, y - 1 + o); }
+    ctx.stroke();
+    if (k === 'storm') { ctx.beginPath(); ctx.moveTo(ix + 3, y - 8); ctx.lineTo(ix - 2, y); ctx.lineTo(ix + 2, y); ctx.lineTo(ix - 3, y + 8); ctx.lineWidth = 2; ctx.stroke(); }
+    ctx.restore();
+    this.glowText(info.name, x + 6, y + 4, 13, col, 'center', 700, 6, 2);
+    const age = g.time - wx.waveStart;
+    const tipOn = g.state === 'play' && age > 2.8 && age < 13 && info.tip; // after the wave banner has gone
+    if (tipOn) {
+      ctx.globalAlpha = Math.min(1, (13 - age) / 1.2, (age - 2.8) / 0.6);
+      const parts = info.tip.split(' · ');
+      for (let i = 0; i < parts.length; i++) this.glowText(parts[i], x, y + 24 + i * 17, 12, 'rgba(225,235,255,0.92)', 'center', 500, 5, 1);
+      ctx.globalAlpha = 1;
+    }
+    if (k === 'storm' && wx.reveal > 0 && g.state === 'play') {
+      ctx.globalAlpha = Math.min(1, wx.reveal / 0.4);
+      this.glowText('闪电 · 敌机全部暴露', x, y + 24 + (tipOn ? info.tip.split(' · ').length * 17 + 8 : 0), 15, '#e8f0ff', 'center', 800, 12, 4);
+      ctx.globalAlpha = 1;
+    }
   }
 
   drawNarr(g) {
@@ -5849,7 +6279,7 @@ return { Hud };
 })();
 
 // ---- audio/music.js
-__M[28] = (() => {
+__M[29] = (() => {
 /**
  * Original anime-style theme ("守夜炮 Theme"), fully synthesised.
  * D major, 160 BPM. Intro -> Verse (vi IV I V) -> Pre-chorus -> Chorus (royal road IV V iii vi), looping.
@@ -5997,12 +6427,12 @@ return { Music };
 })();
 
 // ---- audio/audio.js
-__M[27] = (() => {
+__M[28] = (() => {
 /**
  * Fully procedural audio (no sample files): layered cannon/explosion synthesis, generated convolution
  * reverb, stereo panning from world position, and an intensity-driven synthwave score.
  */
-const { Music } = __M[28];
+const { Music } = __M[29];
 const rr = (a, b) => a + Math.random() * (b - a);
 const NOTE = (n) => 440 * Math.pow(2, (n - 69) / 12);
 
@@ -6067,6 +6497,13 @@ class AudioEngine {
       this.windF = ctx.createBiquadFilter(); this.windF.type = 'bandpass'; this.windF.frequency.value = 500; this.windF.Q.value = 0.6;
       this.windG = ctx.createGain(); this.windG.gain.value = 0;
       this.windSrc.connect(this.windF); this.windF.connect(this.windG); this.windG.connect(this.sfx); this.windSrc.start();
+      // rain: a hiss of high noise plus a softer low patter
+      this.rainSrc = ctx.createBufferSource(); this.rainSrc.buffer = nb; this.rainSrc.loop = true;
+      this.rainF = ctx.createBiquadFilter(); this.rainF.type = 'highpass'; this.rainF.frequency.value = 1400;
+      this.rainF2 = ctx.createBiquadFilter(); this.rainF2.type = 'lowpass'; this.rainF2.frequency.value = 7500;
+      this.rainG = ctx.createGain(); this.rainG.gain.value = 0;
+      this.rainSrc.connect(this.rainF); this.rainF.connect(this.rainF2); this.rainF2.connect(this.rainG); this.rainG.connect(this.sfx);
+      this.rainSrc.start(0, 0.7);
       this.applyVolume();
       this.nextT = ctx.currentTime + 0.1;
       this.music = new Music(this);
@@ -6234,6 +6671,23 @@ class AudioEngine {
         this.tone(t, 0.9, { f0: 2200, f1: 90, type: 'sawtooth', gain: 0.12, pan });
         break;
       case 'siren': for (let i = 0; i < 4; i++) { this.tone(t + i * 0.7, 0.35, { f0: 520, f1: 880, type: 'sawtooth', gain: 0.07, pan, rev: 0.3 }); this.tone(t + i * 0.7 + 0.35, 0.35, { f0: 880, f1: 520, type: 'sawtooth', gain: 0.07, pan, rev: 0.3 }); } break;
+      case 'thunderCrack': {
+        // a near strike: a dry tearing crack and a sub thump
+        this.noise(t, 0.16, { type: 'highpass', f0: 2600, f1: 900, gain: 0.32, pan });
+        this.noise(t + 0.02, 0.5, { type: 'bandpass', f0: 1400, f1: 220, q: 0.8, gain: 0.3, pan, rev: 0.5 });
+        this.tone(t, 0.45, { f0: 70, f1: 30, gain: 0.4, pan });
+        break;
+      }
+      case 'thunder': {
+        // the long roll: several overlapping low noise swells that sag in pitch
+        const g = a.near ? 1 : 0.6;
+        for (let i = 0; i < 4; i++) {
+          const t0 = t + i * rr(0.18, 0.42);
+          this.noise(t0, rr(1.4, 2.6), { type: 'lowpass', f0: rr(500, 900), f1: rr(60, 110), q: 0.9, gain: 0.34 * g * (1 - i * 0.15), pan: pan * 0.6, a: 0.06, rev: 0.6 });
+        }
+        this.tone(t, 2.2, { f0: 46, f1: 28, gain: 0.3 * g, pan: 0, a: 0.05 });
+        break;
+      }
       case 'cardOpen': [523, 659, 784].forEach((f, i) => this.tone(t + i * 0.07, 0.25, { f0: f, type: 'triangle', gain: 0.09, pan: 0, rev: 0.3 })); break;
       case 'cardPick': [523, 659, 784, 1047].forEach((f, i) => this.tone(t + i * 0.05, 0.5, { f0: f, type: 'triangle', gain: 0.11, pan: 0, rev: 0.4 })); this.noise(t, 0.3, { type: 'highpass', f0: 4000, f1: 9000, gain: 0.08 }); break;
       default: break;
@@ -6254,8 +6708,11 @@ class AudioEngine {
     this.chargeG.gain.setTargetAtTime(ch * 0.05, t, 0.05);
     this.chargeOsc.frequency.setTargetAtTime(90 + ch * 520, t, 0.05);
     this.chargeF.frequency.setTargetAtTime(300 + ch * 2600, t, 0.05);
-    this.windG.gain.setTargetAtTime(0.012 + Math.abs(g.wind.v) * 0.05, t, 0.4);
-    this.windF.frequency.setTargetAtTime(380 + Math.abs(g.wind.v) * 700, t, 0.4);
+    const wx = g.weather, sand = wx ? wx.sand : 0, rain = wx ? wx.rain : 0;
+    const howl = sand * (0.6 + 0.4 * Math.sin(g.time * 1.3));
+    this.windG.gain.setTargetAtTime(0.012 + Math.abs(g.wind.v) * 0.05 + howl * 0.05, t, 0.4);
+    this.windF.frequency.setTargetAtTime(380 + Math.abs(g.wind.v) * 700 + howl * 500, t, 0.4);
+    this.rainG.gain.setTargetAtTime(g.state === 'paused' ? 0 : rain * 0.075, t, 0.6);
     const enemies = g.enemies.length;
     const target = Math.min(1, enemies * 0.12 + g.combo.n * 0.04 + g.combo.odBlend * 0.5 + (g.state === 'title' ? 0.35 : 0));
     this.intensity += (target - this.intensity) * Math.min(1, dt * 0.8);
@@ -6275,7 +6732,7 @@ return { AudioEngine, NullAudio };
 })();
 
 // ---- ui/settings.js
-__M[29] = (() => {
+__M[30] = (() => {
 const KEY = 'nightwatch-flak-settings-v1';
 const DEFAULTS = { diff: 'normal', ctrl: null, fx: 1, shake: 1, bloom: 1, rays: 1, reduceFlash: null, numbers: true, volume: 0.8, music: 0.65, quality: 'auto' };
 
@@ -6339,10 +6796,10 @@ __M[0] = (() => {
 const { Renderer } = __M[1];
 const { Input } = __M[6];
 const { Game } = __M[8];
-const { Bot } = __M[25];
-const { Hud } = __M[26];
-const { AudioEngine } = __M[27];
-const { loadSettings, saveSettings, buildPanel } = __M[29];
+const { Bot } = __M[26];
+const { Hud } = __M[27];
+const { AudioEngine } = __M[28];
+const { loadSettings, saveSettings, buildPanel } = __M[30];
 const { DEFS, ORDER } = __M[20];
 const { clamp } = __M[7];
 

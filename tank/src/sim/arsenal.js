@@ -49,7 +49,7 @@ function segDist(px, py, x0, y0, x1, y1) {
   let t = ((px - x0) * dx + (py - y0) * dy) / l2; t = Math.max(0, Math.min(1, t));
   return { d: Math.hypot(px - (x0 + dx * t), py - (y0 + dy * t)), t };
 }
-function jagged(ax, ay, bx, by, levels, amp = 0.28) {
+export function jagged(ax, ay, bx, by, levels, amp = 0.28) {
   let pts = [[ax, ay], [bx, by]];
   for (let lv = 0; lv < levels; lv++) {
     const out = [pts[0]];
@@ -63,7 +63,7 @@ function jagged(ax, ay, bx, by, levels, amp = 0.28) {
   }
   return pts;
 }
-function buildBolt(pts) {
+export function buildBolt(pts) {
   const main = [], branches = [];
   for (let i = 0; i < pts.length - 1; i++) {
     const seg = jagged(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], 4, 0.22);
@@ -93,7 +93,7 @@ function skyBolt(w, s, x, y) {
   fx.addTrauma(0.3); fx.pulse(0.03, 0.004, 0.03);
   w.sfx('zap', x, { n: 6 }); w.sfx('explosion', x, { size: 1.2 });
 }
-function polyDraw(LA, poly, thick, soft, col, inten) {
+export function polyDraw(LA, poly, thick, soft, col, inten) {
   for (let i = 0; i < poly.length - 1; i++) LA.glowLine(poly[i][0], poly[i][1], poly[i + 1][0], poly[i + 1][1], thick, soft, col, inten);
 }
 
@@ -153,8 +153,9 @@ export const DEFS = {
       s.cd = 1.75 - 0.17 * s.lv;
       const hit = new Set([first.id]), chain = [first];
       let cur = first;
-      for (let j = 0; j < 2 + s.lv; j++) {
-        const nx = nearest(w, cur.x, cur.y, 260 + 25 * s.lv, hit);
+      const stat = w.weather && w.weather.sand > 0.5; // sandstorm static: longer, branchier chains
+      for (let j = 0; j < 2 + s.lv + (stat ? 2 : 0); j++) {
+        const nx = nearest(w, cur.x, cur.y, 260 + 25 * s.lv + (stat ? 80 : 0), hit);
         if (!nx) break;
         hit.add(nx.id); chain.push(nx); cur = nx;
       }

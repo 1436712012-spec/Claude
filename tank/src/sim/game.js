@@ -11,6 +11,7 @@ import { Arsenal, DEFS } from './arsenal.js';
 import { Gunner } from './gunner.js';
 import { Night } from './night.js';
 import { Airship } from './boss.js';
+import { Weather } from './weather.js';
 import { PT } from '../gfx/particles.js';
 import { C } from '../data/palette.js';
 import { SH } from '../gfx/shapes.js';
@@ -29,10 +30,10 @@ export const DIFF = {
 const NARR = [
   '最后一班列车开走了。镇上还有九盏灯，而你是这里唯一的炮。',
   '侦察机记下了每一扇亮着的窗。今夜不会太平。',
-  '收音机里说，援军会在黎明前赶到——如果还有黎明的话。',
+  '收音机里只剩沙沙声——不是信号，是沙暴。援军说会在黎明前赶到。',
   '灯火管制失败了：孩子们不肯吹灭窗台上的蜡烛。打开探照灯吧。',
-  '他们换上了不开灯的轰炸机。听引擎声，找剪影。',
-  '云层里有运输机的轰鸣。有什么东西要落下来了。',
+  '下雨了。他们换上了不开灯的轰炸机——让曳光弹替你照路。',
+  '雷声里混着运输机的轰鸣。闪电亮起的那一瞬，整片天空都是你的。',
   '云层后面，有一道比整座小镇还长的影子。',
   '东边开始泛白了。再撑一会儿，就一会儿。',
 ];
@@ -79,6 +80,7 @@ export class Game {
     this.fx.trauma = 0; this.fx.hitstop = 0; this.fx.slowT = 0; this.fx.slowScale = 1; this.fx.slowCur = 1;
     this.arms = new Arsenal(this);
     this.night = new Night();
+    this.weather = new Weather();
     this.tank = new Tank(this);
     this.camera.x = this.tank.x; this.camera.y = this.tank.y + 120;
     this.wave = { n: 0, state: 'idle', t: 0, events: [], idx: 0, prog: 0 };
@@ -164,6 +166,9 @@ export class Game {
     this.banner = { text: '第 ' + n + ' 波', sub: name + (n === 4 ? ' · 夜幕降临，探照灯开启' : ''), t: 0, life: n === 4 ? 4 : 3 };
     if (bossWave) { this.bossPending = true; this.banner.sub = '警报：夜鲸号 空中堡垒接近'; this.banner.life = 4; }
     this.narr = { text: n <= WAVES ? NARR[n - 1] : NARR_ENDLESS[(n - WAVES - 1) % NARR_ENDLESS.length], t: 0 };
+    const wk = this.state === 'title' && !this.bot?.active ? 'clear' : Weather.forWave(n, this.rng, bossWave);
+    this.weather.set(wk, this.time);
+    if (wk !== 'clear') this.banner.sub += ' · ' + this.weather.info.name;
   }
 
   /** test helper: spawn an aircraft at an exact position */
@@ -253,7 +258,7 @@ export class Game {
     const frozen = fx.hitstop > 0;
     const od = this.combo.odT > 0;
     const dtS = frozen ? 0 : dtW;
-    const dtE = frozen ? 0 : dtW * (od ? 0.55 : 1);
+    const dtE = frozen ? 0 : dtW * (od ? 0.55 : 1) * (1 - 0.15 * this.weather.sand); // sand in the engines
 
     if (this.bot) this.bot.update(this, dt);
     // full-auto: cannon + MG are driven by the gunner; a finger / recent mouse move overrides the aim point
@@ -282,6 +287,7 @@ export class Game {
     if (playing) {
       this.time += dtW;
       const tinp = this.state === 'over' ? NO_INPUT : inp;
+      this.weather.update(this, dtW);
       this.tank.update(this, dtW, tinp);
       this.night.update(this, dtS);
       if (this.state !== 'over') this.arms.update(dtS);
@@ -334,7 +340,7 @@ export class Game {
 
   /** step GPU particles for the sim time accumulated since the last draw (used when stepping headless) */
   flushParticles() {
-    if (this.fxDt > 0) { this.r.simParticles(this.fxDt, this.wind.v, this.time, this.attr, this.attrCount); this.fxDt = 0; }
+    if (this.fxDt > 0) { this.r.simParticles(this.fxDt, this.weather.particleWind(this.wind.v), this.time, this.attr, this.attrCount); this.fxDt = 0; }
   }
 
   resizeCamera(cssW, cssH) {
@@ -362,6 +368,7 @@ export class Game {
     if (this.boss) this.boss.draw(this, L0, LA);
     drawEnemies(this, L0, LA);
     drawShots(this, L0, L1, LA);
+    this.weather.draw(this, L0, LA);
     this.arms.draw(L0, L1, LA);
     fx.drawAdd(LA);
 
@@ -376,6 +383,7 @@ export class Game {
     this.town.lights(this, persistent);
     this.night.lights(this, persistent);
     this.arms.lights(persistent);
+    this.weather.lights(this, persistent);
     const t = this.tank;
     persistent.push({ x: t.x, y: t.y - 14, z: 26, r: 170, col: [0.3, 0.85, 1.0], i: 0.65 + this.combo.odBlend * 1.8 });
     const lightCount = fx.packLights(cam, persistent, this.lp, this.lc);
@@ -383,15 +391,17 @@ export class Game {
 
     const set = this.set;
     const lowHp = this.tank.hp < 30 && !this.tank.dead ? (0.5 + 0.5 * Math.sin(this.time * 6)) * 0.25 : 0;
+    const post = {
+      exposure: 0.86 + fx.exposure, bloom: 0.2 * set.bloom, threshold: 1.5, glowK: 0.32 + 0.24 * Math.min(1.5, set.bloom), ca: 0.0009 + fx.ca + this.combo.odBlend * 0.0016, vig: 1.0,
+      grain: 0.03, hurt: Math.min(1, fx.hurt * 0.9 + lowHp), od: this.combo.odBlend, ray: 0, flash: fx.flash,
+      sunUv: [(sky.rayUv[0] - 0.5) + 0.5, sky.rayUv[1]],
+    };
+    const weather = this.weather.apply(sky, post, cam, set);
+    post.ray = sky.rayAmt * set.rays;
     const frame = {
       cam: { x: cam.x, y: cam.y, halfW: cam.halfW, halfH: cam.halfH },
-      shake, time: this.time + fx.t * 0, wind: this.wind.v, fxDt: this.fxDt, attr: this.attr, attrCount: this.attrCount,
-      sky, lightCount, lightPos: this.lp, lightCol: this.lc, shockCount, shocks: this.shocks,
-      post: {
-        exposure: 0.86 + fx.exposure, bloom: 0.2 * set.bloom, threshold: 1.5, glowK: 0.32 + 0.24 * Math.min(1.5, set.bloom), ca: 0.0009 + fx.ca + this.combo.odBlend * 0.0016, vig: 1.0,
-        grain: 0.03, hurt: Math.min(1, fx.hurt * 0.9 + lowHp), od: this.combo.odBlend, ray: sky.rayAmt * set.rays, flash: fx.flash,
-        sunUv: [(sky.rayUv[0] - 0.5) + 0.5, sky.rayUv[1]],
-      },
+      shake, time: this.time + fx.t * 0, wind: this.weather.particleWind(this.wind.v), windV: this.wind.v, fxDt: this.fxDt, attr: this.attr, attrCount: this.attrCount,
+      sky, lightCount, lightPos: this.lp, lightCol: this.lc, shockCount, shocks: this.shocks, post, weather,
     };
     this.fxDt = 0;
     this.lastFrame = frame;

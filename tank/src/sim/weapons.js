@@ -224,12 +224,13 @@ export function drawShots(w, L0, L1, LA) {
     if (s.tier > 0) LA.glowDot(s.x, s.y, 10 * sz, 22 * sz, col, 0.9);
   }
   // tracers
+  const wet = w.weather ? w.weather.rain : 0;
   for (const b of w.tracers) {
     const px = b.px ?? b.x - b.vx * 0.02, py = b.py ?? b.y - b.vy * 0.02;
-    const len = 26;
+    const len = 26 * (1 + 0.7 * wet);
     const a = Math.atan2(b.vy, b.vx);
-    LA.glowLine(b.x - Math.cos(a) * len, b.y - Math.sin(a) * len, b.x, b.y, 1.2, 3, b.od ? C.plasma : [1, 0.75, 0.3, 1], 3.0);
-    LA.glowDot(b.x, b.y, 1.5, 3, [1, 0.95, 0.8, 1], 3);
+    LA.glowLine(b.x - Math.cos(a) * len, b.y - Math.sin(a) * len, b.x, b.y, 1.2, 3 + 3 * wet, b.od ? C.plasma : [1, 0.75, 0.3, 1], 3.0 * (1 + 0.8 * wet));
+    LA.glowDot(b.x, b.y, 1.5, 3 + 5 * wet, [1, 0.95, 0.8, 1], 3 + 2 * wet);
   }
   // missiles
   for (const m of w.missiles) {
