@@ -18,7 +18,7 @@ uniform vec4 uHeadF[4];     // head forward (xyz), visor crack amount (w)
 uniform vec4 uBatt[4];      // battery world pos, intensity
 uniform vec4 uMask[6];      // xz of crowd cells replaced by heroes
 uniform vec3 uLampPos, uLampDir, uLampCol; uniform vec3 uSunDir;
-uniform float uTime, uColFront;
+uniform float uTime, uColFront, uSkyY;
 
 // ---------------- crowd figure (cheap, procedural) ----------------
 // mirrored evaluation: each side reads its own pose parameters, so one pass covers both limbs
@@ -218,6 +218,7 @@ void main(){
     if(abs(h.x)<.0004*t+.0002){ hit=true; break; }
     t += h.x*.92;
     if(t>420.) break;
+    if(rd.y>0. && ro.y+rd.y*t>uSkyY) break;              // above everything and still climbing: sky
   }
   if(!hit && rd.y<-.0005){ t = (groundH(vec2(0.))-ro.y)/rd.y; if(t<1500.){ hit=true; h=vec2(0.,100.); } }
   if(!hit){ o0 = vec4(sky(rd), 1000.); o1 = vec4(.5,.5,.5,0.); return; }
@@ -265,7 +266,7 @@ void main(){
   vec3 col = alb*uLampCol*dif*sh*cone*2.2;
   // rim from the backlight
   float rim = pow(1.-max(dot(N,V),0.),3.)*max(dot(L,-V)+.25,0.);
-  float shR = cone>0.? shadow(P+N*.06+L*.08, L, 40.) : 0.;
+  float shR = (cone>0. && rim>.004)? shadow(P+N*.06+L*.08, L, 40.) : 0.;
   col += uLampCol*rim*max(sh,shR*.8)*cone*.9*(hero?1.4:1.);
   vec3 H = normalize(L+V);
   col += uLampCol*pow(max(dot(N,H),0.), mix(8.,600.,1.-rough))*spec*sh*cone*6.;

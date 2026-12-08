@@ -90,13 +90,14 @@ const march = pass(MARCH_FS, MARCH_VS, {
   uPrims: { value: pack.tex }, uNumFig: { value: pack.count }, uFigB: { value: pack.bounds }, uFigR: { value: pack.ranges },
   uHead: { value: heads }, uHeadF: { value: headF }, uBatt: { value: batts }, uMask: { value: masks },
   uLampPos: { value: lampPos }, uLampDir: { value: lampDir }, uLampCol: { value: new THREE.Vector3(0.82, 0.9, 1.0).multiplyScalar(1.0) },
-  uSunDir: { value: sunDir }, uTime: { value: 0 }, uColFront: { value: 10.8 },
+  uSunDir: { value: sunDir }, uTime: { value: 0 }, uColFront: { value: 10.8 }, uSkyY: { value: 2.6 },
 });
 
-const rtG = new THREE.WebGLRenderTarget(W, H, { count: 2, type: THREE.FloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
+const GS = +(qs.get('gs') || 1), GW = Math.round(W * GS), GH = Math.round(H * GS);
+const rtG = new THREE.WebGLRenderTarget(GW, GH, { count: 2, type: THREE.FloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
 const q = (d) => new THREE.WebGLRenderTarget(Math.round(W / d), Math.round(H / d), { type: THREE.HalfFloatType, depthBuffer: false });
 const rtB1 = q(4), rtB2 = q(4), rtC1 = q(16), rtC2 = q(16);
-const bright = pass(BRIGHT_FS, QUAD_VS, { uG0: { value: null }, uTexel: { value: new THREE.Vector2(1 / W, 1 / H) }, uThr: { value: 0.8 } });
+const bright = pass(BRIGHT_FS, QUAD_VS, { uG0: { value: null }, uTexel: { value: new THREE.Vector2(1 / GW, 1 / GH) }, uThr: { value: 0.8 } });
 const blur = pass(BLUR_FS, QUAD_VS, { uSrc: { value: null }, uDir: { value: new THREE.Vector2() } });
 const style = pass(STYLE_FS, QUAD_VS, {
   ...camU_, uG0: { value: null }, uG1: { value: null }, uBloomA: { value: rtB1.texture }, uBloomB: { value: rtC1.texture },
@@ -110,7 +111,8 @@ const sync = () => { const px = new Uint8Array(4); gl.readPixels(0, 0, 1, 1, gl.
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 async function tiled(p, target, tilesX = 8, tilesY = 4) {
-  const tw = Math.ceil(W / tilesX), th = Math.ceil(H / tilesY);
+  const TW = target ? target.width : W, TH = target ? target.height : H;
+  const tw = Math.ceil(TW / tilesX), th = Math.ceil(TH / tilesY);
   for (let ty = 0; ty < tilesY; ty++) for (let tx = 0; tx < tilesX; tx++) {
     if (target) { target.scissor.set(tx * tw, ty * th, tw, th); target.scissorTest = true; renderer.setRenderTarget(target); }
     else { renderer.setRenderTarget(null); renderer.setScissor(tx * tw, ty * th, tw, th); renderer.setScissorTest(true); }

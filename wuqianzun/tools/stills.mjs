@@ -14,9 +14,10 @@ const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-un
 const p = await b.newPage({ viewport: { width: +w, height: Math.round(+w / 2.39) } });
 p.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') console.log('CONSOLE', m.type(), m.text().slice(0, 2000)); });
 p.on('pageerror', (e) => console.log('PAGEERROR', e.message));
-await p.goto(`http://localhost:${srv.address().port}/stills.html?w=${w}&cam=${process.env.CAM || 0}`);
+await p.goto(`http://localhost:${srv.address().port}/stills.html?w=${w}&cam=${process.env.CAM || 0}&gs=${process.env.GS || 1}`);
 await p.waitForFunction(() => window.__ready, null, { timeout: 60000 });
 console.log('march ms', await p.evaluate(() => window.__march()));
+if (process.env.BENCH) console.log('march again ms', await p.evaluate(() => window.__march()));
 for (const s of list.split(',').map(Number)) {
   const ms = await p.evaluate((s) => window.__style(s), s);
   await p.locator('#wrap').screenshot({ path: `${out}/style${s}.png` });

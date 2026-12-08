@@ -30,7 +30,13 @@ vec3 rayDir(vec2 uv){ vec2 n=uv*2.-1.; return normalize(uCamF + n.x*uTanH*uAspec
 vec2 toUV(vec3 q){ vec3 v=q-uCamPos; float z=dot(v,uCamF); return vec2(dot(v,uCamR)/(z*uTanH*uAspect), dot(v,uCamU)/(z*uTanH))*.5+.5; }
 vec4 G0(vec2 uv){ return texture(uG0,uv); }
 vec4 G1(vec2 uv){ return texture(uG1,uv); }
-float matAt(vec2 uv){ return floor(G1(uv).a*256.+.5); }
+// the G-buffer may be rendered below output resolution: ids and depth discontinuities are read at the
+// nearest texel (never blended across an edge), smooth surfaces keep the interpolated depth so the
+// knife lines computed from it stay crisp at full resolution.
+ivec2 gTexel(vec2 uv){ ivec2 s=textureSize(uG1,0); return clamp(ivec2(uv*vec2(s)),ivec2(0),s-1); }
+float matAt(vec2 uv){ return floor(texelFetch(uG1, gTexel(uv), 0).a*256.+.5); }
+vec4 G0s(vec2 uv){ vec4 g=texture(uG0,uv); float dn=texelFetch(uG0, gTexel(uv), 0).a;
+  if(abs(g.a-dn) > .06*dn) g.a = dn; return g; }
 bool isFig(float m){ return (m>0.5 && m<100.) || m>200.; }
 bool isWarm(float m){ float lm=m-floor(m/32.)*32.; return (m<100. && lm>5.5 && lm<6.5) || (m>204.5 && m<205.5); }
 
@@ -151,48 +157,87 @@ vec3 silhouette(){
 }
 
 // ---------------- 3. woodcut print ----------------
+// white-line woodcut: every gouge is a plane slicing the world, so lines stay put when the camera moves.
+float gouge(float u, float width, float breakup){
+  float s = abs(fract(u)-.5)*2.;                    // 0 at line centre
+  float w = width*(1.-breakup);
+  return (1.-smoothstep(w-.12, w+.12, s))*smoothstep(.02,.1,w);   // 1 = carved (paper); zero width = no ghost line
+}
+// same, but LOD from the true screen-space rate of u: needed at grazing angles (the ground), where
+// distance alone under-estimates how tightly the lines pack on screen.
+float carveD(float u, float width, float px){
+  float du = max(length(vec2(dFdx(u), dFdy(u))), 1e-5);
+  float lv = log2(1./(px*du)); float f0 = exp2(floor(lv)); float fr = fract(lv);
+  return mix(gouge(u*f0, width, 0.), gouge(u*f0*2., width, 0.), fr);
+}
+// stripes of a plane family with distance LOD: target ~6 px spacing on screen at any depth
+float carve(vec3 P, vec3 axis, float d, float pxm, float width, float breakup, float phase){
+  float want = pxm/6.5;                              // lines per metre for ~6.5 px spacing
+  float lv = log2(want); float f0 = exp2(floor(lv)); float fr = fract(lv);
+  float u = dot(P,axis)+phase;
+  return mix(gouge(u*f0, width, breakup), gouge(u*f0*2., width, breakup), fr);
+}
 vec3 woodcut(){
-  vec4 g=G0(vUv); vec4 n=G1(vUv);
-  float m = floor(n.a*256.+.5);
-  vec2 fc=vUv*uRes;
-  vec3 paperC = vec3(.9,.87,.8)*(.94+.08*paper(vUv));
-  vec3 ink = vec3(.07,.065,.065)*(.9+.2*fbm(fc*.05));
-  vec3 spot = vec3(.84,.3,.1);
-  float jit = (fbm(fc*.025)-.5);
-  float cut; // 1 = carved away (paper shows)
+  vec4 g=G0s(vUv); vec4 n=G1(vUv);
+  float m = matAt(vUv);
+  vec2 fc=vUv*uRes; float sc = uRes.y/804.;
+  float grain = fbm(vec2(fc.x*.006, fc.y*.09)/sc);   // wood grain in the solid ink
+  vec3 paperC = vec3(.91,.88,.81)*(.94+.08*paper(vUv));
+  vec3 ink = vec3(.075,.07,.068)*(.85+.3*grain);
+  // paper bites through heavy black where the block was inked unevenly
+  float bite = step(.8, vnoise(fc*.3/sc)*.55+grain*.6);
+  vec3 spot = vec3(.85,.31,.1);
+  float cut = 0.;
   if(g.a>500.){
-    // night: solid block. The lamp halo is carved as rays, stars as nicks, the Sun-star as a small ring.
     vec2 dl = (vUv-uLampUV)*vec2(uAspect,1.); float rl=length(dl)*uRes.y; float al=atan(dl.y,dl.x);
-    float glow = exp(-rl*.012);
-    float rays = smoothstep(.55,.9, .5+.5*sin(al*70.+jit*3.)) * smoothstep(1.,0.,rl/(uRes.y*.55));
-    cut = max(step(rl,9.), rays*step(.12,glow+.08));
-    float st = luma(g.rgb);
-    cut = max(cut, step(.25,st));
+    float reach = uRes.y*.44;
+    float rayW = .3*pow(smoothstep(reach,0.,rl),1.4);
+    float rays = gouge(al*56./6.2832 + fbm(vec2(al*3.,rl*.004))*.4, rayW, 0.);
+    cut = max(step(rl,10.*sc), rays*step(14.*sc,rl));
+    cut = max(cut, step(.25,luma(g.rgb)));                                           // stars: nicks
     vec2 ds = (vUv-uSunUV)*vec2(uAspect,1.); float rs=length(ds)*uRes.y;
-    cut = max(cut, step(abs(rs-8.),1.4)+step(rs,3.));
-    return mix(ink, paperC, cut);
+    cut = max(cut, step(abs(rs-8.*sc),1.3*sc)+step(rs,3.*sc));                         // the Sun-star
+    vec3 c = mix(ink*(.96+.04*grain), paperC, cut);
+    return mix(c, paperC, bite*.06*(1.-cut));
   }
   vec3 P = uCamPos + rayDir(vUv)*g.a; vec3 N=n.xyz*2.-1.;
-  vec3 tm = aces(g.rgb*4.);
-  float L = luma(tm);
+  float pxm = uRes.y*.5/(g.a*uTanH);
   bool ground = m>99.5 && m<100.5;
-  float u = ground ? P.z*5.5 + sin(P.x*.9+P.z*.2)*.8 + jit*1.5
-                   : P.y*30. + N.x*1.5 + jit*2.;
-  float stripe = .5+.5*sin(u*6.2832);
-  // engraving: line width follows tone
-  float w = ground ? clamp((L-.04)*1.6,0.,1.) : clamp((L-.012)*4.,0.,1.);
-  cut = step(1.-w, stripe);
-  if(L>.55) cut = 1.;
-  float e = edgeAt(vUv,1.2);
-  if(!ground) cut *= 1.-step(.4,e);           // keep figures' outlines in ink
-  else cut = max(cut*(1.-step(.5,e)), 0.);
+  float Lr = luma(aces(g.rgb*4.));
+  float tone;
+  float wob = (fbm3(P*2.3)-.5);
+  if(ground){
+    tone = clamp(pow(Lr,.8)*1.3,0.,1.);
+    float c1 = carveD(dot(P, normalize(vec3(.12,0.,1.))) + wob*.04, tone*.95, 7.);
+    float dash = step(.35, vnoise(vec2(P.x*1.2, P.z*9.)));
+    cut = tone>.08 ? c1 : c1*dash*step(.03,tone);
+  } else {
+    vec3 Lv = normalize(vec3(-.5,.75,.45));
+    tone = smoothstep(.1,.9, .6*sqrt(Lr) + .4*max(dot(N,Lv),0.));
+    if(m>200.) tone *= .72;                       // the crowd recedes into the block; heroes keep the light
+    // cross-contour rings around the body; a second, steeper family for the mid-tones
+    float c1 = carve(P+N*wob*.006, vec3(0.,1.,0.), g.a, pxm, tone*.9, 0., wob*.08);
+    float c2 = carve(P, normalize(vec3(.7,.45,.55)), g.a, pxm*.8, clamp(tone*1.3-.35,0.,1.)*.7, 0., .37);
+    cut = max(c1, c2*step(.3,tone));
+    if(tone<.1) cut = c1*step(.62, vnoise(vec2((P.x+P.z)*4.5, P.y*30.)));   // dark: a few short knife strokes along the lines
+    // distant figures are too small to carry lines: carve them as one black mass, keep only lit edges
+    float far = smoothstep(42., 22., pxm);
+    cut = mix(cut, step(.6,tone)*step(.4,c1), far);
+  }
+  if(tone>.78) cut = 1.;
+  float e = edgeAt(vUv,1.3*sc);
+  cut *= 1.-step(.4,e);                         // the key block keeps an inked contour
+  cut = max(cut, 0.);
   vec3 c = mix(ink, paperC, cut);
-  if(isWarm(m)) c = spot;
-  // the second block: spot colour for warmth, misregistered, as a coarse halftone
-  vec3 wb = texture(uBloomA, vUv+vec2(2.,-1.5)/uRes).rgb;
+  c = mix(c, paperC, bite*.1*(1.-cut));
+  // second block: the warmth. solid where something is warm, halftone where its glow falls
+  vec2 mis = vec2(2.5,-2.)*sc/uRes;
+  float hot = isWarm(matAt(vUv+mis)) ? 1. : 0.;
+  vec3 wb = texture(uBloomA, vUv+mis).rgb;
   float warm = clamp((wb.r-wb.b*1.4)*2.5,0.,1.);
-  float dots = step(length(fract(fc/4.5)-.5), sqrt(warm)*.6);
-  c = mix(c, spot, dots*step(.05,warm));
+  float dots = step(length(fract(fc/(5.*sc))-.5), sqrt(warm)*.62);
+  float sp = max(hot, dots*step(.04,warm));
+  c = mix(c, c*spot*1.15, sp*.92);              // printed over: ink stays dark, paper turns orange
   return c;
 }
 
@@ -200,8 +245,8 @@ vec3 woodcut(){
 vec3 inkwash(){
   vec2 fc = vUv*uRes;
   vec2 wob = (vec2(fbm(fc*.012), fbm(fc*.012+7.3))-.5)*6./uRes;   // wet-edge bleed
-  vec4 g=G0(vUv+wob); vec4 n=G1(vUv+wob);
-  float m = floor(n.a*256.+.5);
+  vec4 g=G0s(vUv+wob); vec4 n=G1(vUv+wob);
+  float m = matAt(vUv+wob);
   float pp = paper(vUv);
   vec3 paperC = vec3(.93,.91,.86)*(.95+.07*pp);
   vec3 inkC = vec3(.06,.065,.075);
