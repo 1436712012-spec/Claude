@@ -8,14 +8,16 @@ canvas.width = W; canvas.height = H;
 const engine = createEngine({ canvas, W, H, gs: +(qs.get('gs') || 0.5) });
 
 let lastKey = null;
-// render frame f; returns { key, reused } so the driver can skip work on held (twos) frames
-window.__renderFrame = async (f) => {
+// render frame f; returns { key, reused } so the driver can skip work on held (twos) frames.
+// `over` (checks only) is merged into the frame's state, e.g. { cam: {...}, style: 0 } for a look from elsewhere.
+window.__renderFrame = async (f, over) => {
   const fr = frameAt(f);
+  if (over) fr.key += JSON.stringify(over);
   if (fr.key === lastKey) return { key: fr.key, reused: true, shot: fr.shot };
   if (fr.black) {
     const gl = engine.renderer.getContext();
     engine.renderer.setRenderTarget(null); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
-  } else await engine.render(fr.state);
+  } else await engine.render(over ? { ...fr.state, ...over } : fr.state);
   lastKey = fr.key;
   return { key: fr.key, reused: false, shot: fr.shot };
 };

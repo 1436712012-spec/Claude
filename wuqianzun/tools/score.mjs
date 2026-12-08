@@ -23,6 +23,11 @@ const dry = new Bus(T), hallIn = new Bus(T), roomIn = new Bus(T);
   // the crowd behind thick glass: rises under 07, holds through the judgement, drops out for the ice's flight
   const c0 = s07.a + 0.8, c1 = CUE.ICE_RELEASE;
   dry.add(I.crowd(c1 - c0 + 0.05, { seed: 31, surge: 0.55 }), c0, db(-15));
+  // the sealed door of the control centre finishes rolling open as the picture arrives at it (08)
+  const roll = 2.7;
+  dry.add(I.doorRoll(roll, { seed: 61 }), CUE.DOOR_STOP - roll, db(-15));
+  dry.add(I.doorStop(62), CUE.DOOR_STOP, db(-9));
+  hallIn.add(I.doorStop(62), CUE.DOOR_STOP, db(-17));
   // after the hit the sound comes back, then recedes toward the sea
   dry.add(I.crowd(shot('13').b - CUE.ICE_HIT, { seed: 32, surge: 0.4 }), CUE.ICE_HIT, db(-17));
   // the motif, first time: low strings, E–D–C–A, under shot 08

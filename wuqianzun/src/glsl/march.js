@@ -1,4 +1,5 @@
 import { LIB } from './lib.js';
+import { WORLD_GLSL } from './world.js';
 
 // Ray-marched world -> G-buffer.  o0 = (lit HDR colour, distance)  o1 = (normal*.5+.5, material/256)
 export const MARCH_VS = /* glsl */ `
@@ -11,6 +12,7 @@ in vec2 vUv;
 layout(location=0) out vec4 o0;
 layout(location=1) out vec4 o1;
 ${LIB}
+${WORLD_GLSL}
 uniform vec3 uCamPos, uCamF, uCamR, uCamU; uniform float uTanH, uAspect;
 uniform sampler2D uPrims; uniform int uNumFig; uniform vec4 uFigB[4]; uniform vec4 uFigR[4];
 uniform vec4 uHead[4];      // head centre (xyz) of each hero
@@ -20,8 +22,9 @@ uniform vec4 uMask[6];      // xz of crowd cells replaced by heroes
 uniform vec3 uLampPos, uLampDir, uLampCol; uniform vec3 uSunDir;
 uniform float uTime, uColFront, uSkyY;
 uniform vec4 uClear;       // xz rectangle (xmin,xmax,zmin,zmax) emptied of crowd: room for a camera inside it
-uniform vec4 uScene;
-uniform float uGateZ;      // nothing of the crowds exists beyond the gate (z < uGateZ)       // x lining crowd, y condemned column, z statue field, w daylight
+uniform vec4 uScene;       // x lining crowd, y condemned column, z control centre + complex + engines, w daylight
+uniform float uGateZ;      // face of the control centre's wall (see world.js); the crowd stops APRON short of it
+uniform float uShoreZ;     // where the land steps down onto the sea ice
 
 // ---------------- crowd figure (cheap, procedural) ----------------
 // mirrored evaluation: each side reads its own pose parameters, so one pass covers both limbs
@@ -72,7 +75,7 @@ vec2 lining(vec3 p){
   vec2 q = vec2(abs(p.x)-4.4, p.z);
   const float CS=.92;
   // empty beyond the ends of the crowd: step straight to the end plane (cell-boundary steps would crawl)
-  float zmin = max(-75.*CS, uGateZ-CS*.5), zmax = 15.*CS;
+  float zmin = max(-110.*CS, uGateZ+APRON), zmax = 15.*CS;
   float dz = max(q.y-zmax, zmin-q.y);
   if(q.x < -.48) return vec2(max(-q.x-.46, dz), 0.);
   if(dz > 0.) return vec2(dz+.02, 0.);
@@ -84,9 +87,9 @@ vec2 lining(vec3 p){
   vec2 res = vec2(max(min(b.x,b.y),0.)+.03, 0.);
   float occ = hash21(cell*1.7+side*5.3);
   vec2 wc = vec2(side*(ctr.x+4.4), ctr.y);
-  if(occ<.08 || masked(wc) || cell.y<-75. || cell.y>14.) return res;
+  if(occ<.08 || masked(wc) || cell.y<-110. || cell.y>14.) return res;
   if(wc.x>uClear.x && wc.x<uClear.y && wc.y>uClear.z && wc.y<uClear.w) return res;
-  if(wc.y<uGateZ) return res;
+  if(wc.y<zmin+CS*.5) return res;
   vec2 h = hash22(cell+side*37.1);
   vec2 lq = q-ctr-(h-.5)*.26;
   float a = -PI*.5 + (hash21(cell+3.3)-.5)*1.1 + (cell.x>0.?0.:0.);
@@ -102,24 +105,47 @@ vec2 lining(vec3 p){
   return fr.x<res.x ? fr : res;
 }
 
-// the condemned column marching toward the sea (+z)
+// the condemned: they come out of the door in groups, each walked by its own escorts, toward the sea (+z).
+// Cells are 6 files of the condemned plus one file of escorts on either side of each group.
+// Masks are matched against unjittered cell centres, so a hero standing in a cell always removes it.
 vec2 column(vec3 p){
+  const float CX=.95, CZ=1.6, PER=13.;
   vec2 q = vec2(p.x+2.85, p.z-uColFront);
-  if(q.x<-.45) return vec2(-q.x-.43,0.);
-  if(q.x>5.7+.45) return vec2(q.x-5.7-.43,0.);
-  const float CX=.95, CZ=1.6;
-  // nobody in front of the front row, behind the tail, or still inside the gate
-  float zb = max(-60.*CZ, uGateZ-CZ*.5-uColFront);
-  float dz = max(q.y, zb-q.y);
+  if(q.x < -CX-.45) return vec2(-CX-q.x-.43, 0.);
+  if(q.x > 7.*CX+.45) return vec2(q.x-7.*CX-.43, 0.);
+  // nobody ahead of the front row, nobody deeper than the back of the hall
+  float tail = max(-64.*CZ, uGateZ-WALL_T-HALL_D+1.2-uColFront);
+  float dz = max(q.y, tail-q.y);
   if(dz > 0.) return vec2(dz+.02, 0.);
-  vec2 cell = vec2(floor(q.x/CX), floor(q.y/CZ));
-  cell.x = clamp(cell.x,0.,5.);
+  vec2 cell = vec2(clamp(floor(q.x/CX),-1.,6.), floor(q.y/CZ));
   vec2 ctr = (cell+.5)*vec2(CX,CZ);
   vec2 b = vec2(CX,CZ)*.5-abs(q-ctr);
-  vec2 res = vec2(max(min(b.x,b.y),0.)+.03,0.);
-  if(cell.y>-1. || cell.y<-60.) return res;
+  // no figure reaches within .28 m of a row boundary (half a body depth + jitter < .8): rays running down
+  // the road may step that much further, which keeps a 100 m column from eating the step budget
+  vec2 res = vec2(max(min(b.x+.01,b.y+.28),0.)+.03, 0.);
+  float r = -cell.y-1.;                                // rows behind the front; 0 is the first
+  float g = floor(r/PER), k = r-g*PER;
+  float len = 8.+floor(hash11(g*3.17+.5)*3.);          // a group is 8-10 rows deep, then 3-5 rows of nobody
+  if(k > len-.5){
+    // between two groups: step to the nearer group's edge in one go (cell-by-cell steps would crawl)
+    float back = -(g*PER+len)*CZ, next = -(g+1.)*PER*CZ;
+    return vec2(max(min(back-q.y, q.y-next),0.)+.03, 0.);
+  }
+  if(ctr.y < tail+.5) return res;
+  vec2 gh = hash22(vec2(g*1.31+.2, 4.7));
+  float w = g<.5 ? 6. : 4.+floor(gh.x*3.);             // 4-6 abreast; the first group is the full six
+  float f0 = g<.5 ? 0. : floor(gh.y*(7.-w));
+  float fe = f0+w;                                     // escorts walk in files f0-1 and f0+w
+  if(cell.x < f0-1.5 || cell.x > fe+.5) return res;
   vec2 wc = vec2(ctr.x-2.85, ctr.y+uColFront);
-  if(masked(wc) || wc.y<uGateZ) return res;
+  if(masked(wc)) return res;
+  float hc = hash21(cell+71.3);
+  bool esc = cell.x < f0-.5 || cell.x > fe-.5;
+  if(esc){ if(abs(mod(k,3.)-1.)>.5 || hc<.15) return res; }        // two or three down each side
+  else {
+    bool ragged = (k<.5 || k>len-1.5) && (cell.x<f0+.5 || cell.x>fe-1.5);
+    if((ragged && hc<.65) || hc<.04) return res;                  // a group has no clean corners
+  }
   vec2 h = hash22(cell+71.3);
   vec2 lq = q-ctr-(h-.5)*vec2(.22,.4);
   float a = (h.x-.5)*.25;
@@ -128,7 +154,60 @@ vec2 column(vec3 p){
   float sc = .93+.14*h.y;
   vec2 fr = simpleFig(fp/sc, h.x, 0., uTime*5.2+h.y*6.28+cell.y*1.3, .55);
   fr.x*=sc;
+  if(esc && fr.y>204.5 && fr.y<205.5) fr.y = 204.;    // the escorts' warmth is not taken: no orange
   return fr.x<res.x ? fr : res;
+}
+
+// ---------------- the Earth Engine control centre ----------------
+// the facade with its sealed door rolled open, and the hall the column is walking out of.
+// 140 wall, 141 steel (door leaves, rail), 142 the hall's lit far wall, 145 inside the hall
+vec2 centre(vec3 p){
+  vec3 q = p-vec3(0.,0.,uGateZ);
+  float front = PLINTH_D+LEAF_T+.4;
+  if(q.z > front+1.) return vec2(q.z-front, 0.);
+  float upper = sdBox(q-vec3(0.,WALL_H*.5,-WALL_T*.5), vec3(600.,WALL_H*.5,WALL_T*.5));
+  float plinth = sdBox(q-vec3(0.,PLINTH_H*.5,(PLINTH_D-WALL_T)*.5), vec3(600.,PLINTH_H*.5,(PLINTH_D+WALL_T)*.5));
+  float house = sdBox(q-vec3(0.,(HALL_H+1.5)*.5,-WALL_T-(HALL_D+2.)*.5), vec3(HALL_HW+2.,(HALL_H+1.5)*.5,(HALL_D+2.)*.5));
+  float hole = sdBox(q-vec3(0.,(DOOR_H-1.)*.5,(PLINTH_D-WALL_T)*.5), vec3(DOOR_HW,(DOOR_H+1.)*.5,(PLINTH_D+WALL_T)*.5+.4));
+  float hall = sdBox(q-vec3(0.,(HALL_H-1.)*.5,-WALL_T-HALL_D*.5+.2), vec3(HALL_HW,(HALL_H+1.)*.5,HALL_D*.5+.2));
+  float d = max(min(min(upper,plinth),house), -min(hole,hall));
+  float mat = 140.;
+  if(abs(q.x)<HALL_HW+.05 && q.z<-WALL_T+.05 && q.y<HALL_H+.05) mat = q.z<-WALL_T-HALL_D+.08 ? 142. : 145.;
+  // the two leaves, rolled aside along the face of the plinth, and the rail they hang from
+  vec3 lq = vec3(abs(q.x)-(DOOR_HW-.3+LEAF_W*.5), q.y-LEAF_H*.5, q.z-(PLINTH_D+LEAF_T*.5));
+  float leaf = sdBox(lq, vec3(LEAF_W*.5, LEAF_H*.5, LEAF_T*.5));
+  leaf = max(leaf, -sdBox(lq-vec3(0.,0.,LEAF_T*.5), vec3(LEAF_W*.5-.75, LEAF_H*.5-.75, .22)));
+  float rail = sdBox(q-vec3(0.,LEAF_H+.4,front*.5), vec3(DOOR_HW+LEAF_W+.6,.4,front*.5));
+  float steel = min(leaf, rail);
+  if(steel<d){ d=steel; mat=141.; }
+  return vec2(d, mat);
+}
+
+// the complex beyond the wall, as far as the eye goes: 143 blocks, 144 the great dome on the axis
+vec2 city(vec3 p){
+  const float CS=26.;
+  float z0 = uGateZ-WALL_T-HALL_D-14.;
+  vec2 q = vec2(p.x, z0-p.z);                          // q.y: metres behind the hall
+  vec3 dc = vec3(0.,-70.,z0-8.5*CS);
+  float dome = length(p-dc)-110.;                      // a long low arc over the axis, 40 m at its crown
+  float outside = max(max(abs(q.x)-14.*CS, max(-q.y, q.y-13.*CS)), p.y-62.);
+  if(outside > .5) return dome<outside ? vec2(dome,144.) : vec2(outside,0.);
+  vec2 cell = floor(q/CS); vec2 ctr = (cell+.5)*CS; vec2 lq = q-ctr;
+  vec2 b = CS*.5-abs(lq);
+  float res = max(min(b.x,b.y),0.)+2.;                 // no block comes within 2.5 m of its cell wall
+  vec2 h = hash22(cell+17.3);
+  float H = mix(14.,40.,smoothstep(0.,.85,ctr.y/(13.*CS)))*(.55+.45*h.y);   // they only just clear the wall
+  vec2 hs = vec2(5.+5.5*h.x, 5.+5.5*fract(h.x*7.31+h.y*3.1));
+  float tw = hash21(cell+5.1);
+  if(tw>.88){ hs *= .5; H *= 1.35; }                   // a few towers
+  float d = 1e5;
+  if(hash21(cell+2.7)>.1){
+    d = sdBox(vec3(lq.x,p.y-H*.5,lq.y), vec3(hs.x,H*.5,hs.y));
+    if(tw>.5 && tw<=.84) d = min(d, sdBox(vec3(lq.x,p.y-H-3.,lq.y), vec3(hs.x*.55,3.,hs.y*.55)));
+  }
+  float m = 143.;
+  if(dome<d){ d=dome; m=144.; }
+  return d<res ? vec2(d,m) : vec2(res,0.);
 }
 
 vec2 heroes(vec3 p){
@@ -167,16 +246,23 @@ float groundH(vec2 xz){
   float road = 1.-smoothstep(3.2,4.6,abs(xz.x));
   float h = .05*vnoise(xz*.7) + .02*vnoise(xz*2.1+3.);
   h += road*.012*vnoise(vec2(xz.x*9.,xz.y*.6));          // trampled ruts along the road
-  return h;
+  float sea = smoothstep(uShoreZ, uShoreZ+4., xz.y);
+  return mix(h, -1.4+.008*vnoise(xz*.4), sea);            // the shore: one step down onto the sea ice
 }
 
 vec2 map(vec3 p){
-  vec2 r = vec2((p.y-groundH(p.xz))*.85, 100.);
-  if(p.y<2.4){
-    vec2 c;
-    if(uScene.x>.5){ c = lining(p); if(c.x<r.x) r=c; }
-    if(uScene.y>.5){ c = column(p); if(c.x<r.x) r=c; }
-  } else r.x = min(r.x, p.y-2.35);
+  vec2 r = vec2((p.y-groundH(p.xz))*.85, p.z>uShoreZ+3.?101.:100.);
+  if(uScene.x>.5 || uScene.y>.5){
+    // the crowds live in a slab along the road (and in the hall); from outside it, step to the slab
+    float z0 = uGateZ-WALL_T-HALL_D, z1 = 16.;
+    float slab = sdBox(p-vec3(0.,1.1,(z0+z1)*.5), vec3(17.5,1.1,(z1-z0)*.5));   // nobody stands taller than 2.2 m
+    if(slab<.05){
+      vec2 c;
+      if(uScene.x>.5){ c = lining(p); if(c.x<r.x) r=c; }
+      if(uScene.y>.5){ c = column(p); if(c.x<r.x) r=c; }
+    } else r.x = min(r.x, slab);
+  }
+  if(uScene.z>.5){ vec2 c = centre(p); if(c.x<r.x) r=c; c = city(p); if(c.x<r.x) r=c; }
   vec2 hh = heroes(p); if(hh.x<r.x) r=hh;
   return r;
 }
@@ -217,9 +303,15 @@ vec3 sky(vec3 d){
   // the shore: a hundred thousand batteries make the horizon faintly warm
   float hz = exp(-abs(d.y-.01)*38.)*smoothstep(-.2,.6,d.z);
   c += vec3(1.,.42,.12)*hz*.05;
-  // flood lamp glare
-  vec3 ld = normalize(uLampPos-uCamPos); float la = acos(clamp(dot(d,ld),-1.,1.));
-  c += uLampCol*(exp(-la*1400.)*14. + exp(-la*160.)*.5 + exp(-la*18.)*.035);
+  if(uScene.z>.5){
+    // the Earth Engines beyond the control centre: their beams, and the glow they put on the sky
+    c += vec3(.35,.45,.62)*horizonGlow(d)*.035;
+    c += vec3(.75,.85,1.)*engineBeams(d)*.18;
+  } else {
+    // flood lamp glare
+    vec3 ld = normalize(uLampPos-uCamPos); float la = acos(clamp(dot(d,ld),-1.,1.));
+    c += uLampCol*(exp(-la*1400.)*14. + exp(-la*160.)*.5 + exp(-la*18.)*.035);
+  }
   return c;
 }
 
@@ -227,14 +319,17 @@ void main(){
   vec2 ndc = vUv*2.-1.;
   vec3 rd = normalize(uCamF + ndc.x*uTanH*uAspect*uCamR + ndc.y*uTanH*uCamU);
   vec3 ro = uCamPos;
-  float t=.05; vec2 h=vec2(0.); bool hit=false;
-  for(int i=0;i<200;i++){
+  float t=.05; vec2 h=vec2(0.); bool hit=false, open=false;
+  for(int i=0;i<420;i++){
     h = map(ro+rd*t);
     if(abs(h.x)<.0004*t+.0002){ hit=true; break; }
-    t += h.x*.92;
-    if(t>420.) break;
-    if(rd.y>0. && ro.y+rd.y*t>uSkyY) break;              // above everything and still climbing: sky
+    t += h.x*(t>25.?.97:.92);
+    if(t>420.){ open=true; break; }
+    if(rd.y>0. && ro.y+rd.y*t>uSkyY){ open=true; break; }   // above everything and still climbing: sky
   }
+  // out of steps while still among things (a ray grazing a hundred metres of crowd): take where it stopped,
+  // which is next to a surface, rather than inventing ground behind everything
+  if(!hit && !open && h.x<.5) hit=true;
   if(!hit && rd.y<-.0005){ t = (groundH(vec2(0.))-ro.y)/rd.y; if(t<1500.){ hit=true; h=vec2(0.,100.); } }
   if(!hit){ o0 = vec4(sky(rd), 1000.); o1 = vec4(.5,.5,.5,0.); return; }
   vec3 P = ro+rd*t; vec3 N = calcN(P,t); vec3 V = -rd;
@@ -249,6 +344,15 @@ void main(){
     float hx = fbm((P.xz+e.xy)*3.), hz = fbm((P.xz+e.yx)*3.);
     N = normalize(N + vec3(g-hx,0.,g-hz)*1.6);
     rough=.7; spec=.05;
+  } else if(m>=101. && m<102.){ // sea ice
+    alb = vec3(.34,.4,.47)*(.85+.3*fbm(P.xz*.6)); rough=.25; spec=.18;
+  } else if(m>139.5 && m<145.5){ // the control centre and the complex
+    float id = m-140.;
+    alb = vec3(.2,.205,.21); rough=.9; spec=.03;
+    if(id>.5&&id<1.5){ alb=vec3(.12,.125,.13); spec=.15; rough=.4; }
+    if(id>1.5&&id<2.5){ alb=vec3(.3); emis=vec3(.9,.94,1.)*4.; }
+    if(id>2.5&&id<4.5){ alb=vec3(.08,.085,.1); }
+    if(id>4.5){ alb=vec3(.3,.31,.32); }
   } else if(m>200.){ // crowd
     float id = m-200.;
     float tone = .14+.06*hash31(floor(P*1.3));
@@ -289,6 +393,15 @@ void main(){
   vec3 amb = mix(vec3(.008,.01,.014), vec3(.02,.03,.055), N.y*.5+.5);
   amb += vec3(.05,.022,.006)*smoothstep(3.6,6.,abs(P.x))*smoothstep(1.8,.3,P.y)*(.6+.4*N.y);
   col += alb*amb*ao;
+  if(uScene.z>.5){
+    // inside the hall: lit by its far wall and its ceiling, so anyone walking out is a shape against it
+    float inHall = step(abs(P.x),HALL_HW+.3)*step(P.y,HALL_H+.2)*(1.-smoothstep(uGateZ-WALL_T, uGateZ+PLINTH_D+3., P.z));
+    if(m>99.5 && m<146.) col += alb*vec3(.85,.9,1.)*inHall*(max(-N.z,0.)*1.6 + max(N.y,0.)*1.1 + .05);
+    else col += vec3(.85,.9,1.)*inHall*pow(1.-max(dot(N,V),0.),4.)*.25;   // people: shapes against it, a thin rim
+    // the engines behind the complex: a faint cold rim on everything that faces away from the sea
+    float rimE = pow(1.-max(dot(N,V),0.),3.)*max(-N.z*.8+.2,0.);
+    col += vec3(.5,.6,.8)*rimE*.04*(hero?1.5:1.);
+  }
   // hero batteries as point lights (the warmth the film is about)
   for(int i=0;i<4;i++){
     if(uBatt[i].w<=0.) continue;

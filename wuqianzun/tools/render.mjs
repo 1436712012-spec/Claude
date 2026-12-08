@@ -31,11 +31,12 @@ async function openPage() {
 }
 async function grab(p) { return Buffer.from(await p.evaluate(() => window.__readFrame()), 'base64'); }
 
-// single frames to PNG (for checks and contact sheets)
+// single frames to PNG (for checks and contact sheets); env OVER='{"cam":{...}}' looks at the frame from elsewhere
 if (A.stills) {
   const { b, p } = await openPage();
+  const over = process.env.OVER ? JSON.parse(process.env.OVER) : undefined;
   for (const f of String(A.stills).split(',').map(Number)) {
-    const t0 = Date.now(); await p.evaluate((f) => window.__renderFrame(f), f); const buf = await grab(p);
+    const t0 = Date.now(); await p.evaluate(([f, o]) => window.__renderFrame(f, o), [f, over]); const buf = await grab(p);
     await new Promise((res) => { const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-i', '-', '-vf', 'vflip', '-frames:v', '1', path.join(OUT, `f${String(f).padStart(5, '0')}.png`)]); ff.on('close', res); ff.stdin.end(buf); });
     log(`still ${f} ${Date.now() - t0} ms`);
   }

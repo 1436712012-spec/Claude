@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { MARCH_VS, MARCH_FS } from './glsl/march.js';
 import { QUAD_VS, BRIGHT_FS, BLUR_FS, STYLE_FS } from './glsl/styles.js';
 import { solve, figurePrims, packFigures, batteryPos } from './rig.js';
+import { CENTRE } from './glsl/world.js';
 
 // vertical field of view for a spherical lens on a 2.39:1 Super 35 extraction (10.4 mm tall)
 export const lens = (mm) => THREE.MathUtils.radToDeg(2 * Math.atan(5.2 / mm));
@@ -31,7 +32,7 @@ export function createEngine({ canvas, W, H, gs = 0.5 }) {
     uMask: { value: [far4(), far4(), far4(), far4(), far4(), far4()] }, uClear: { value: new THREE.Vector4(0, -1, 0, -1) },
     uLampPos: { value: V3() }, uLampDir: { value: V3() }, uLampCol: { value: V3() },
     uSunDir: { value: V3() }, uTime: { value: 0 }, uColFront: { value: 0 }, uSkyY: { value: 2.6 },
-    uScene: { value: new THREE.Vector4(1, 1, 0, 0) }, uGateZ: { value: -1e4 },
+    uScene: { value: new THREE.Vector4(1, 1, 0, 0) }, uGateZ: { value: -1e4 }, uShoreZ: { value: 1e4 },
   });
   const rtG = new THREE.WebGLRenderTarget(GW, GH, { count: 2, type: THREE.FloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
   const q = (d) => new THREE.WebGLRenderTarget(Math.round(W / d), Math.round(H / d), { type: THREE.HalfFloatType, depthBuffer: false });
@@ -43,6 +44,7 @@ export function createEngine({ canvas, W, H, gs = 0.5 }) {
     uRes: { value: new THREE.Vector2(W, H) }, uStyle: { value: 3 }, uTime: { value: 0 },
     uLampUV: { value: new THREE.Vector2() }, uSunUV: { value: new THREE.Vector2() },
     uFocus: { value: 10 }, uAperture: { value: 0.026 }, uDense: { value: 0.04 },
+    uCentre: { value: 0 }, uGateZ: { value: -1e4 }, uDoorUV: { value: new THREE.Vector2(-9, -9) },
   });
 
   const sync = () => { const px = new Uint8Array(4); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
@@ -100,11 +102,13 @@ export function createEngine({ canvas, W, H, gs = 0.5 }) {
     mu.uLampPos.value.set(...L.pos); mu.uLampDir.value.set(...L.target).sub(mu.uLampPos.value).normalize(); mu.uLampCol.value.set(...(L.col || [0.82, 0.9, 1.0]));
     mu.uSunDir.value.set(...st.sunDir).normalize();
     mu.uTime.value = st.time || 0; mu.uColFront.value = st.colFront ?? 10.8; mu.uSkyY.value = st.skyY ?? 2.6;
-    mu.uScene.value.set(...(st.scene || [1, 1, 0, 0])); mu.uGateZ.value = st.gateZ ?? -1e4;
+    mu.uScene.value.set(...(st.scene || [1, 1, 0, 0])); mu.uGateZ.value = st.gateZ ?? -1e4; mu.uShoreZ.value = st.shoreZ ?? 1e4;
 
     const su = style.u;
     su.uStyle.value = st.style ?? 3; su.uTime.value = st.time || 0;
     su.uLampUV.value.copy(toUV(mu.uLampPos.value));
+    su.uCentre.value = mu.uScene.value.z; su.uGateZ.value = mu.uGateZ.value;
+    su.uDoorUV.value.copy(toUV(new THREE.Vector3(0, CENTRE.doorH * 0.5, mu.uGateZ.value)));
     su.uSunUV.value.copy(toUV(camObj.position.clone().add(mu.uSunDir.value.clone().multiplyScalar(500))));
     const fp = st.focus ?? (figs[0] ? camObj.position.distanceTo(figs[0].S.P.chest) : 10);
     su.uFocus.value = fp; su.uAperture.value = st.aperture ?? 0.026; su.uDense.value = st.dense ?? 0.04;

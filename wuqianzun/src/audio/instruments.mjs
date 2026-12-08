@@ -181,3 +181,39 @@ export function scream(dur = 1.6, { seed = 51, pitch = 0.42 } = {}) {
   const y = lp(lp(out, 700, 0.7), 1100, 0.5);
   return mul(y, env(n, 0.06, 0.7, 1.4));
 }
+
+// ---- the sealed door of the control centre, rolling open on its rails ----
+// a slab of steel the size of a house: a sub tone that slows with it, rollers knocking over rail joints
+// (the knocks space out as it decelerates), and a thin scrape of steel on steel above it all.
+export function doorRoll(dur = 2.6, { seed = 61 } = {}) {
+  const r = rng(seed), n = N(dur);
+  const slow = (t) => Math.max(0, 1 - t / dur);                     // speed: 1 -> 0 at the stop
+  const tone = sine(n, (t) => 24 + 9 * slow(t)), h2 = sine(n, (t) => 2 * (24 + 9 * slow(t)) + .7);
+  sum(tone, h2, .35);
+  const rumble = lp(lp(pink(n, r), 95, .8), 140, .6);
+  // roller knocks: a phase that advances with the speed, one knock per rail joint
+  const knocks = new Float32Array(n); let ph = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / SR, v = slow(t); ph += (1.2 + 3.4 * v) / SR;
+    if (ph >= 1) { ph -= 1; const len = N(.09); for (let k = 0; k < len && i + k < n; k++) knocks[i + k] += Math.sin(2 * Math.PI * 58 * k / SR) * Math.exp(-k / (SR * .022)) * (.5 + .5 * v); }
+  }
+  const scrape = bp(noise(n, r), 520, 7); const sw = drift(n, 5, r);
+  for (let i = 0; i < n; i++) scrape[i] *= .18 * Math.max(0, sw[i] + .3) * slow(i / SR);
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const v = slow(i / SR); out[i] = tone[i] * .55 * (.4 + .6 * v) + rumble[i] * 2.4 * (.3 + .7 * v) + knocks[i] * .5 + scrape[i]; }
+  return mul(out, env(n, .7, .08, 1.2));
+}
+// the stop: the leaf meets its buffers. A dead thump, the slab ringing low, a short rattle of the rail.
+// every part decays exponentially from the instant of impact, so the hit itself is the loudest moment.
+export function doorStop(seed = 62) {
+  const r = rng(seed), n = N(3.2);
+  const dec = (tau) => { const e = new Float32Array(n); for (let i = 0; i < n; i++) e[i] = Math.exp(-i / (SR * tau)) * Math.min(1, i / (SR * .002)); return e; };
+  const thump = mul(sine(n, (t) => 32 + 40 * Math.exp(-t * 9)), dec(.32));
+  sum(thump, mul(lp(noise(n, r), 260, .7), dec(.05)), .9);
+  [[71, .3, .9], [113, .18, .6], [187, .1, .4], [263, .05, .25]].forEach(([f, a, tau]) => sum(thump, mul(sine(n, () => f * (1 + .003 * (r() - .5))), dec(tau)), a));
+  for (let k = 0; k < 5; k++) {
+    const t0 = N(.08 + k * .07 + r() * .04), len = N(.05);
+    for (let i = 0; i < len && t0 + i < n; i++) thump[t0 + i] += (r() * 2 - 1) * Math.exp(-i / (SR * .006)) * .25 * (1 - k / 6);
+  }
+  return mul(thump, env(n, 0, .2));
+}

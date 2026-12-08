@@ -20,6 +20,7 @@ export const CUE = {
   POCKET: 71.8,          // the young man pushes it into his chest pocket
   BATTERY_IN: 145.2,     // click: the battery goes back into the empty slot. Nothing lights.
   SWEEP: [166.4, 172.4], // the knife sweeps the picture back into print
+  DOOR_STOP: 36.2,       // the sealed door finishes rolling open: one heavy stop under the first frames of 08
 };
 
 // subtitles: [start, end, text]
@@ -33,15 +34,21 @@ export const SUBS = [
   [131, 134, '四十年。'],
 ];
 
-// the world of the memory: the column leaves the gate at 0:36 and walks toward the sea (+z)
+// the world of the memory (see src/glsl/world.js for the control centre's shape).
+// The last five thousand come out of the sealed door of the Earth Engine control centre (z = gateZ)
+// in groups, and are walked down the road between two crowds toward the coast (+z).
 export const WORLD = {
   colStartZ: -38, colStartT: 36, colSpeed: 0.9,
   colFront: (t) => WORLD.colStartZ + WORLD.colSpeed * (t - WORLD.colStartT),
   victimFile: -2.375,                  // left file of the column (x)
   victimRowOff: -2.4,                  // cell centre behind the column front
   escortX: -3.45,                      // the young man walks between the column and the crowd
+  escortFileX: -3.325,                 // centre of the escorts' file on the left of the first group
   girl: [-4.86, -21.62],               // front row of the left crowd (snapped to a lining cell centre)
-  gateZ: -46,
-  lamp: { pos: [-1.0, 7.5, -49], target: [0, 0, -22] },   // the searchlight on the gate, shining down the road
+  gateZ: -90,                          // face of the control centre's wall
+  shoreZ: 60,                          // the land steps down onto the sea ice
+  // the hall light behind the open door: the only light on the road
+  doorLight: { pos: [0, 7.2, -96], target: [0, 0, -30], col: [0.82, 0.9, 1.0] },
   sunDir: [0.72, 0.24, -0.66],         // low in the sky, to the right of the road as the column walks
+  skyY: 64,                            // above the tallest roof of the complex
 };

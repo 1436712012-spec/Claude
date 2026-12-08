@@ -16,20 +16,23 @@ function memory(t, extra = {}) {
   const girl = girlAccuse(extra.girlU ?? 0, { pos: [g[0], 0, g[1]], yaw: 1.95, sunDir: WORLD.sunDir, target: vHead });
   return {
     figs: [girl, victim, escort],
-    masks: [g, [WORLD.victimFile, front + WORLD.victimRowOff]],
-    colFront: front, time: t, gateZ: WORLD.gateZ,
-    lamp: WORLD.lamp, sunDir: WORLD.sunDir,
-    scene: [1, 1, 0, 0], style: 3, twos: true,
+    // heroes replace the crowd figure in their cell: the victim's, and the escort walking in his place
+    masks: [g, [WORLD.victimFile, front + WORLD.victimRowOff], [WORLD.escortFileX, front + WORLD.victimRowOff]],
+    colFront: front, time: t, gateZ: WORLD.gateZ, shoreZ: WORLD.shoreZ, skyY: WORLD.skyY,
+    lamp: WORLD.doorLight, sunDir: WORLD.sunDir,
+    scene: [1, 1, 1, 0], style: 3, twos: true,
     victim, escort, vHead,
   };
 }
 
 const SHOT = {
-  // 08: the gate. The column walks out of the light; both sides a sea of people. 35mm, slow crane up.
+  // 08: the sealed door of the Earth Engine control centre stands open. Group after group walks out of
+  // the light of the hall between two seas of people. 35mm, slow crane up until the complex and the
+  // engines' beams show over the wall.
   '08': (t, u) => {
     const m = memory(t);
     const e = ease(u);
-    return { ...m, cam: { mm: 35, pos: [1.2, lerp(1.25, 3.6, e), -8], look: [-0.8, lerp(1.9, 2.2, e), -45] } };
+    return { ...m, cam: { mm: 35, pos: [1.2, lerp(1.25, 4.2, e), -8], look: [-0.8, lerp(1.9, 3.0, e), WORLD.gateZ] } };
   },
   // 09: tracking with the column from inside the left crowd, 50mm. The escort walks at the old man's side.
   '09': (t, u) => {

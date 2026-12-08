@@ -1,4 +1,5 @@
 import { LIB } from './lib.js';
+import { WORLD_GLSL } from './world.js';
 
 export const QUAD_VS = /* glsl */ `
 in vec3 position; out vec2 vUv;
@@ -21,7 +22,9 @@ export const STYLE_FS = /* glsl */ `
 precision highp float; precision highp int;
 in vec2 vUv; out vec4 oc;
 ${LIB}
+${WORLD_GLSL}
 uniform sampler2D uG0, uG1, uBloomA, uBloomB;
+uniform float uCentre, uGateZ; uniform vec2 uDoorUV;   // the control centre is in the world; its door on screen
 uniform vec2 uRes; uniform int uStyle; uniform float uTime;
 uniform vec3 uCamPos, uCamF, uCamR, uCamU; uniform float uTanH, uAspect;
 uniform vec2 uLampUV, uSunUV; uniform float uFocus, uAperture, uDense;
@@ -177,6 +180,12 @@ float carve(vec3 P, vec3 axis, float d, float pxm, float width, float breakup, f
   float u = dot(P,axis)+phase;
   return mix(gouge(u*f0, width, breakup), gouge(u*f0*2., width, breakup), fr);
 }
+// a knife line of fixed world period on a surface seen roughly face-on: width in output pixels
+float seam(float u, float period, float pxm, float wpx){
+  float dpx = abs(fract(u+.5)-.5)*period*pxm;
+  return (1.-smoothstep(wpx*.5-.6, wpx*.5+.6, dpx))*smoothstep(3.,8.,period*pxm);
+}
+float seamAt(float x, float x0, float pxm, float wpx){ return 1.-smoothstep(wpx*.5-.6, wpx*.5+.6, abs(x-x0)*pxm); }
 vec3 woodcut(){
   vec4 g=G0s(vUv); vec4 n=G1(vUv);
   float m = matAt(vUv);
@@ -189,11 +198,23 @@ vec3 woodcut(){
   vec3 spot = vec3(.85,.31,.1);
   float cut = 0.;
   if(g.a>500.){
-    vec2 dl = (vUv-uLampUV)*vec2(uAspect,1.); float rl=length(dl)*uRes.y; float al=atan(dl.y,dl.x);
-    float reach = uRes.y*.44;
-    float rayW = .3*pow(smoothstep(reach,0.,rl),1.4);
-    float rays = gouge(al*56./6.2832 + fbm(vec2(al*3.,rl*.004))*.4, rayW, 0.);
-    cut = max(step(rl,10.*sc), rays*step(14.*sc,rl));
+    vec3 d = rayDir(vUv);
+    if(uCentre>.5){
+      // the engines' glow over the -z horizon: level knife lines, wide at the horizon, thinning as they climb
+      float el = asin(clamp(d.y,-1.,1.)), az = atan(d.x,-d.z);
+      float gl = horizonGlow(d);
+      cut = carveD(el + .0012*(fbm(vec2(az*40.,el*9.))-.5), clamp(gl*1.15,0.,.95), 6.5)*step(.05,gl);
+      // the beams: long vertical strokes; toward the top the knife skips and lifts off
+      float tp; float bm = engineBeams(d, tp);
+      float skip = step(smoothstep(.35,1.,tp)*.8, vnoise(vec2(az*700., el*45.)));
+      cut = max(cut, step(.42,bm)*skip);
+    } else {
+      vec2 dl = (vUv-uLampUV)*vec2(uAspect,1.); float rl=length(dl)*uRes.y; float al=atan(dl.y,dl.x);
+      float reach = uRes.y*.44;
+      float rayW = .3*pow(smoothstep(reach,0.,rl),1.4);
+      float rays = gouge(al*56./6.2832 + fbm(vec2(al*3.,rl*.004))*.4, rayW, 0.);
+      cut = max(step(rl,10.*sc), rays*step(14.*sc,rl));
+    }
     cut = max(cut, step(.25,luma(g.rgb)));                                           // stars: nicks
     vec2 ds = (vUv-uSunUV)*vec2(uAspect,1.); float rs=length(ds)*uRes.y;
     cut = max(cut, step(abs(rs-8.*sc),1.3*sc)+step(rs,3.*sc));                         // the Sun-star
@@ -202,13 +223,50 @@ vec3 woodcut(){
   }
   vec3 P = uCamPos + rayDir(vUv)*g.a; vec3 N=n.xyz*2.-1.;
   float pxm = uRes.y*.5/(g.a*uTanH);
-  bool ground = m>99.5 && m<100.5;
+  // ---- the control centre and the complex: carved by rule, not by light ----
+  if(m>139.5 && m<144.5){
+    vec3 q = P-vec3(0.,0.,uGateZ);
+    N = texelFetch(uG1, gTexel(vUv), 0).xyz*2.-1.;  // never a normal blended across the wall's foot
+    float near = 1.-smoothstep(0.,uRes.y*.5,length((vUv-uDoorUV)*vec2(uAspect,1.))*uRes.y);
+    if(m<140.5){                                   // concrete: solid ink, courses and staggered joints
+      if(N.y>.7) cut = 1.;                         // ledges catch the sky
+      else if(abs(N.x)>.7) cut = carve(P,vec3(0.,1.,0.),g.a,pxm,.5,0.,0.);   // the door's jambs, lit from the hall
+      else {                                       // precast panels: long seams, joints every 10 m
+        float hl = seam(q.y/2.5, 2.5, pxm, (1.1+2.2*near)*sc)*step(.12, vnoise(vec2(q.x*.3, floor(q.y/2.5)*3.1)));
+        float vl = seam((q.x+5.)/10., 10., pxm, (1.2+1.6*near)*sc);
+        cut = max(hl, vl);
+      }
+    } else if(m<141.5){                            // steel: the leaves and their rail
+      float lx = abs(q.x)-(DOOR_HW-.3);
+      if(q.y > LEAF_H+.02) cut = seam(q.y/.27, .27, pxm, 1.2*sc);                 // the rail: banded
+      else if(N.z>.5){
+        float bd = min(min(lx, LEAF_W-lx), min(q.y, LEAF_H-q.y));
+        cut = max(seamAt(bd,.38,pxm,1.6*sc), seamAt(bd,1.25,pxm,1.3*sc));         // frames within the frame
+        vec2 bp = vec2(lx-1.55, mod(q.y-1.4, 1.15)-.575);                         // a column of locking bolts
+        if(q.y>1. && q.y<LEAF_H-1.) cut = max(cut, seamAt(length(bp),.2,pxm,1.3*sc));
+      } else cut = carve(P,vec3(0.,1.,0.),g.a,pxm,.45,0.,0.);                    // the leaf's edge, lit from the hall
+    } else if(m<142.5){ cut = 1.; }                // the hall's far wall: bare paper
+    else if(m<143.5){                              // blocks of the complex: ink, a few lit windows
+      vec2 wv = vec2(dot(P.xz, normalize(vec2(-N.z, N.x)+1e-4)), P.y);
+      vec2 wc = floor(wv/vec2(3.2,3.6)), wf = fract(wv/vec2(3.2,3.6));
+      cut = step(.93, hash21(wc+floor(P.xz/26.)*7.))*step(abs(wf.x-.5),.16)*step(abs(wf.y-.5),.1)*(abs(N.y)<.5?1.:0.);
+    } else {                                       // the dome: fine latitude lines, thinning upward
+      cut = carve(P,vec3(0.,1.,0.),g.a,pxm,.18*(1.-N.y*.7),0.,0.);
+    }
+    float e = edgeAt(vUv,1.3*sc);
+    cut *= 1.-step(.4,e);
+    vec3 c = mix(ink, paperC, cut);
+    return mix(c, paperC, bite*.08*(1.-cut));
+  }
+  bool ground = m>99.5 && m<101.5;
   float Lr = luma(aces(g.rgb*4.));
   float tone;
   float wob = (fbm3(P*2.3)-.5);
   if(ground){
     tone = clamp(pow(Lr,.8)*1.3,0.,1.);
-    float c1 = carveD(dot(P, normalize(vec3(.12,0.,1.))) + wob*.04, tone*.95, 7.);
+    bool ice = m>100.5;
+    vec3 ax = normalize(vec3(ice ? .04 : .12, 0., 1.));
+    float c1 = carveD(dot(P, ax) + wob*(ice ? .3 : .04), tone*.95, ice ? 9. : 7.);       // sea ice: sparser, wind-bent lines
     float dash = step(.35, vnoise(vec2(P.x*1.2, P.z*9.)));
     cut = tone>.08 ? c1 : c1*dash*step(.03,tone);
   } else {
@@ -223,6 +281,8 @@ vec3 woodcut(){
     // distant figures are too small to carry lines: carve them as one black mass, keep only lit edges
     float far = smoothstep(42., 22., pxm);
     cut = mix(cut, step(.6,tone)*step(.4,c1), far);
+    // walking out of the lit hall: solid black shapes against it
+    if(uCentre>.5 && P.z < uGateZ+10.) tone = 0., cut = 0.;
   }
   if(tone>.78) cut = 1.;
   float e = edgeAt(vUv,1.3*sc);
