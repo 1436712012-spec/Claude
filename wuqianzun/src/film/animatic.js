@@ -1,8 +1,10 @@
-// Caption-rhythm animatic for the third draft: the whole 3:00 laid out in time from SCRIPT.md.
-// The pieces that are pure print (cards, the opening, the leaflet run, the white page, the title and seals)
-// are drawn as designed; every other shot is a print-state placeholder with its shot slate, or real footage
-// where it already exists (11, 14, 15 from checkpoint ①b).
+// Caption-rhythm animatic for the fourth draft: the whole 3:00 laid out in time from SCRIPT.md.
+// Every version of the archive is drawn in the language of whoever recorded it (media.js): the state's Bauhaus poster,
+// the street's flat cartoon, the academy's HUD, the rumour's collage, the light, the escort's single line.
+// The archive's own pieces (cards, the opening, the burn, the white page, the title and seals) are woodcut print.
+// The woodcut witness shots are print-state placeholders with their slate, or real footage where it exists (11, 14, 15).
 import { BATCHES, batchTime, landed, layout, LEAF, viewHalf } from './leaflet.js';
+import { makeMedia } from './media.js';
 
 const D = __EDIT__;
 const CREDIT = __CREDIT__;
@@ -152,12 +154,14 @@ function slate(s, dark) {                                           // animatic 
 }
 
 // ---------- designed pieces ----------
-function card(n, title, u) {
+const parseCard = (str) => { const [head, source = ''] = str.split('｜'); const [n, title = ''] = head.split(' · '); return { n, title, source }; };
+function card(n, title, u, source) {
   ctx.drawImage(PAPER, 0, 0);
-  const bw = 620 * S, bh = 380 * S, x = (W - bw) / 2, y = (H - bh) / 2, first = u < 1 / DRAW_FPS + 1e-3;
+  const bw = 620 * S, bh = 380 * S, x = (W - bw) / 2, y = (H - bh) / 2 - 22 * S, first = u < 1 / DRAW_FPS + 1e-3;
   inkBlock(x, y, bw, bh, hashStr(n), first ? 0.72 : 1);
   text(n, W / 2, y + bh * 0.25, 34 * S, 700, COL.paper);
   text(title, W / 2, y + bh * 0.6, 124 * S, 900, COL.paper, { spacing: 0.12 });
+  if (source && u >= 0.35) text(source, W / 2, y + bh + 48 * S, 26 * S, 700, COL.ink, { reveal: (u - 0.35) / Math.min(0.9, carveDur(source)) });   // the provenance, cut after the title
 }
 
 let OPENING = null;
@@ -174,55 +178,7 @@ function opening(t) {
   if (t >= 5.8) seal(x + bw - 4 * S, y + bh + 68 * S, COL.ink, t < 5.8 + 1 / DRAW_FPS + 1e-3 ? 1.08 : 1);
 }
 
-let CELLS = null, LEAFLET = null, NOTICE = null;
-function buildLeaflet() {
-  const w = 320, h = 428, c = mk(w, h), g = c.getContext('2d'), r = rng(21);
-  g.drawImage(PAPER, -r() * (W - w), -r() * (H - h));
-  g.strokeStyle = COL.ink; g.lineWidth = 7; g.strokeRect(14, 14, w - 28, h - 28);
-  g.lineWidth = 20; g.beginPath(); g.arc(w / 2, 158, 74, 0, Math.PI * 2); g.stroke();
-  g.lineWidth = 6; for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; g.beginPath(); g.moveTo(w / 2 + Math.cos(a) * 98, 158 + Math.sin(a) * 98); g.lineTo(w / 2 + Math.cos(a) * 118, 158 + Math.sin(a) * 118); g.stroke(); }
-  const t = glyphs('抬头看看', 64, 900, COL.ink, null, 0.06); g.drawImage(t, (w - t.width) / 2, 336 - t.height / 2);
-  g.globalCompositeOperation = 'destination-out';                     // a cheap press: the ink did not take everywhere
-  for (let i = 0; i < 700; i++) { g.globalAlpha = 0.2 + 0.5 * r(); g.fillRect(r() * w, r() * h, 1 + 3 * r(), 1 + 2 * r()); }
-  return c;
-}
-function buildNotice() {                                            // the scientists' notice: nobody can read it from the street
-  const w = 1380, h = 960, c = mk(w, h), g = c.getContext('2d'), r = rng(22);
-  g.drawImage(PAPER, -r() * (W - w), -r() * (H - h));
-  g.fillStyle = COL.ink; g.font = `600 19px ${FONT}`; g.textBaseline = 'top';
-  const sym = '0123456789012345678901234567890.=+−×∫√Σλ∂';
-  for (let row = 0; row < 38; row++) {
-    let s = ''; const n = 64 + Math.floor(r() * 18);
-    for (let i = 0; i < n; i++) s += r() < 0.12 ? ' ' : sym[Math.floor(r() * sym.length)];
-    g.fillText(s, 40, 36 + row * 24.5);
-  }
-  g.strokeStyle = COL.ink; g.lineWidth = 6; g.strokeRect(14, 14, w - 28, h - 28);
-  return c;
-}
-function leaflets(u, visors = false) {
-  const h = viewHalf(Math.min(u, 30)), sc = H / (2 * h);
-  const P = (x, y) => [W / 2 + x * sc, H / 2 + y * sc];
-  ctx.drawImage(INK, 0, 0);
-  const n = visors ? CELLS.length : landed(u);
-  if (!visors) { const [nx, ny] = P(-2.3, -1.6); ctx.drawImage(NOTICE, nx, ny, 4.6 * sc, 3.2 * sc); }
-  const r = rng(31), lw = LEAF.w * sc, lh = LEAF.h * sc;
-  for (let i = 0; i < n; i++) {
-    const c = CELLS[i], rot = (r() - 0.5) * 0.16, jx = (r() - 0.5) * 0.12, jy = (r() - 0.5) * 0.12;
-    const [x, y] = P(c.x + jx, c.y + jy);
-    if (x < -lw || x > W + lw || y < -lh || y > H + lh) continue;
-    if (visors) {                                                    // the match cut: each ring becomes a sun in an upturned visor
-      const ry = y - 0.12 * sc;
-      ctx.fillStyle = '#26231f'; ctx.beginPath(); ctx.ellipse(x, ry, 0.42 * sc, 0.36 * sc, rot, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = COL.paper; ctx.lineWidth = Math.max(1, 0.05 * sc); ctx.beginPath(); ctx.ellipse(x, ry, 0.42 * sc, 0.36 * sc, rot, 3.6, 5.2); ctx.stroke();
-      ctx.lineWidth = Math.max(0.8, 0.035 * sc); ctx.beginPath(); ctx.arc(x, ry, 0.1 * sc, 0, Math.PI * 2); ctx.stroke();
-      continue;
-    }
-    const k = 31 - Math.clz32(i + 1), fresh = u - batchTime(k) < 1 / DRAW_FPS + 1e-3;
-    const s = fresh ? 1.07 : 1;
-    ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.globalAlpha = fresh ? 0.78 : 1;
-    ctx.drawImage(LEAFLET, -lw * s / 2, -lh * s / 2, lw * s, lh * s); ctx.restore();
-  }
-}
+let CELLS = null;
 
 function sunPush(u, dur) {                                          // 25: the small ring in the middle of the sky, brightening
   ctx.drawImage(INK, 0, 0);
@@ -258,32 +214,45 @@ const shotAt = (t) => D.shots.find((s) => t >= s.a && t < s.b) || D.shots[D.shot
 const active = (t, kind) => D.text.filter((x) => x.kind === kind && t >= x.a && t < x.b);
 const LIGHT = new Set(['纸', '白', '卡', '灰']);
 
-async function frame(t) {
-  const s = shotAt(t), u = t - s.a, st = s.ink.split('→')[0];
+let M = null;
+async function frame(t, d) {
+  const s = shotAt(t), u = t - s.a, dur = s.b - s.a, st = { '木': '墨' }[s.ink.split('→')[0]] || s.ink.split('→')[0];   // 木 = a witness's woodcut: the heavy-ink state
   let light = LIGHT.has(st), subsMid = false, drawCarved = false;
   ctx.globalAlpha = 1; ctx.letterSpacing = '0px';
+  const subsIn = () => D.text.filter((x) => x.kind === '印' && x.a >= s.a && x.a < s.b).sort((a, b) => a.a - b.a);
   if (s.id === '01') { opening(t); }
-  else if (s.ink === '卡') { const c = active(t, '卡')[0]; const [n, title = ''] = (c ? c.text : '').split(' · '); card(n, title, u); }
-  else if (s.id === '08') { leaflets(u); light = false; }
-  else if (s.id === '09') { leaflets(viewHalfInv(u), true); slate(s, true); }
-  else if (s.id === '25') { sunPush(u, s.b - s.a); }
+  else if (s.ink === '卡') { const c = active(t, '卡')[0]; const k = parseCard(c ? c.text : ''); card(k.n, k.title, u, k.source); }
+  else if (s.id === '03') { M.bauhaus(u); light = true; }
+  else if (s.id === '05') { M.flat(u); light = false; }
+  else if (s.id === '06') { M.diptych(u, t, subsIn()); light = false; }
+  else if (s.id === '07') { M.push(u); light = false; }
+  else if (s.id === '08') { M.collageRun(u); light = true; }
+  else if (s.id === '09') { M.collageCrowd(u, dur); light = true; }
+  else if (s.id === '22') { M.hudThermal(u, dur); light = false; }
+  else if (s.id === '23') { M.morphToInk(u, () => { ground('墨', hashStr(s.id)); slate(s, true); }); light = false; }
+  else if (s.id === '25') { sunPush(u, dur); }
   else if (s.id === '26') { burst(u); }
   else if (s.id === '27') {
     ctx.drawImage(PAPER, 0, 0); subsMid = true;
     const c = active(t, '卡')[0];
-    if (c) {                                                           // the sixth block was burnt: only its scorch and its number are left
-      const bw = 620 * S, bh = 380 * S, x = (W - bw) / 2, y = (H - bh) / 2 - 60 * S;
+    if (c) {                                                           // the sixth block was burnt: only its scorch, its number and its source are left
+      const k = parseCard(c.text), bw = 620 * S, bh = 380 * S, x = (W - bw) / 2, y = (H - bh) / 2 - 60 * S;
       ctx.save(); ctx.globalAlpha = 0.07; ctx.fillStyle = '#5a4630'; blockPath(x, y, bw, bh, hashStr('六'), 6); ctx.fill(); ctx.restore();
-      text(c.text, W / 2, y + bh * 0.25, 34 * S, 700, COL.ink);
+      text(k.n, W / 2, y + bh * 0.25, 34 * S, 700, COL.ink);
+      if (k.source) text(k.source, W / 2, y + bh * 0.25 + 46 * S, 24 * S, 700, COL.ink);
     }
   }
-  else if (s.id === '36') {
-    const sw0 = s.a, sw1 = s.a + 3, k = clamp((t - sw0) / (sw1 - sw0)), x = k * W;
-    ground('纸', 36); slate(s, false);
-    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, x, H); ctx.clip(); ground('灰', 36); ctx.restore();
+  else if (s.id === '28') { M.auroraField(u, t); light = false; }
+  else if (s.id === '29') { M.auroraShore(u, t); light = false; }
+  else if (s.id === '30') { M.auroraCracks(u, t); light = false; }
+  else if (['32', '33', '34', '35'].includes(s.id)) { M.lineArt(s.id, u, dur, d); light = false; }
+  else if (s.id === '36') {                                            // the knife re-cuts the escort's line drawing into a grey print
+    const k = clamp(u / 3), x = k * W;
+    if (k < 1) M.lineField(d);
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, x, H); ctx.clip(); ground('灰', 36); slate(s, false); ctx.restore();
     if (k > 0 && k < 1) { ctx.fillStyle = COL.paper; ctx.fillRect(x - 2 * S, 0, 3 * S, H); }
     if (k >= 0.5) { ctx.fillStyle = COL.spot; ctx.beginPath(); ctx.arc(W * 0.5, H * 0.62, 7 * S, 0, Math.PI * 2); ctx.fill(); }
-    drawCarved = true;
+    drawCarved = true; light = true;
   }
   else if (s.id === '37') {
     ctx.drawImage(HATCH, 0, 0);
@@ -299,6 +268,7 @@ async function frame(t) {
   }
   else if (['11', '14', '15'].includes(s.id) && await footage(s.id, u)) { light = false; }
   else { ground(st, hashStr(s.id)); slate(s, !light); }
+  ctx.globalAlpha = 1; ctx.shadowBlur = 0; ctx.shadowColor = 'transparent'; ctx.setLineDash([]);
 
   // printed subtitles
   for (const x of active(t, '印')) {
@@ -310,17 +280,17 @@ async function frame(t) {
     text(x.text, W / 2, H * 0.5, 46 * S, 900, COL.ink, { outline: COL.paper, reveal: (t - x.a) / carveDur(x.text) });
   }
 }
-// 09 continues the pull-back of 08 from where it stopped
-const viewHalfInv = (u) => 5 + u * 0.15;
 
 window.__init = async () => {
   const all = D.text.map((x) => x.text).join('') + D.shots.map((s) => s.what + s.lens + s.id).join('') + '抬头看看第版重建归档据刘慈欣流浪地球改编同人影像习作…·' + (CREDIT || '') + '0123456789=+−×∫√Σλ∂';
   for (const w of [400, 600, 700, 900]) await document.fonts.load(`${w} 40px "Noto Serif SC"`, all);
   await document.fonts.ready;
   PAPER = paperTex(); INK = inkTex(); HATCH = hatchTex();
-  CELLS = layout(W / H); LEAFLET = buildLeaflet(); NOTICE = buildNotice();
+  CELLS = layout(W / H);
   OPENING = D.text.find((x) => x.kind === '刻');
+  M = makeMedia({ ctx, W, H, S, rng, hashStr, clamp, lerp, ease, mk, text, glyphs, COL, CELLS, LEAF, batchTime, landed, viewHalf, INK, PAPER, BATCHES });
+  M.init();
   return { drawings: Math.round(D.duration * DRAW_FPS) };
 };
 // draw drawing d (12 per second) and hand it back as a JPEG
-window.__draw = async (d) => { await frame(d / DRAW_FPS + 1e-4); return cv.toDataURL('image/jpeg', 0.93).slice(23); };
+window.__draw = async (d) => { await frame(d / DRAW_FPS + 1e-4, d); return cv.toDataURL('image/jpeg', 0.93).slice(23); };

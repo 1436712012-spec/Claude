@@ -10,7 +10,8 @@ import { build } from 'esbuild';
 import { serve } from './serve.mjs';
 import { SR, Bus, nn, db, rng, reverb, limit, truePeak, writeWav, noise, bp, env, mul } from '../src/audio/dsp.mjs';
 import * as I from '../src/audio/instruments.mjs';
-import { BATCHES, batchTime } from '../src/film/leaflet.js';
+import { BATCHES, batchTime, RUN0, TYPE0, TYPE_RATE } from '../src/film/leaflet.js';
+import * as MS from '../src/audio/media_sounds.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
 const A = Object.fromEntries(process.argv.slice(2).join(' ').split('--').filter(Boolean).map((s) => { const [k, ...v] = s.trim().split(/\s+/); return [k, v.join(' ') || true]; }));
@@ -91,26 +92,49 @@ const at = (t) => (t < FLASH ? pre : post);
 const add = (bus, x, t, g, pan = 0) => at(t)[bus].add(x, t, g, pan);
 const addSt = (bus, x, t, g) => at(t)[bus].addSt(x.L, x.R, t, g);
 const R = rng(5);
+const lerp = (a, b, k) => a + (b - a) * k;
 
 // cards: the block is pressed, then the knife; carved lines: the knife, as long as the carving
-for (const c of text.filter((x) => x.kind === '卡' && x.text !== '第六版')) { add('dry', I.stamp(3), c.a, db(-13)); add('room', I.knife(0.4, { seed: 10 + Math.round(c.a) }), c.a + 0.5, db(-17), -0.2); }
+for (const c of text.filter((x) => x.kind === '卡' && !x.text.startsWith('第六版'))) { add('dry', I.stamp(3), c.a, db(-13)); add('room', I.knife(0.4, { seed: 10 + Math.round(c.a) }), c.a + 0.5, db(-17), -0.2); }
 for (const c of text.filter((x) => x.kind === '刻')) add('room', I.knife(carveDur(c.text), { seed: 30 + Math.round(c.a), push: 0.8 }), c.a, db(-15), 0.15);
 // 01 the archive opens; the seal
 add('dry', I.sub(8, 34, { att: 3, rel: 2 }), 0, db(-20));
 add('dry', I.stamp(4), 5.8, db(-11));
-// 03 the engines on the horizon
-{ const s = shot('03'); add('dry', I.wind(s.b - s.a + 1, { seed: 9 }), s.a, db(-23)); add('dry', I.sub(s.b - s.a + 0.5, 29, { att: 2, rel: 1.5 }), s.a, db(-21)); }
-// 05 people looking up
-{ const s = shot('05'); add('dry', I.wind(s.b - s.a, { seed: 10 }), s.a, db(-25)); add('dry', I.crowd(s.b - s.a, { seed: 12, surge: 0.15 }), s.a, db(-27)); }
-// 06–07 the calculation ticks (left panel), the wind of the open sky (right), until the sky pushes the numbers out
-{ const s = shot('06'), e = shot('07').a;
-  for (let t = s.a + 0.3; t < e; t += 0.055 + R() * 0.03) add('dry', I.click(100 + Math.round(t * 50), { pitch: 2.4 }), t, db(-36 + (t > s.a + 3.4 ? -6 : 0)), -0.6);
-  add('dry', I.wind(shot('07').b - s.a - 3.4, { seed: 11 }), s.a + 3.4, db(-21), 0.5); }
-// 08 the print run: each batch one press, sooner and louder; the presses run together into a roar
+// ---- each version in its recorder's own sound ----
+// 03 the state: a constructivist march at 120 BPM, every geometric move on a beat; a brass stab for each piece that lands
+{ const s = shot('03'), beat = 0.5, n = Math.round((s.b - s.a) / beat);
+  for (let b = 0; b < n; b++) {
+    const t = s.a + b * beat;
+    if (b % 2 === 0) add('dry', MS.kick(b), t, db(-12)); else add('room', MS.snare(b), t, db(-17), 0.1);
+    add('dry', MS.brass(b % 2 ? 40 : 45, 0.22, { seed: b, bright: 0.5 }), t, db(-21), -0.2);                // A1/E2 march bass
+    if (b >= 3 && b <= 6) add('room', MS.brass(64 + (b - 3) * 2, 0.3, { seed: 50 + b }), t, db(-20), 0.25);  // each quarter of the sun turns
+    if (b === 7) { [57, 64, 69].forEach((m, k) => add('hall', MS.brass(m, 0.9, { seed: 60 + k }), t, db(-18))); add('dry', MS.snare(99), t, db(-13)); }  // it closes, bigger
+    if (b >= 9 && b <= 13) add('room', MS.snare(70 + b), t, db(-16), -0.3);                                 // engine bars, one a beat
+    if (b >= 12) add('dry', MS.brass(45 + (b - 12) * 2, 0.35, { seed: 80 + b, bright: 0.8 }), t, db(-17), -0.4); // the Earth leaves, module by module
+  } }
+// 05 the street: a sun drops in and lands with a ding; heads pop up on a marimba, three frames apart
+{ const s = shot('05'), n = 22, scale = [72, 74, 76, 79, 81, 84];
+  add('dry', MS.ding(84), s.a + 0.55, db(-14));
+  for (let i = 0; i < n; i++) { const t = s.a + 1.4 + i * 0.125 + 0.1; add('dry', MS.marimba(scale[(i * 3) % 6] - 12, 0.5, { seed: i }), t, db(-24), (i / n - 0.5) * 1.4); add('dry', MS.pop(i, 0.9 + 0.2 * (i % 3)), t, db(-30), (i / n - 0.5) * 1.4); } }
+// 06 the academy types and beeps (left); the street plinks (right); whichever panel is spoken about is louder.
+// 07 the street pushes the panel out: the beeps are cut off, and a ding
+{ const s = shot('06'), e = shot('07').a, caps = text.filter((x) => x.kind === '印' && x.a >= s.a && x.a < e).sort((a, b) => a.a - b.a);
+  const second = caps[1] ? caps[1].a : e, nChars = [...'日核监测 · 第 3812 次计算预测：氦闪 · 置信度 99.97%建议：维持逃逸加速'].length;
+  for (let i = 0; i < nChars; i++) add('dry', MS.typeTick(200 + i), s.a + TYPE0 + i / TYPE_RATE, db(-20 - (s.a + TYPE0 + i / TYPE_RATE > second ? 8 : 0)), -0.55);
+  const cut = shot('07').a + 1.0;
+  for (let t = s.a + 0.6, k = 0; t < cut; t += 0.18 + R() * 0.12, k++) add('dry', MS.blip([1760, 2093, 2349, 1568][k % 4], 0.05), t, db(-25 - (t > second ? 8 : 0)), -0.6);
+  add('dry', MS.ding(79), s.a + 0.55, db(-20), 0.5);                                                       // the pointing man pops in
+  [67, 72, 76, 79].forEach((m, k) => add('dry', MS.marimba(m, 0.7, { seed: 300 + k }), second + 0.1 + k * 0.18, db(-16), 0.5));   // the street's answer
+  add('dry', MS.ding(84), cut, db(-15)); }
+// 08 the rumour: scissors round the sun; three pieces slapped down; then every batch a copier sweep and paper landing, sooner and sooner,
+// until the presses run together into a roar
 { const s = shot('08');
-  for (let k = 0; k < BATCHES; k++) { const t = s.a + batchTime(k), n = Math.min(1 + k, 4);
-    for (let j = 0; j < n; j++) add('dry', I.stamp(40 + k * 7 + j), t + j * 0.011 * R(), db(-19 + k * 0.3 - j * 1.5), (R() - 0.5) * 0.8 * Math.min(1, k / 4)); }
-  add('dry', I.crowd(shot('09').b - (s.a + 2.6), { seed: 13, surge: 0.8 }), s.a + 2.6, db(-19)); }
+  add('dry', MS.scissors(0.56, 21), s.a, db(-14), 0.2);
+  [0.6, 0.75, 0.9].forEach((o, k) => add('dry', MS.slap(30 + k), s.a + o, db(-12 - k)));
+  for (let k = 0; k < BATCHES; k++) { const t = s.a + RUN0 + batchTime(k), n = Math.min(1 + k, 4);
+    add('dry', MS.copier(0.2, 40 + k), t - 0.02, db(-20 + k * 0.4), (R() - 0.5) * 0.6);
+    for (let j = 0; j < n; j++) add('dry', MS.slap(60 + k * 7 + j), t + 0.12 + j * 0.013 * R(), db(-21 + k * 0.3 - j * 1.5), (R() - 0.5) * 0.8 * Math.min(1, k / 4)); }
+  add('dry', I.crowd(shot('09').b - (s.a + RUN0 + 2.1), { seed: 13, surge: 0.8 }), s.a + RUN0 + 2.1, db(-19)); }
 // 09 the motif, born out of the crowd: low strings E–D–C–A
 const motif = (t0, gain, step = 1.0, hold = 3.2, seed = 100) => [['E3', 0], ['D3', step], ['C3', 2 * step], ['A2', 3 * step]].forEach(([n, o], k) => {
   const d = k === 3 ? hold : step + 0.5;
@@ -139,6 +163,12 @@ add('dry', I.crowd(shot('18').b - ICE_HIT, { seed: 33, surge: 0.35 }), ICE_HIT, 
 add('dry', I.wind(shot('21').a - shot('18').a + 0.5, { seed: 14 }), shot('18').a, db(-22));
 // 19 the battery leaves the pack
 { const t = shot('19').a + 1.0; add('dry', I.click(4), t, db(-9)); add('room', I.click(4), t, db(-15)); add('dry', I.powerDown(1.6), t + 0.05, db(-15)); }
+// 22 the thermal record: the body monitor beeps further and further apart; the sun-core readout ticks closer and closer;
+// the lock brackets snap shut on the last warm point
+{ const s = shot('22'), d = s.b - s.a;
+  for (let t = 0.2; t < d - 0.3;) { add('dry', MS.monitorBeep(988, 0.12), s.a + t, db(-24), -0.3); t += lerp(0.38, 1.3, t / d); }
+  for (let t = 0.5; t < d - 0.2;) { add('dry', MS.blip(2637, 0.03), s.a + t, db(-31), 0.45); t += lerp(0.7, 0.12, t / d); }
+  const lock = s.b - 1.4 + 0.25; add('dry', MS.blip(1760, 0.09), lock, db(-18)); add('dry', MS.blip(2637, 0.09), lock, db(-22)); add('dry', MS.snare(5), lock, db(-26)); }
 // 22–25 the hour: the motif becomes a hymn, more certain with every chord, and stops on the flash
 { const t0 = shot('22').a, chords = [['E3', 'G3', 'B3', 'E4'], ['D3', 'F#3', 'A3', 'D4'], ['C3', 'E3', 'G3', 'C4'], ['A2', 'C3', 'E3', 'A3', 'E4']];
   const span = (shot('25').a - t0) / 4;
@@ -150,6 +180,10 @@ add('dry', I.wind(shot('21').a - shot('18').a + 0.5, { seed: 14 }), shot('18').a
 add('dry', I.tinnitus(7, { f: 6150 }), FLASH, db(-23));
 add('dry', I.sub(shot('31').a - (FLASH + 1.5) + 2, 31, { att: 5, rel: 2 }), FLASH + 1.5, db(-15));
 { const s = shot('30'); [0.3, 1.0, 1.7, 2.6].forEach((o, k) => { add('dry', I.iceCrack(80 + k, { big: 1 }), s.a + o, db(-11 - k)); add('room', I.iceCrack(80 + k, { big: 1 }), s.a + o, db(-15)); }); }
+// forty years: a pen on paper, drawing; after the click it never draws again
+{ const pens = [['32', 0, 0.95], ['33', 0, 0.89], ['34', 0.3, 0.33], ['35', 0, 0.25]];
+  for (const [id, o, frac] of pens) { const s = shot(id); add('room', MS.pen((s.b - s.a) * frac, { seed: 400 + +id }), s.a + o, db(-13), 0.15); }
+  const s35 = shot('35'); add('room', MS.pen(1.0, { seed: 435, speed: 0.6 }), s35.a + 1.8, db(-20), 0.1); }
 // forty years: wind, a click, and nothing lights
 add('dry', I.wind(shot('36').b - shot('32').a, { seed: 15 }), shot('32').a, db(-22));
 { const t = shot('34').a + 2.0; add('dry', I.click(5, { pitch: 0.9 }), t, db(-8)); add('room', I.click(5, { pitch: 0.9 }), t, db(-14)); }
