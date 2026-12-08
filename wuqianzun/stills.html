@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="zh"><head><meta charset="utf-8"><title>五千尊 · 样帧</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600&family=IBM+Plex+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;background:#000}
+#wrap{position:relative;display:inline-block;line-height:0;container-type:size}
+canvas{display:block}
+.hud{position:absolute;inset:0;display:none;font:400 1.15cqh/1.6 "IBM Plex Mono",monospace;color:rgba(170,210,255,.62);line-height:1.6;letter-spacing:.04em;pointer-events:none}
+body[data-style="1"] .hud{display:block}
+.hud .tl{position:absolute;left:3.2%;top:6%}
+.hud .br{position:absolute;right:3.2%;bottom:6%;text-align:right}
+.hud .tr{position:absolute;right:3.2%;top:6%;text-align:right}
+.hud b{font-weight:400;color:rgba(255,170,110,.85)}
+.hud .bar{display:inline-block;width:9cqh;height:.35cqh;background:rgba(170,210,255,.25);vertical-align:middle;margin-left:.6em;position:relative}
+.hud .bar i{position:absolute;left:0;top:0;bottom:0;width:62%;background:rgba(170,210,255,.8)}
+.hud .reticle{position:absolute;width:9cqh;height:9cqh;border:1px solid rgba(255,170,110,.45);transform:translate(-50%,-50%)}
+</style></head>
+<body><div id="wrap"><canvas id="c"></canvas>
+<div class="hud">
+  <div class="tl">记忆样本 M-0412<br>来源：一位老人 · 第 38 年<br>重建进度 <span class="bar"><i></i></span> 62%</div>
+  <div class="tr">T −00:47:12<br>北纬 41°02′ · 冰海北岸</div>
+  <div class="br">置信度 0.62 · 点 3,184,550<br><b>热源 ×2,231</b></div>
+</div></div>
+<script src="./stills.js"></script></body></html>
