@@ -169,3 +169,15 @@ export function heart(seed = 8) {
   for (let i = 0; i < bb.length; i++) b[i + N(.22)] = bb[i] * .7;
   return sum(a, b);
 }
+
+// ---- a scream pressed down into the low frequencies: as if heard through water, or remembered ----
+export function scream(dur = 1.6, { seed = 51, pitch = 0.42 } = {}) {
+  const r = rng(seed), n = N(dur);
+  const f = (t) => (620 + 180 * Math.sin(Math.min(t / dur, 1) * Math.PI) - 160 * (t / dur)) * pitch * (1 + 0.025 * Math.sin(2 * Math.PI * 6.5 * t));
+  const src = saw(n, f, r());
+  sum(src, noise(n, r), 0.12);
+  const out = new Float32Array(n);
+  for (const [fr, g, q] of [[900, 1, 6], [1300, 0.6, 8], [2600, 0.25, 10]]) sum(out, bp(src, fr * pitch * 1.25, q), g);
+  const y = lp(lp(out, 700, 0.7), 1100, 0.5);
+  return mul(y, env(n, 0.06, 0.7, 1.4));
+}

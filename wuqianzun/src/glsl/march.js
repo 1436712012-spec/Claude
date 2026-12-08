@@ -19,6 +19,9 @@ uniform vec4 uBatt[4];      // battery world pos, intensity
 uniform vec4 uMask[6];      // xz of crowd cells replaced by heroes
 uniform vec3 uLampPos, uLampDir, uLampCol; uniform vec3 uSunDir;
 uniform float uTime, uColFront, uSkyY;
+uniform vec4 uClear;       // xz rectangle (xmin,xmax,zmin,zmax) emptied of crowd: room for a camera inside it
+uniform vec4 uScene;
+uniform float uGateZ;      // nothing of the crowds exists beyond the gate (z < uGateZ)       // x lining crowd, y condemned column, z statue field, w daylight
 
 // ---------------- crowd figure (cheap, procedural) ----------------
 // mirrored evaluation: each side reads its own pose parameters, so one pass covers both limbs
@@ -67,8 +70,12 @@ bool masked(vec2 c){ for(int i=0;i<6;i++){ if(length(c-uMask[i].xy)<.55) return 
 vec2 lining(vec3 p){
   float side = p.x>0.?1.:-1.;
   vec2 q = vec2(abs(p.x)-4.4, p.z);
-  if(q.x < -.48) return vec2(-q.x-.46, 0.);
   const float CS=.92;
+  // empty beyond the ends of the crowd: step straight to the end plane (cell-boundary steps would crawl)
+  float zmin = max(-75.*CS, uGateZ-CS*.5), zmax = 15.*CS;
+  float dz = max(q.y-zmax, zmin-q.y);
+  if(q.x < -.48) return vec2(max(-q.x-.46, dz), 0.);
+  if(dz > 0.) return vec2(dz+.02, 0.);
   vec2 cell = floor(q/CS);
   if(cell.x>12.){ return vec2(max(q.x-13.*CS,.05), 0.); }
   if(cell.x<0.){ return vec2(max(-q.x,.0)+.03, 0.); }
@@ -78,6 +85,8 @@ vec2 lining(vec3 p){
   float occ = hash21(cell*1.7+side*5.3);
   vec2 wc = vec2(side*(ctr.x+4.4), ctr.y);
   if(occ<.08 || masked(wc) || cell.y<-75. || cell.y>14.) return res;
+  if(wc.x>uClear.x && wc.x<uClear.y && wc.y>uClear.z && wc.y<uClear.w) return res;
+  if(wc.y<uGateZ) return res;
   vec2 h = hash22(cell+side*37.1);
   vec2 lq = q-ctr-(h-.5)*.26;
   float a = -PI*.5 + (hash21(cell+3.3)-.5)*1.1 + (cell.x>0.?0.:0.);
@@ -89,6 +98,7 @@ vec2 lining(vec3 p){
   float tx = (hash21(cell+8.2)-.5)*.1; fp.xy = mat2(cos(tx),sin(tx),-sin(tx),cos(tx))*fp.xy;
   vec2 fr = simpleFig(fp/sc, h.y, step(.7,hash21(cell+1.9)), 0., 0.);
   fr.x *= sc;
+  if(fr.y>204.5 && fr.y<205.5) fr.y = 204.;   // the crowd's warmth is not taken: no orange for them
   return fr.x<res.x ? fr : res;
 }
 
@@ -98,6 +108,10 @@ vec2 column(vec3 p){
   if(q.x<-.45) return vec2(-q.x-.43,0.);
   if(q.x>5.7+.45) return vec2(q.x-5.7-.43,0.);
   const float CX=.95, CZ=1.6;
+  // nobody in front of the front row, behind the tail, or still inside the gate
+  float zb = max(-60.*CZ, uGateZ-CZ*.5-uColFront);
+  float dz = max(q.y, zb-q.y);
+  if(dz > 0.) return vec2(dz+.02, 0.);
   vec2 cell = vec2(floor(q.x/CX), floor(q.y/CZ));
   cell.x = clamp(cell.x,0.,5.);
   vec2 ctr = (cell+.5)*vec2(CX,CZ);
@@ -105,7 +119,7 @@ vec2 column(vec3 p){
   vec2 res = vec2(max(min(b.x,b.y),0.)+.03,0.);
   if(cell.y>-1. || cell.y<-60.) return res;
   vec2 wc = vec2(ctr.x-2.85, ctr.y+uColFront);
-  if(masked(wc)) return res;
+  if(masked(wc) || wc.y<uGateZ) return res;
   vec2 h = hash22(cell+71.3);
   vec2 lq = q-ctr-(h-.5)*vec2(.22,.4);
   float a = (h.x-.5)*.25;
@@ -159,8 +173,9 @@ float groundH(vec2 xz){
 vec2 map(vec3 p){
   vec2 r = vec2((p.y-groundH(p.xz))*.85, 100.);
   if(p.y<2.4){
-    vec2 c = lining(p); if(c.x<r.x) r=c;
-    c = column(p); if(c.x<r.x) r=c;
+    vec2 c;
+    if(uScene.x>.5){ c = lining(p); if(c.x<r.x) r=c; }
+    if(uScene.y>.5){ c = column(p); if(c.x<r.x) r=c; }
   } else r.x = min(r.x, p.y-2.35);
   vec2 hh = heroes(p); if(hh.x<r.x) r=hh;
   return r;

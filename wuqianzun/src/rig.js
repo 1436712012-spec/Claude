@@ -95,7 +95,7 @@ export function figurePrims(S, opt = {}) {
   // life-support pack and its battery (the only warm thing in the world)
   const cq = Q.chest;
   box(loc('chest', 0, -0.06, -0.175), [0.15, 0.2, 0.065], 0.035, cq, MAT.pack);
-  if (opt.battery !== false) box(loc('chest', 0, -0.13, -0.245), [0.055, 0.075, 0.022], 0.012, cq, MAT.battery);
+  if (opt.battery !== false) box(loc('chest', 0, -0.13, -0.245), [0.055, 0.075, 0.022], 0.012, cq, opt.coldBattery ? MAT.pack : MAT.battery);
   else box(loc('chest', 0, -0.13, -0.236), [0.058, 0.078, 0.012], 0.006, cq, MAT.pack); // empty slot
   if (opt.ice) {
     const c = opt.ice.hand ? new THREE.Vector3(0, -0.02, 0.06).applyMatrix4(W['hand' + opt.ice.hand])
