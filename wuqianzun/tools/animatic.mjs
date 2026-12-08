@@ -8,9 +8,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { build } from 'esbuild';
 import { serve } from './serve.mjs';
-import { SR, Bus, nn, db, rng, reverb, limit, truePeak, writeWav, noise, bp, env, mul } from '../src/audio/dsp.mjs';
+import { SR, Bus, nn, db, rng, reverb, limit, truePeak, writeWav, noise, bp, lp, env, mul } from '../src/audio/dsp.mjs';
 import * as I from '../src/audio/instruments.mjs';
-import { BATCHES, batchTime, RUN0, TYPE0, TYPE_RATE } from '../src/film/leaflet.js';
+import { BATCHES, batchTime, RUN0, TYPE0, TYPE_RATE, COPIES, copyTime, tallyCells, tallyTime } from '../src/film/leaflet.js';
+import { schedule, voices, rise } from '../src/film/hour.js';
 import * as MS from '../src/audio/media_sounds.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
@@ -135,6 +136,13 @@ add('dry', I.stamp(4), 5.8, db(-11));
     add('dry', MS.copier(0.2, 40 + k), t - 0.02, db(-20 + k * 0.4), (R() - 0.5) * 0.6);
     for (let j = 0; j < n; j++) add('dry', MS.slap(60 + k * 7 + j), t + 0.12 + j * 0.013 * R(), db(-21 + k * 0.3 - j * 1.5), (R() - 0.5) * 0.8 * Math.min(1, k / 4)); }
   add('dry', I.crowd(shot('09').b - (s.a + RUN0 + 2.1), { seed: 13, surge: 0.8 }), s.a + RUN0 + 2.1, db(-19)); }
+// 08 the caption cut up into a ransom note, letter by letter; 09 the caption photocopied, batch after batch
+{ const c8 = text.find((x) => x.kind === '印' && x.a >= shot('08').a && x.a < shot('08').b);
+  if (c8) [...c8.text].forEach((ch, i) => { add('dry', MS.snip(500 + i), c8.a + i * 0.075 - 0.03, db(-27), 0.3); add('dry', MS.slap(520 + i), c8.a + i * 0.075, db(-22), -0.1); });
+  const c9 = text.find((x) => x.kind === '印' && x.a >= shot('09').a && x.a < shot('09').b);
+  if (c9) for (let k = 0; k < COPIES; k++) { const t = c9.a + copyTime(k), n = Math.min(1 + k, 4);
+    add('dry', MS.copier(0.2, 600 + k), t - 0.02, db(-19 + k * 0.4), (R() - 0.5) * 0.6);
+    for (let j = 0; j < n; j++) add('dry', MS.slap(640 + k * 7 + j), t + 0.12 + j * 0.013 * R(), db(-20 + k * 0.3 - j * 1.5), (R() - 0.5) * 0.9 * Math.min(1, k / 3)); } }
 // 09 the motif, born out of the crowd: low strings E–D–C–A
 const motif = (t0, gain, step = 1.0, hold = 3.2, seed = 100) => [['E3', 0], ['D3', step], ['C3', 2 * step], ['A2', 3 * step]].forEach(([n, o], k) => {
   const d = k === 3 ? hold : step + 0.5;
@@ -152,6 +160,9 @@ motif(shot('09').a + 0.4, -16, 0.85, 3.0);
 { const t = shot('13').a + 0.3, n = Math.round(1.2 * SR);
   const sl = mul(bp(noise(n, rng(70)), 1100, 0.6), env(n, 0.12, 0.8, 2)); add('dry', sl, t, db(-7)); add('room', sl, t, db(-12));
   add('dry', I.crowd(shot('16').a - (t + 2.2), { seed: 32, surge: 0.4 }), t + 2.2, db(-17)); }
+// 13 the vote counted in 正: a knife flick for every stroke, slow at first, then a hiss of thousands
+{ const s = shot('13'), { strokes } = tallyCells(2.39);
+  for (let m = 0; m < strokes; m++) add('room', MS.flick(700 + m), s.a + tallyTime(m, strokes), db(-27 + 3 * (m / strokes)), Math.sin(m * 1.7) * 0.7); }
 // 14 ice and fists on padded suits
 { const s = shot('14'); for (let k = 0; k < 6; k++) add('dry', I.iceCrack(40 + k, { big: 0.25 }), s.a + 0.3 + R() * (s.b - s.a - 0.6), db(-27 - R() * 5), R() * 1.4 - 0.7); }
 // 15 one scream pressed into the low frequencies
@@ -163,6 +174,9 @@ add('dry', I.crowd(shot('18').b - ICE_HIT, { seed: 33, surge: 0.35 }), ICE_HIT, 
 add('dry', I.wind(shot('21').a - shot('18').a + 0.5, { seed: 14 }), shot('18').a, db(-22));
 // 19 the battery leaves the pack
 { const t = shot('19').a + 1.0; add('dry', I.click(4), t, db(-9)); add('room', I.click(4), t, db(-15)); add('dry', I.powerDown(1.6), t + 0.05, db(-15)); }
+// 22–23 the five thousand: one sine each, stopping on the sample their dot goes out; the last is the old man's E4
+{ const s22 = shot('22'), s23 = shot('23'), H5 = schedule(s22.b - s22.a, s23.b - s23.a), V5 = voices();
+  const x = MS.fiveThousand(H5.t, V5.midi, V5.pan, s23.b - s22.a + 0.3); addSt('dry', x, s22.a, db(-19)); addSt('hall', x, s22.a, db(-25)); }
 // 22 the thermal record: the body monitor beeps further and further apart; the sun-core readout ticks closer and closer;
 // the lock brackets snap shut on the last warm point
 { const s = shot('22'), d = s.b - s.a;
@@ -172,7 +186,12 @@ add('dry', I.wind(shot('21').a - shot('18').a + 0.5, { seed: 14 }), shot('18').a
 // 22–25 the hour: the motif becomes a hymn, more certain with every chord, and stops on the flash
 { const t0 = shot('22').a, chords = [['E3', 'G3', 'B3', 'E4'], ['D3', 'F#3', 'A3', 'D4'], ['C3', 'E3', 'G3', 'C4'], ['A2', 'C3', 'E3', 'A3', 'E4']];
   const span = (shot('25').a - t0) / 4;
-  chords.forEach((c, k) => { const x = I.choirChord(c.map(nn), span + 1.4, { seed: 200 + k, att: 1.4, rel: 1.2 }); addSt('dry', x, t0 + k * span, db(-17 + k * 2.5)); addSt('hall', x, t0 + k * span, db(-15 + k * 2.5)); });
+  // on the ice (22–23) the shore's hymn is far away, through the cold: low-passed and quiet; the hard cut to the
+  // shore (24) puts it in your face
+  const SHORE = shot('24').a;
+  const farNear = (x, at) => { const c = Math.round((SHORE - at) * SR); if (c <= 0) return x; const fl = lp(x.L, 600), fr = lp(x.R, 600), g = db(-11);
+    for (let i = 0; i < Math.min(c, x.L.length); i++) { x.L[i] = fl[i] * g; x.R[i] = fr[i] * g; } return x; };
+  chords.forEach((c, k) => { const at = t0 + k * span, x = farNear(I.choirChord(c.map(nn), span + 1.4, { seed: 200 + k, att: 1.4, rel: 1.2 }), at); addSt('dry', x, at, db(-17 + k * 2.5)); addSt('hall', x, at, db(-15 + k * 2.5)); });
   const peak = I.choirChord(['E3', 'B3', 'E4', 'G#4', 'B4'].map(nn), FLASH - shot('25').a + 0.5, { seed: 230, att: 0.8, rel: 0.2 });
   addSt('dry', peak, shot('25').a, db(-3)); addSt('hall', peak, shot('25').a, db(-5));
   add('dry', I.strings(nn('E2'), FLASH - shot('25').a + 0.3, { seed: 240, cutoff: 700, voices: 6, att: 1.2, rel: 0.1 }), shot('25').a, db(-8)); }
@@ -192,7 +211,11 @@ add('dry', I.wind(shot('36').b - shot('32').a, { seed: 15 }), shot('32').a, db(-
   const last = text.filter((x) => x.kind === '刻' && x.a > s.a).pop(), stopBy = last ? last.a - 0.6 : s.b;
   [['A4', 3.5], ['C5', 6.5], ['D5', 9.5], ['E5', 12.5]].forEach(([n, o], k) => { const d = k === 3 ? stopBy - 2.5 - (s.a + o) : 3.6; const g = I.glass(nn(n), d, { seed: 300 + k, att: 1.0, rel: k === 3 ? 2.5 : 1.6 }); add('dry', g, s.a + o, db(-17)); add('hall', g, s.a + o, db(-17)); }); }
 // 37 the seal, now orange; 归档
-add('dry', I.stamp(6), shot('37').a + 1.9, db(-11)); add('dry', I.stamp(7), shot('37').a + 2.6, db(-16));
+{ const s = shot('37'), V5 = voices(), land = new Float64Array(V5.midi.length);
+  for (let k = 0; k < land.length; k++) { const r = rise(k); land[k] = r.start + r.flight; }
+  const x = MS.landings(land, V5.midi, V5.pan, 4); addSt('dry', x, s.a, db(-5)); addSt('hall', x, s.a, db(-7));
+  add('dry', I.stamp(8), s.a + 3.1, db(-10)); add('dry', I.sub(1.2, 38, { att: 0.01, rel: 1.0 }), s.a + 3.1, db(-16));   // the night closes into the block
+  add('dry', I.stamp(6), s.a + 3.4, db(-12)); add('dry', I.stamp(7), s.a + 3.9, db(-16)); }
 
 // mixdown: each half through its own rooms; the first half stops dead on the flash sample
 const down = (b) => { const m = new Bus(duration); m.mix(b.dry); m.mix(reverb(b.hall, { decay: 3.6, damp: 4600, size: 1.15 }), 0.85); m.mix(b.room); m.mix(reverb(b.room, { decay: 0.8, damp: 7000, size: 0.5 }), 0.35); return m; };
@@ -203,8 +226,9 @@ const mix = down(pre);
   for (let i = a - rmp; i < b; i++) { const g = i < a ? 0.5 + 0.5 * Math.cos(Math.PI * (i - (a - rmp)) / rmp) : 0; mix.L[i] *= g; mix.R[i] *= g; } }
 mix.mix(down(post));
 let pk = Math.max(truePeak(mix.L), truePeak(mix.R));
-const makeup = Math.min(db(-1.2 + 1.5) / pk, db(6)); for (let i = 0; i < mix.n; i++) { mix.L[i] *= makeup; mix.R[i] *= makeup; }
-limit(mix, -1.2); pk = Math.max(truePeak(mix.L), truePeak(mix.R));
+const CEIL = -1.5;                                                       // dBTP; leaves room for the AAC encoder's own overshoot
+const makeup = Math.min(db(CEIL + 1.5) / pk, db(6)); for (let i = 0; i < mix.n; i++) { mix.L[i] *= makeup; mix.R[i] *= makeup; }
+limit(mix, CEIL); pk = Math.max(truePeak(mix.L), truePeak(mix.R));
 const wav = path.join(OUT, 'temp.wav'); writeWav(wav, mix, fs);
 log(`temp sound -> ${wav}, true peak ${(20 * Math.log10(pk)).toFixed(2)} dBTP`);
 
@@ -212,6 +236,6 @@ log(`temp sound -> ${wav}, true peak ${(20 * Math.log10(pk)).toFixed(2)} dBTP`);
 if (fs.existsSync(video)) {
   const dst = A.deliver || path.join(OUT, 'animatic.mp4');
   fs.mkdirSync(path.dirname(dst), { recursive: true });
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', video, '-i', wav, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart', '-shortest', dst]);
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', video, '-i', wav, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '320k', '-movflags', '+faststart', '-shortest', dst]);
   log(`-> ${dst}`);
 }

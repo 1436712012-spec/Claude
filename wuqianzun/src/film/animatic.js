@@ -5,6 +5,7 @@
 // The woodcut witness shots are print-state placeholders with their slate, or real footage where it exists (11, 14, 15).
 import { BATCHES, batchTime, landed, layout, LEAF, viewHalf } from './leaflet.js';
 import { makeMedia } from './media.js';
+import { schedule, rise, COLS, OLD_MAN, N as FIVE_THOUSAND } from './hour.js';
 
 const D = __EDIT__;
 const CREDIT = __CREDIT__;
@@ -209,6 +210,76 @@ async function footage(id, u) {
   try { await img.decode(); ctx.drawImage(img, 0, 0, W, H); return true; } catch { return false; }
 }
 
+
+// ---------- 36: chips off the knife ----------
+function knifeChips(u, x) {
+  const r = rng(360);
+  ctx.fillStyle = COL.paper;
+  for (let i = 0; i < 160; i++) {
+    const born = r() * 3, y0 = r() * H, vx = -(120 + 260 * r()) * S, vy = -(60 + 220 * r()) * S, life = 0.35 + 0.4 * r(), sz = (2 + 4 * r()) * S, spin = r() * 6;
+    const dt = u - born; if (dt < 0 || dt > life) continue;
+    const px = born / 3 * W + vx * dt, py = y0 + vy * dt + 900 * S * dt * dt;
+    ctx.save(); ctx.translate(px, py); ctx.rotate(spin + dt * 14); ctx.globalAlpha = 1 - dt / life; ctx.fillRect(-sz / 2, -sz / 4, sz, sz / 2); ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ---------- 37: the five thousand rise into the night sky and settle as the points of the title ----------
+const TB = () => { const bw = 900 * S, bh = 360 * S; return { bw, bh, x: (W - bw) / 2, y: (H - bh) / 2 - 40 * S }; };
+const STAR_Y = () => TB().y + 46 * S;
+let TITLE = null;
+function buildTitle() {
+  const { y, bh } = TB(), g = glyphs('五千尊', 150 * S, 900, COL.paper, null, 0.3);
+  const gx = W / 2 - g.width / 2, gy = y + bh / 2 - g.height / 2, a = g.getContext('2d').getImageData(0, 0, g.width, g.height).data;
+  const sample = (step) => { const c = []; for (let yy = 0; yy < g.height; yy += step) for (let xx = 0; xx < g.width; xx += step) if (a[(Math.floor(yy) * g.width + Math.floor(xx)) * 4 + 3] > 140) c.push([gx + xx, gy + yy]); return c; };
+  let step = 1; while (sample(step * 1.05).length >= FIVE_THOUSAND) step *= 1.05;
+  const cand = sample(step), r = rng(37);
+  for (let i = cand.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [cand[i], cand[j]] = [cand[j], cand[i]]; }
+  const tgt = cand.slice(0, FIVE_THOUSAND).sort((p, q) => p[0] - q[0]);
+  const src = [...Array(FIVE_THOUSAND).keys()].sort((p, q) => (p % COLS) - (q % COLS) || p - q);   // the formation, column by column
+  const T = new Float32Array(FIVE_THOUSAND * 2); src.forEach((k, rank) => { T[2 * k] = tgt[rank][0]; T[2 * k + 1] = tgt[rank][1]; });
+  // the old man's point goes to the heart of 尊; whoever held that place takes his
+  const hx = gx + g.width * 0.79, hy = gy + g.height * 0.5; let best = 0, bd = 1e9;
+  for (let k = 0; k < FIVE_THOUSAND; k++) { const dd = (T[2 * k] - hx) ** 2 + (T[2 * k + 1] - hy) ** 2; if (dd < bd) { bd = dd; best = k; } }
+  [T[2 * best], T[2 * OLD_MAN]] = [T[2 * OLD_MAN], T[2 * best]]; [T[2 * best + 1], T[2 * OLD_MAN + 1]] = [T[2 * OLD_MAN + 1], T[2 * best + 1]];
+  TITLE = { T, R: [...Array(FIVE_THOUSAND).keys()].map(rise) };
+}
+function titleRise(u, dur) {
+  const { bw, bh, x, y } = TB(), shrink = ease(clamp((u - 2.5) / 0.6));
+  if (shrink <= 0) ctx.drawImage(INK, 0, 0);
+  else { ctx.drawImage(HATCH, 0, 0); inkBlock(lerp(-10 * S, x, shrink), lerp(-10 * S, y, shrink), lerp(W + 20 * S, bw, shrink), lerp(H + 20 * S, bh, shrink), 37); }
+  ctx.fillStyle = COL.paper; ctx.beginPath(); ctx.arc(W / 2, STAR_Y(), 3.5 * S, 0, Math.PI * 2); ctx.fill();   // the star the camera tilted up to: the sun
+  const fill = clamp((u - 2.15) / 0.35);
+  if (fill > 0) { ctx.globalAlpha = fill; text('五千尊', W / 2, y + bh / 2, 150 * S, 900, COL.paper, { spacing: 0.3 }); ctx.globalAlpha = 1; }
+  let old = null;
+  for (let k = 0; k < FIVE_THOUSAND; k++) {
+    const { start, flight } = TITLE.R[k]; if (u < start) continue;
+    const p = clamp((u - start) / flight), e = 1 - Math.pow(1 - p, 3), i = k % COLS, j = Math.floor(k / COLS);
+    const sx = W * (0.06 + 0.88 * i / (COLS - 1)), sy = H + 8 * S + j * 5 * S, tx = TITLE.T[2 * k], ty = TITLE.T[2 * k + 1];
+    const cx = lerp(sx, tx, 0.5) + Math.sin(k * 7.1) * 140 * S, cy = lerp(ty, sy, 0.25);
+    const px = (1 - e) * (1 - e) * sx + 2 * (1 - e) * e * cx + e * e * tx, py = (1 - e) * (1 - e) * sy + 2 * (1 - e) * e * cy + e * e * ty;
+    if (k === OLD_MAN) { old = [px, py]; continue; }
+    if (fill >= 1) continue;
+    ctx.globalAlpha = (1 - fill) * (p < 1 ? 0.75 : 1); ctx.fillStyle = COL.paper; ctx.fillRect(px - 1.1 * S, py - 1.1 * S, 2.2 * S, 2.2 * S);
+  }
+  ctx.globalAlpha = 1;
+  if (old) {                                                           // one point stays orange: the one whose battery came back
+    const land = TITLE.R[OLD_MAN].start + TITLE.R[OLD_MAN].flight, since = u - land;
+    const glow = since < 0 ? 0.12 : 0.16 + 0.5 * Math.exp(-since * 2.6), rad = (since < 0 ? 16 : 22 + 14 * Math.exp(-since * 2.6)) * S;
+    const g = ctx.createRadialGradient(old[0], old[1], 0, old[0], old[1], rad);
+    g.addColorStop(0, 'rgba(217,79,26,0.9)'); g.addColorStop(0.35, 'rgba(217,79,26,0.35)'); g.addColorStop(1, 'rgba(217,79,26,0)');
+    ctx.globalAlpha = glow; ctx.fillStyle = g; ctx.fillRect(old[0] - rad, old[1] - rad, rad * 2, rad * 2); ctx.globalAlpha = 1;
+    ctx.fillStyle = COL.spot; ctx.beginPath(); ctx.arc(old[0], old[1], 6 * S, 0, Math.PI * 2); ctx.fill();
+  }
+  if (shrink > 0) {
+    text('据刘慈欣《流浪地球》改编 · 同人影像习作', x, y + bh + 46 * S, 24 * S, 700, COL.ink, { outline: COL.paper, align: 'left', reveal: (u - 3.0) / 1.2 });
+    if (u >= 3.4) seal(x + bw - 78 * S, y + bh + 76 * S, COL.spot, u < 3.4 + 1 / DRAW_FPS + 1e-3 ? 1.08 : 1);
+    if (u >= 3.9) smallSeal(x + bw, y + bh + 88 * S, '归档', COL.spot);
+  }
+  const fade = clamp((u - (dur - 1.2)) / 1.0);
+  if (fade > 0) { ctx.globalAlpha = fade; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
+}
+
 // ---------- the frame ----------
 const shotAt = (t) => D.shots.find((s) => t >= s.a && t < s.b) || D.shots[D.shots.length - 1];
 const active = (t, kind) => D.text.filter((x) => x.kind === kind && t >= x.a && t < x.b);
@@ -228,8 +299,9 @@ async function frame(t, d) {
   else if (s.id === '07') { M.push(u); light = false; }
   else if (s.id === '08') { M.collageRun(u); light = true; }
   else if (s.id === '09') { M.collageCrowd(u, dur); light = true; }
+  else if (s.id === '13') { M.verdict(u); light = false; }
   else if (s.id === '22') { M.hudThermal(u, dur); light = false; }
-  else if (s.id === '23') { M.morphToInk(u, () => { ground('墨', hashStr(s.id)); slate(s, true); }); light = false; }
+  else if (s.id === '23') { const d22 = D.shots.find((x) => x.id === '22'); M.morphToInk(u, () => M.hourInk(u, d22.b - d22.a, dur), d22.b - d22.a); light = false; }
   else if (s.id === '25') { sunPush(u, dur); }
   else if (s.id === '26') { burst(u); }
   else if (s.id === '27') {
@@ -247,31 +319,26 @@ async function frame(t, d) {
   else if (s.id === '30') { M.auroraCracks(u, t); light = false; }
   else if (['32', '33', '34', '35'].includes(s.id)) { M.lineArt(s.id, u, dur, d); light = false; }
   else if (s.id === '36') {                                            // the knife re-cuts the escort's line drawing into a grey print
-    const k = clamp(u / 3), x = k * W;
+    const k = clamp(u / 3), x = k * W, tilt = ease(clamp((u - (dur - 4.5)) / 3.5)), sky = H * tilt;
     if (k < 1) M.lineField(d);
     ctx.save(); ctx.beginPath(); ctx.rect(0, 0, x, H); ctx.clip(); ground('灰', 36); slate(s, false); ctx.restore();
-    if (k > 0 && k < 1) { ctx.fillStyle = COL.paper; ctx.fillRect(x - 2 * S, 0, 3 * S, H); }
-    if (k >= 0.5) { ctx.fillStyle = COL.spot; ctx.beginPath(); ctx.arc(W * 0.5, H * 0.62, 7 * S, 0, Math.PI * 2); ctx.fill(); }
-    drawCarved = true; light = true;
+    if (k > 0 && k < 1) { ctx.fillStyle = COL.paper; ctx.fillRect(x - 2 * S, 0, 3 * S, H); knifeChips(u, x); }
+    if (k >= 0.5) { ctx.fillStyle = COL.spot; ctx.beginPath(); ctx.arc(W * 0.5, H * 0.62 + sky, 7 * S, 0, Math.PI * 2); ctx.fill(); }
+    if (tilt > 0) {                                                    // the last question: the camera tilts up off the formation into the night, to the small star
+      ctx.save(); blockPath(-20 * S, -H, W + 40 * S, sky + H, 361, 5); ctx.clip(); ctx.drawImage(INK, 0, 0); ctx.restore();
+      ctx.fillStyle = COL.paper; ctx.beginPath(); ctx.arc(W / 2, sky - H + STAR_Y(), 3.5 * S, 0, Math.PI * 2); ctx.fill();
+    }
+    drawCarved = true; light = tilt < 0.5;
   }
-  else if (s.id === '37') {
-    ctx.drawImage(HATCH, 0, 0);
-    const bw = 900 * S, bh = 360 * S, x = (W - bw) / 2, y = (H - bh) / 2 - 40 * S;
-    inkBlock(x, y, bw, bh, 37);
-    const ti = D.text.find((x) => x.text === '五千尊');
-    if (ti && t >= ti.a) text('五千尊', W / 2, y + bh / 2, 150 * S, 900, COL.paper, { reveal: (t - ti.a) / 1.2, spacing: 0.3 });
-    text('据刘慈欣《流浪地球》改编 · 同人影像习作', x, y + bh + 46 * S, 24 * S, 700, COL.ink, { outline: COL.paper, align: 'left' });
-    if (t >= s.a + 1.9) seal(x + bw - 78 * S, y + bh + 76 * S, COL.spot, t < s.a + 1.9 + 1 / DRAW_FPS + 1e-3 ? 1.08 : 1);
-    if (t >= s.a + 2.6) smallSeal(x + bw, y + bh + 88 * S, '归档', COL.spot);
-    const fade = clamp((t - (s.b - 1.2)) / 1.0);
-    if (fade > 0) { ctx.globalAlpha = fade; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
-  }
+  else if (s.id === '37') { titleRise(u, dur); }
   else if (['11', '14', '15'].includes(s.id) && await footage(s.id, u)) { light = false; }
   else { ground(st, hashStr(s.id)); slate(s, !light); }
   ctx.globalAlpha = 1; ctx.shadowBlur = 0; ctx.shadowColor = 'transparent'; ctx.setLineDash([]);
 
   // printed subtitles
   for (const x of active(t, '印')) {
+    if (s.id === '08') { M.ransomLine(x.text, t - x.a); continue; }   // the rumour cuts the archive's caption up into a ransom note
+    if (s.id === '09') { M.copyLine(x.text, t - x.a); continue; }     // and photocopies it until it is all there is
     const fill = light ? COL.ink : COL.paper, outline = light ? COL.paper : COL.ink;
     text(x.text, W / 2, subsMid ? H * 0.64 : H - 64 * S, (subsMid ? 46 : 40) * S, 700, fill, { outline });
   }
@@ -288,8 +355,10 @@ window.__init = async () => {
   PAPER = paperTex(); INK = inkTex(); HATCH = hatchTex();
   CELLS = layout(W / H);
   OPENING = D.text.find((x) => x.kind === '刻');
-  M = makeMedia({ ctx, W, H, S, rng, hashStr, clamp, lerp, ease, mk, text, glyphs, COL, CELLS, LEAF, batchTime, landed, viewHalf, INK, PAPER, BATCHES });
-  M.init();
+  const len = (id) => { const x = D.shots.find((s) => s.id === id); return x.b - x.a; };
+  const HOUR = schedule(len('22'), len('23'));
+  M = makeMedia({ ctx, W, H, S, rng, hashStr, clamp, lerp, ease, mk, text, glyphs, COL, CELLS, LEAF, batchTime, landed, viewHalf, INK, PAPER, BATCHES, HOUR });
+  M.init(); buildTitle();
   return { drawings: Math.round(D.duration * DRAW_FPS) };
 };
 // draw drawing d (12 per second) and hand it back as a JPEG

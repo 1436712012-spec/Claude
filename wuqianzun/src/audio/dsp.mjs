@@ -122,20 +122,24 @@ export function reverb(bus, { decay = 3.2, damp = 5200, pre = .025, size = 1, mi
 // 4x windowed-sinc oversampling for true-peak estimation (ITU-R BS.1770 style)
 const OS = 4, TAPS = 48;
 const KERN = (() => { const k = []; for (let p = 0; p < OS; p++) { const row = []; for (let t = -TAPS / 2; t < TAPS / 2; t++) { const x = t - p / OS; const w = .42 + .5 * Math.cos(Math.PI * x / (TAPS / 2)) + .08 * Math.cos(2 * Math.PI * x / (TAPS / 2)); row.push(x === 0 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x) * w); } k.push(row); } return k; })();
+// the largest of |x[i]| and the three interpolated values between x[i] and x[i+1] (at i + 1/4, 2/4, 3/4)
 export function truePeakAt(x, i) {
   let m = Math.abs(x[i]);
-  for (let p = 1; p < OS; p++) { let s = 0; const row = KERN[p]; for (let t = 0; t < TAPS; t++) { const j = i + t - TAPS / 2 + 1; if (j >= 0 && j < x.length) s += x[j] * row[t]; } m = Math.max(m, Math.abs(s)); }
+  for (let p = 1; p < OS; p++) { let s = 0; const row = KERN[p]; for (let t = 0; t < TAPS; t++) { const j = i + t - TAPS / 2; if (j >= 0 && j < x.length) s += x[j] * row[t]; } m = Math.max(m, Math.abs(s)); }
   return m;
 }
-export function truePeak(x) { let m = 0; for (let i = 0; i < x.length; i++) { if (Math.abs(x[i]) > m * .7) m = Math.max(m, truePeakAt(x, i)); } return m; }
+// an inter-sample peak between two samples can sit several dB above both of them when the content is near Nyquist,
+// so the gate looks at both neighbours and opens well below the running maximum
+const pair = (x, i) => Math.max(Math.abs(x[i]), i + 1 < x.length ? Math.abs(x[i + 1]) : 0);
+export function truePeak(x) { let m = 0; for (let i = 0; i < x.length; i++) { if (pair(x, i) > m * .5) m = Math.max(m, truePeakAt(x, i)); } return m; }
 
 // look-ahead peak limiter driven by the true-peak envelope; ceiling in dBTP
 export function limit(bus, ceilingDb = -1.2, { look = .005, release = .12 } = {}) {
   const c = db(ceilingDb), n = bus.n, la = Math.round(look * SR);
   const need = new Float32Array(n);
   for (let i = 0; i < n; i++) {
-    const m = Math.max(Math.abs(bus.L[i]), Math.abs(bus.R[i]));
-    let p = m; if (m > c * .8) p = Math.max(truePeakAt(bus.L, i), truePeakAt(bus.R, i));
+    const m = Math.max(pair(bus.L, i), pair(bus.R, i));
+    let p = Math.max(Math.abs(bus.L[i]), Math.abs(bus.R[i])); if (m > c * .5) p = Math.max(truePeakAt(bus.L, i), truePeakAt(bus.R, i));
     need[i] = p > c ? c / p : 1;
   }
   // minimum over the look-ahead window, then smooth release

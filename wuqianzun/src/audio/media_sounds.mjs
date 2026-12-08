@@ -117,3 +117,49 @@ export function pen(dur, { seed = 12, speed = 1 } = {}) {           // graphite 
   }
   return mul(m, env(n, 0.05, 0.12, 2));
 }
+
+// ---- the hour: five thousand voices, one per person in the formation ----
+// Each voice is a sine held from the start of the thermal record until that person's warmth goes out (hour.js), then
+// released in 40 ms. Outer ones go first, and they are panned by column, so the chord thins and the stereo field
+// closes in on the centre until a single E4 is left, the old man's, and stops. A slow make-up gain keeps the last
+// voices audible as the crowd of them disappears: (N / alive)^comp, smoothed so a voice leaving does not click.
+export function fiveThousand(times, midis, pans, dur, { fadeIn = 0.8, release = 0.04, comp = 0.42, smooth = 0.08 } = {}) {
+  const n = N(dur), L = new Float32Array(n), R = new Float32Array(n), V = times.length, a0 = 1 / Math.sqrt(V), rel = N(release);
+  for (let k = 0; k < V; k++) {
+    const f = midi(midis[k]), w = 2 * Math.PI * f / SR, c2 = 2 * Math.cos(w), amp = a0 * Math.pow(220 / f, 0.35);
+    const ang = (pans[k] + 1) * Math.PI / 4, gl = Math.cos(ang) * amp, gr = Math.sin(ang) * amp, end = Math.min(n, N(times[k]));
+    const ph = (Math.sin(k * 91.7) * 43758.5453 % 1) * 2 * Math.PI; let y1 = Math.sin(ph - w), y2 = Math.sin(ph - 2 * w);
+    const stop = Math.min(n, end + rel);
+    for (let i = 0; i < stop; i++) {
+      const y = c2 * y1 - y2; y2 = y1; y1 = y;
+      const g = i < end ? 1 : 0.5 + 0.5 * Math.cos(Math.PI * (i - end) / rel);
+      L[i] += y * gl * g; R[i] += y * gr * g;
+    }
+  }
+  const sorted = Float64Array.from(times).sort(), fi = N(fadeIn), sm = Math.exp(-1 / (smooth * SR));
+  let dead = 0, gs = 1;
+  for (let i = 0; i < n; i++) {
+    const t = i / SR; while (dead < V && sorted[dead] <= t) dead++;
+    const alive = Math.max(1, V - dead), target = Math.pow(V / alive, comp);
+    gs = target + (gs - target) * sm;
+    const e = (i < fi ? 0.5 - 0.5 * Math.cos(Math.PI * i / fi) : 1) * gs;
+    L[i] *= e; R[i] *= e;
+  }
+  return { L, R };
+}
+// ---- 37: the same five thousand notes, two octaves up, struck once each as their point lands in the title ----
+export function landings(times, midis, pans, dur, { up = 24, decay = 0.5 } = {}) {
+  const n = N(dur), L = new Float32Array(n), R = new Float32Array(n), V = times.length, len = N(decay * 1.6), a0 = 1 / Math.sqrt(V) * 0.6;
+  for (let k = 0; k < V; k++) {
+    const f = midi(midis[k] + up), w = 2 * Math.PI * f / SR, c2 = 2 * Math.cos(w), i0 = N(times[k]);
+    const ang = (pans[k] * 0.7 + 1) * Math.PI / 4, amp = a0 * Math.pow(660 / f, 0.4), gl = Math.cos(ang) * amp, gr = Math.sin(ang) * amp;
+    let y1 = Math.sin(-w), y2 = Math.sin(-2 * w); const kd = 1 / (decay * SR);
+    for (let i = 0; i < len && i0 + i < n; i++) { const y = c2 * y1 - y2; y2 = y1; y1 = y; const g = Math.exp(-i * kd * 3) * Math.min(1, i / 48); L[i0 + i] += y * gl * g; R[i0 + i] += y * gr * g; }
+  }
+  return { L, R };
+}
+// ---- 13: one knife flick per stroke of the tally ----
+export function flick(seed = 13) {
+  const r = rng(seed), n = N(0.025);
+  return mul(bp(noise(n, r), 3000 + 2000 * r(), 2.5), env(n, 0.0004, 0.02, 4));
+}

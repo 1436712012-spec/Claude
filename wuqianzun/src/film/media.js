@@ -7,11 +7,14 @@
 //   the escort     -> one continuous line, boiling (32–35)
 // The sun is a circle in every one of them; that circle is where one language turns into the next.
 // Orange belongs only to warmth that was taken: no palette here uses it except the HUD's body heat.
+// The rumour hijacks the archive's own captions (08–09); the vote is tallied in 正 round the frame (13);
+// the five thousand die on one shared table (hour.js), which the sound reads too.
 
-import { RUN0, TYPE0, TYPE_RATE } from './leaflet.js';
+import { RUN0, TYPE0, TYPE_RATE, COPIES, copyTime, tallyCells, tallyCount } from './leaflet.js';
+import { COLS, ROWS, OLD_MAN } from './hour.js';
 
 export function makeMedia(E) {
-  const { ctx, W, H, S, rng, hashStr, clamp, lerp, ease, mk, text, glyphs, COL, CELLS, LEAF, batchTime, landed, viewHalf, INK, PAPER, BATCHES } = E;
+  const { ctx, W, H, S, rng, hashStr, clamp, lerp, ease, mk, text, glyphs, COL, CELLS, LEAF, batchTime, landed, viewHalf, INK, PAPER, BATCHES, HOUR } = E;
   const SANS = '"WenQuanYi Zen Hei", sans-serif', MONO = '"WenQuanYi Zen Hei Mono", monospace', SERIF = '"Noto Serif SC", serif';
   const TAU = Math.PI * 2;
   const outBack = (x) => { const c = 1.70158; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
@@ -175,8 +178,22 @@ export function makeMedia(E) {
     ctx.drawImage(HEX, x0 - (W - w) / 2, 0);
     const cx = x0 + w * 0.5, cy = H * 0.46, R = H * 0.2;
     rings(cx, cy, R, u);
-    ctx.strokeStyle = HD.line; ctx.lineWidth = 2 * S; ctx.beginPath(); ctx.arc(cx, cy, R * 0.32, 0, TAU); ctx.stroke();
-    label('SOL', cx, cy, 16 * S, HD.line, MONO, 'center');
+    // the sun in section. Its surface is the same circle the street points at, and it does not change;
+    // inside it the helium core grows. Same circle, two views: what can be seen, and what is
+    const k = clamp((u - 3) / 7), rs = R * 0.5;
+    ctx.strokeStyle = HD.line; ctx.lineWidth = 2 * S; ctx.beginPath(); ctx.arc(cx, cy, rs, 0, TAU); ctx.stroke();
+    ctx.setLineDash([3 * S, 4 * S]); ctx.lineWidth = 1 * S;
+    for (const q of [0.72, 0.46]) { ctx.beginPath(); ctx.arc(cx, cy, rs * q, 0, TAU); ctx.stroke(); }
+    ctx.setLineDash([]);
+    const rc = rs * lerp(0.1, 0.34, io(k)) * (1 + 0.04 * Math.sin(u * 11)), gc = ctx.createRadialGradient(cx, cy, 0, cx, cy, rc);
+    gc.addColorStop(0, 'rgba(255,90,90,1)'); gc.addColorStop(1, 'rgba(255,59,59,0.3)'); ctx.fillStyle = gc; ctx.beginPath(); ctx.arc(cx, cy, rc, 0, TAU); ctx.fill();
+    ctx.strokeStyle = HD.red; ctx.lineWidth = 1.5 * S; ctx.beginPath(); ctx.arc(cx, cy, rc, 0, TAU); ctx.stroke();
+    label('He', cx, cy, 13 * S, '#FFFFFF', MONO, 'center');
+    ctx.strokeStyle = HD.dim; ctx.lineWidth = 1 * S;
+    ctx.beginPath(); ctx.moveTo(cx + rs * 0.71, cy - rs * 0.71); ctx.lineTo(cx + rs * 1.25, cy - rs * 1.25); ctx.lineTo(cx + rs * 1.25 + 90 * S, cy - rs * 1.25); ctx.stroke();
+    label('表面 · 无变化', cx + rs * 1.25 + 4 * S, cy - rs * 1.25 - 12 * S, 14 * S, HD.line, MONO);
+    ctx.beginPath(); ctx.moveTo(cx + rc * 0.71, cy + rc * 0.71); ctx.lineTo(cx + rs * 1.1, cy + rs * 1.05); ctx.lineTo(cx + rs * 1.1 + 90 * S, cy + rs * 1.05); ctx.stroke();
+    label('核心 · 氦 ' + (34 + 52 * io(k)).toFixed(1) + '% ↑', cx + rs * 1.1 + 4 * S, cy + rs * 1.05 + 12 * S, 14 * S, HD.red, MONO);
     for (let c = 0; c < 2; c++) for (let i = 0; i < 16; i++) {          // rolling data columns
       const roll = Math.floor(u * 12 + i * 3 + c * 7);
       ctx.globalAlpha = 0.35 + 0.5 * ((i + roll) % 5 === 0); label(digits(roll * 31 + i + c * 997, 9), x0 + 24 * S + c * 130 * S, H * 0.14 + i * 22 * S, 14 * S, HD.line, MONO);
@@ -232,16 +249,26 @@ export function makeMedia(E) {
     g.save(); g.shadowColor = 'rgba(0,0,0,0.35)'; g.shadowBlur = 10; g.shadowOffsetX = 4; g.shadowOffsetY = 5;
     g.fillStyle = '#FFFFFF'; draw(w); g.fill(); g.restore();
   }
-  function ransom(g, str, x, y, px, seed) {                            // 抬头看看, every character cut from a different page
-    const r = rng(seed), scraps = [['#FFFFFF', '#111'], ['#F2D74E', '#111'], ['#D8342C', '#FFF'], ['#111111', '#FFF'], ['#E8E2D0', '#1E4FA3']];
-    let cx = x;
-    for (const ch of str) {
-      const [bg, fg] = scraps[Math.floor(r() * scraps.length)], s = px * (0.85 + 0.35 * r()), rot = (r() - 0.5) * 0.35;
-      g.save(); g.translate(cx + s * 0.6, y + (r() - 0.5) * px * 0.2); g.rotate(rot);
-      g.shadowColor = 'rgba(0,0,0,0.3)'; g.shadowBlur = 4; g.shadowOffsetY = 2; g.fillStyle = bg; g.fillRect(-s * 0.62, -s * 0.66, s * 1.24, s * 1.32); g.shadowColor = 'transparent';
-      g.font = `${r() < 0.5 ? 900 : 700} ${s}px ${r() < 0.5 ? SERIF : SANS}`; g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, 0, s * 0.04);
-      g.restore(); cx += s * 1.18;
-    }
+  // The rumour's letters are cut out of the official record itself: the state's poster, the academy's screen,
+  // the street's cartoon, the witnesses' woodcut, a newspaper. Its evidence is made of their fragments.
+  const SCRAP = {
+    state(g, s) { g.fillStyle = BH.red; g.fillRect(-s * 0.62, -s * 0.66, s * 1.24, s * 1.32); g.fillStyle = BH.black; g.fillRect(-s * 0.62, s * 0.46, s * 1.24, s * 0.12); return [BH.paper, SANS, 900]; },
+    academy(g, s) { g.fillStyle = HD.bg; g.fillRect(-s * 0.62, -s * 0.66, s * 1.24, s * 1.32); g.fillStyle = 'rgba(0,229,255,0.1)'; for (let y = -s * 0.66; y < s * 0.66; y += 3) g.fillRect(-s * 0.62, y, s * 1.24, 1); g.strokeStyle = HD.line; g.lineWidth = 1; g.strokeRect(-s * 0.55, -s * 0.59, s * 1.1, s * 1.18); return [HD.line, MONO, 700]; },
+    street(g, s) { g.fillStyle = FL.sky; g.beginPath(); g.roundRect(-s * 0.62, -s * 0.66, s * 1.24, s * 1.32, s * 0.25); g.fill(); return [FL.sun, SANS, 900]; },
+    witness(g, s) { g.fillStyle = COL.ink; g.fillRect(-s * 0.62, -s * 0.66, s * 1.24, s * 1.32); g.fillStyle = 'rgba(232,224,207,0.35)'; for (let i = 0; i < 14; i++) { const a = Math.sin(i * 91.7) * 0.5, b = Math.sin(i * 37.3) * 0.6; g.fillRect(a * s, b * s, 2, 1.5); } return [COL.paper, SERIF, 900]; },
+    news(g, s) { g.fillStyle = '#F4F1E8'; g.fillRect(-s * 0.62, -s * 0.66, s * 1.24, s * 1.32); g.fillStyle = 'rgba(40,38,34,0.25)'; for (let y = -s * 0.6; y < s * 0.6; y += 5) g.fillRect(-s * 0.6, y, s * 1.2, 1.2); return ['#111', SERIF, 700]; },
+  };
+  const KINDS = ['state', 'academy', 'street', 'witness', 'news'];
+  function scrap(g, ch, x, y, s, rot, kind) {
+    g.save(); g.translate(x, y); g.rotate(rot);
+    g.save(); g.shadowColor = 'rgba(0,0,0,0.35)'; g.shadowBlur = 5; g.shadowOffsetY = 2; g.fillStyle = '#FFFFFF'; g.fillRect(-s * 0.68, -s * 0.72, s * 1.36, s * 1.44); g.restore();   // white scissor margin
+    const [fg, font, wt] = SCRAP[kind](g, s);
+    g.font = `${wt} ${s}px ${font}`; g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, 0, s * 0.04);
+    g.restore();
+  }
+  function ransom(g, str, x, y, px, seed, kinds = ['state', 'academy', 'street', 'witness']) {   // 抬头看看: one letter from each official record
+    const r = rng(seed); let cx = x;
+    [...str].forEach((ch, i) => { const s = px * (0.85 + 0.35 * r()), rot = (r() - 0.5) * 0.35; scrap(g, ch, cx + s * 0.6, y + (r() - 0.5) * px * 0.2, s, rot, kinds[i % kinds.length]); cx += s * 1.22; });
   }
   function buildLeaf2(stage = 3) {                                    // stage 1: the photo; 2: + the stripe; 3: + the letters
     const w = 320, h = 428, c = mk(w, h), g = c.getContext('2d');
@@ -309,12 +336,23 @@ export function makeMedia(E) {
       const k = 31 - Math.clz32(i + 1), fresh = runU - batchTime(k) < 1 / 12 + 1e-3;
       ctx.save(); ctx.translate(x, y); ctx.rotate(rot); if (fresh) ctx.globalAlpha = 0.8; ctx.drawImage(LEAF2, -lw / 2, -lh / 2, lw, lh); ctx.restore();
     }
-    for (let k = 0; k < BATCHES; k++) {                                // the photocopier's light bar, once per batch
-      const d = runU - batchTime(k); if (d < 0 || d > 0.17) continue;
-      const y = lerp(-0.2, 1.2, d / 0.17) * H, g = ctx.createLinearGradient(0, y - 120 * S, 0, y + 120 * S);
-      g.addColorStop(0, 'rgba(220,255,240,0)'); g.addColorStop(0.5, `rgba(235,255,245,${0.55 - k * 0.03})`); g.addColorStop(1, 'rgba(220,255,240,0)');
-      ctx.fillStyle = g; ctx.fillRect(0, y - 120 * S, W, 240 * S);
-    }
+    for (let k = 0; k < BATCHES; k++) lightBar(runU - batchTime(k), k);  // the photocopier's light bar, once per batch
+    copierCounter(n);
+  }
+  function lightBar(d, k) {
+    if (d < 0 || d > 0.17) return;
+    const y = lerp(-0.2, 1.2, d / 0.17) * H, g = ctx.createLinearGradient(0, y - 120 * S, 0, y + 120 * S);
+    g.addColorStop(0, 'rgba(220,255,240,0)'); g.addColorStop(0.5, `rgba(235,255,245,${Math.max(0.2, 0.55 - k * 0.03)})`); g.addColorStop(1, 'rgba(220,255,240,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, y - 120 * S, W, 240 * S);
+  }
+  function copierCounter(n) {                                          // the copier's own display, cut out and pasted in the corner
+    const x = W - 300 * S, y = 30 * S, w = 260 * S, h = 92 * S;
+    ctx.save(); ctx.translate(x + w / 2, y + h / 2); ctx.rotate(0.035);
+    ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 8 * S; ctx.fillStyle = '#FFFFFF'; ctx.fillRect(-w / 2 - 6 * S, -h / 2 - 6 * S, w + 12 * S, h + 12 * S); ctx.shadowColor = 'transparent';
+    ctx.fillStyle = '#2B2F2C'; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.fillStyle = '#9FD6A8'; ctx.fillRect(-w / 2 + 12 * S, -h / 2 + 30 * S, w - 24 * S, h - 42 * S);
+    label('份数', -w / 2 + 12 * S, -h / 2 + 15 * S, 15 * S, '#C9CEC9', SANS);
+    label(String(n).padStart(5, '0'), w / 2 - 22 * S, h / 2 - 27 * S, 40 * S, '#16301C', MONO, 'right');
+    ctx.restore();
   }
   const hash2 = (i, j) => { const n = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return n - Math.floor(n); };
   function collageCrowd(u, dur = 4) {
@@ -347,18 +385,12 @@ export function makeMedia(E) {
     const b = mk(s, s), h = b.getContext('2d'); h.strokeStyle = 'rgba(0,229,255,0.35)'; h.lineWidth = 1.2; h.beginPath(); h.arc(s / 2, s / 2, s * 0.18, 0, TAU); h.stroke();
     return [a, b];
   }
-  const COLS = 100, ROWS = 50;
-  function thermalDeath(i, j) {                                       // outside first, the centre last; the very centre never inside this shot
-    const dx = (i - (COLS - 1) / 2) / (COLS / 2), dy = (j - (ROWS - 1) / 2) / (ROWS / 2), d = Math.max(Math.abs(dx), Math.abs(dy) * 1.0);
-    const n = Math.sin(i * 12.9898 + j * 78.233) * 43758.5453; const nz = n - Math.floor(n);
-    return (i === 50 && j === 25) ? 99 : 0.4 + (1 - d) * 6.0 + (nz - 0.5) * 0.9;
-  }
-  function hudThermal(u, dur) {
+  function hudThermal(u, dur, held = false) {
     ctx.drawImage(HEX, 0, 0);
     const fx0 = W * 0.2, fx1 = W * 0.8, fy0 = H * 0.2, fy1 = H * 0.84, dx = (fx1 - fx0) / COLS, dy = (fy1 - fy0) / ROWS, ds = Math.max(dx, dy) * 1.6;
     let alive = 0;
     for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) {
-      const on = thermalDeath(i, j) > u, x = fx0 + (i + 0.5) * dx, y = fy0 + (j + 0.5) * dy;
+      const on = HOUR.t[j * COLS + i] > u, x = fx0 + (i + 0.5) * dx, y = fy0 + (j + 0.5) * dy;
       if (on) alive++;
       ctx.drawImage(on ? DOT : DOTOFF, x - ds / 2, y - ds / 2, ds, ds);
     }
@@ -368,7 +400,7 @@ export function makeMedia(E) {
     label('/ 5000', 200 * S, 112 * S, 18 * S, HD.line, MONO);
     label('海面 · 方阵 100 × 50 · 第 ' + String(Math.floor(u / dur * 60)).padStart(2, '0') + ' 分', 40 * S, H - 40 * S, 16 * S, HD.line, MONO);
     spark(W - 300 * S, H * 0.3, 260 * S, 150 * S, clamp(u / dur), { title: '太阳核心', unit: '% He', from: 0.6, to: 0.965 });
-    const lk = clamp((u - (dur - 1.4)) / 0.25);                         // lock brackets snap onto the last warm point
+    const lk = held ? 1 : clamp((u - (dur - 1.4)) / 0.25);              // lock brackets snap onto the old man, among the last warm points
     if (u > dur - 1.4) {
       const cx = fx0 + 50.5 * dx, cy = fy0 + 25.5 * dy, s = lerp(1.4, 1, 1 - Math.pow(1 - lk, 3)) * 34 * S, l = 12 * S;
       ctx.strokeStyle = HD.red; ctx.lineWidth = 2.5 * S;
@@ -376,11 +408,11 @@ export function makeMedia(E) {
       if (lk >= 1) label('锁定', cx + s + 10 * S, cy - s, 16 * S, HD.red, MONO);
     }
   }
-  function morphToInk(u, drawInk) {                                     // the locked point opens into the woodcut
+  function morphToInk(u, drawInk, d22) {                                // the locked point opens into the woodcut
     drawInk();
     const k = clamp(u / 0.5); if (k >= 1) return;
     const cx = W * 0.2 + 50.5 * (W * 0.6 / COLS), cy = H * 0.2 + 25.5 * (H * 0.64 / ROWS), R = Math.hypot(W, H) * k * k;
-    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.arc(cx, cy, R, 0, TAU, true); ctx.clip('evenodd'); hudThermal(6.99, 7); ctx.restore();
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.arc(cx, cy, R, 0, TAU, true); ctx.clip('evenodd'); hudThermal(d22 + u, d22, true); ctx.restore();
     ctx.strokeStyle = HD.heat; ctx.lineWidth = 3 * S; ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.stroke();
   }
 
@@ -553,6 +585,136 @@ export function makeMedia(E) {
     for (let k = 0; k < 6; k++) { const y = H * (0.3 + k * 0.13); drawLine(horizonPts(y, 0, W, 110 + k), 1, d + k, { tip: 0, alpha: 0.5 + 0.1 * k }); }
   }
 
-  function init() { HEX = hexTex(); NEWS = newsTex(); LEAF_ST = [1, 2, 3].map(buildLeaf2); LEAF2 = LEAF_ST[2]; PRINTOUT = buildPrintout(); FACES = buildFaces(); [DOT, DOTOFF] = dotSprites(); NOISE = noiseTex(); }
-  return { init, bauhaus, flat, diptych, push, collageRun, collageCrowd, hudThermal, morphToInk, auroraField, auroraShore, auroraCracks, lineArt, lineField };
+
+  // ================= 23: the hour, in the witnesses' woodcut =================
+  // The locked point opens into a woodcut of the formation, the camera sinking to the ice. The thirty still warm go out
+  // one by one on the shared table; the old man, front and centre, is the last.
+  let FROST = null, MASK = null;
+  function frostTex() {                                                // white frost, carved as specks
+    const c = mk(W, H), g = c.getContext('2d'), r = rng(140); g.fillStyle = COL.paper;
+    for (let i = 0; i < W * H / 70; i++) { const z = (0.7 + 1.9 * r()) * S; g.globalAlpha = 0.45 + 0.55 * r(); g.fillRect(r() * W, r() * H, z, z * (0.5 + r() * 0.6)); }
+    return c;
+  }
+  function statueShape(g, x, yF, sc, old) {
+    const h = 1.7 * sc, w = 0.5 * sc, hunch = old ? 0.14 : 0, hx = x + hunch * sc, hy = yF - h * (0.9 - hunch * 0.45);
+    g.beginPath(); g.roundRect(x - w / 2, yF - h * 0.78, w, h * 0.78, w * 0.3); g.moveTo(hx + w * 0.38, hy); g.arc(hx, hy, w * 0.38, 0, TAU);
+    return [hx, hy, w];
+  }
+  function hourInk(u, d22, d23) {
+    ctx.drawImage(INK, 0, 0);
+    const e = io(clamp(u / d23)), camH = lerp(7, 1.7, e), yH = H * lerp(-0.9, 0.38, e), f = H * 1.05, gap = 1.3, camZ = 25 * gap - 5.14;
+    ctx.strokeStyle = COL.paper; ctx.globalAlpha = 0.35;              // the sea ice, cut in long horizontal strokes
+    for (let q = 1; q < 40; q++) { const z = 0.8 * Math.pow(1.12, q), y = yH + camH * f / z; if (y < 0 || y > H) continue; ctx.lineWidth = Math.max(0.6, 1.8 * S * 6 / z); ctx.beginPath(); for (let x = (q * 53) % 90 * S; x < W; x += 140 * S) { ctx.moveTo(x, y); ctx.lineTo(x + 70 * S, y); } ctx.stroke(); }
+    ctx.globalAlpha = 1;
+    const mg = MASK.getContext('2d'); mg.clearRect(0, 0, W, H); mg.fillStyle = '#fff';
+    const warm = []; let crack = null;
+    for (let j = ROWS - 1; j >= 0; j--) {
+      const z = j * gap - camZ; if (z < 2.3) continue;
+      const sc = f / z, yF = yH + camH * sc;
+      if (yF - 1.8 * sc > H || yF < 0) continue;
+      const half = (W / 2) / sc / gap + 1;
+      for (let i = Math.max(0, Math.floor(50 - half)); i <= Math.min(COLS - 1, Math.ceil(50 + half)); i++) {
+        const k = j * COLS + i, x = W / 2 + (i - 50) * gap * sc, old = k === OLD_MAN;
+        const [hx, hy, w] = statueShape(ctx, x, yF, sc, old);
+        ctx.fillStyle = COL.ink; ctx.fill(); ctx.globalAlpha = clamp(1.1 - z / 60); ctx.strokeStyle = COL.paper; ctx.lineWidth = Math.max(0.8, sc * 0.02); ctx.stroke(); ctx.globalAlpha = 1;
+        statueShape(mg, x, yF, sc, old); mg.fill();
+        if (HOUR.t[k] > d22 + u) warm.push([x, yF - 1.7 * sc * 0.5, sc]);
+        if (old) crack = [hx, hy, w];
+      }
+    }
+    mg.globalCompositeOperation = 'source-in'; mg.drawImage(FROST, 0, 0); mg.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 0.8; ctx.drawImage(MASK, 0, 0); ctx.globalAlpha = 1;
+    if (crack) { const [hx, hy, w] = crack; ctx.strokeStyle = COL.paper; ctx.lineWidth = Math.max(1.5, w * 0.06); ctx.beginPath(); ctx.moveTo(hx - w * 0.26, hy - w * 0.22); ctx.lineTo(hx - w * 0.02, hy + w * 0.02); ctx.lineTo(hx + w * 0.16, hy + w * 0.26); ctx.stroke(); }
+    ctx.fillStyle = COL.spot; for (const [x, y, sc] of warm) { ctx.beginPath(); ctx.arc(x, y, Math.max(2.2 * S, 0.06 * sc), 0, TAU); ctx.fill(); }
+  }
+
+  // ================= 13: the verdict, by show of hands, tallied in 正 =================
+  function verdict(u) {
+    ctx.drawImage(INK, 0, 0);
+    const vx = W / 2, vy = H * 0.34, f = H * 0.95, camH = 1.6, r = rng(130), items = [];
+    for (let row = 0; row < 70; row++) {                               // the crowds that line the road, both sides, deepening into the distance
+      const z = 4.6 + row * 0.9;
+      for (const side of [-1, 1]) for (let c = 0; c < 9; c++) items.push({ z: z + r() * 0.6, x: side * (2.6 + c * 0.62 + r() * 0.3), crowd: true, d: r(), lean: r() - 0.5 });
+    }
+    for (let g = 0; g < 7; g++) for (let q = 0; q < 9; q++) for (let c = 0; c < 4; c++)   // the column, in groups, walking away down the middle
+      items.push({ z: 6 + g * 9.5 + q * 0.75 + u * 1.1 + r() * 0.2, x: -1.1 + c * 0.73 + (r() - 0.5) * 0.15, crowd: false, d: r() });
+    items.sort((a, b) => b.z - a.z);
+    for (const p of items) {
+      const sc = f / p.z, x = vx + p.x * sc, yF = vy + camH * sc, h = 1.7 * sc, w = 0.46 * sc;
+      if (x < -w * 3 || x > W + w * 3 || yF - h > H) continue;
+      const fog = clamp(1.15 - p.z / 60);
+      ctx.globalAlpha = fog;
+      if (p.crowd) {                                                   // ink bodies outlined by the knife; arms carved white as they rise
+        const raise = ease(clamp((u - 0.3 - p.z * 0.012 - p.d * 0.25) / 0.35));
+        ctx.fillStyle = COL.ink; ctx.strokeStyle = COL.paper; ctx.lineWidth = Math.max(0.8, sc * 0.025);
+        ctx.beginPath(); ctx.roundRect(x - w / 2, yF - h * 0.8, w, h * 0.8, w * 0.3); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.arc(x, yF - h * 0.9, w * 0.36, 0, TAU); ctx.fill(); ctx.stroke();
+        if (raise > 0) {
+          const sx = x + (p.x > 0 ? -w * 0.38 : w * 0.38), sy = yF - h * 0.74, a = lerp(Math.PI * 0.5, -Math.PI * 0.5 + p.lean * 0.4, raise), L = h * 0.62;
+          ctx.strokeStyle = COL.paper; ctx.lineWidth = Math.max(1.2, sc * 0.09); ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + Math.cos(a) * L * 0.2, sy + Math.sin(a) * L); ctx.stroke();
+        }
+      } else {                                                         // the condemned: solid ink, a white rim cut by the knife
+        ctx.fillStyle = COL.ink; ctx.strokeStyle = COL.paper; ctx.lineWidth = Math.max(0.8, sc * 0.018);
+        ctx.beginPath(); ctx.roundRect(x - w / 2, yF - h * 0.8, w, h * 0.8, w * 0.3); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.arc(x, yF - h * 0.9, w * 0.36, 0, TAU); ctx.fill(); ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+    tally(u);
+  }
+  let TCELLS = null;
+  function tally(u) {
+    if (!TCELLS) TCELLS = tallyCells(W / H);
+    const { nx, ny, cells, strokes } = TCELLS, cell = H / 26.8, ox = (W - nx * cell) / 2, oy = (H - ny * cell) / 2;
+    const n = tallyCount(u, strokes), SEG = [[0.16, 0.2, 0.84, 0.2], [0.5, 0.2, 0.5, 0.84], [0.5, 0.52, 0.78, 0.52], [0.27, 0.48, 0.27, 0.84], [0.1, 0.84, 0.9, 0.84]];
+    ctx.save(); ctx.strokeStyle = COL.paper; ctx.lineWidth = cell * 0.1; ctx.lineCap = 'butt';
+    for (let m = 0; m < n; m++) {
+      const [cx, cy] = cells[Math.floor(m / 5)], [a, b, c, d] = SEG[m % 5], j = Math.sin(m * 12.7) * 0.04;
+      const x0 = ox + cx * cell, y0 = oy + cy * cell;
+      ctx.globalAlpha = m >= n - 6 ? 1 : 0.86;
+      ctx.beginPath(); ctx.moveTo(x0 + (a + j) * cell, y0 + (b - j) * cell); ctx.lineTo(x0 + (c - j) * cell, y0 + (d + j) * cell); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // ================= 08–09: the rumour takes over the archive's captions =================
+  function ransomLine(str, since) {                                    // the caption is cut up and pasted back as a ransom note
+    const r = rng(hashStr(str)), chars = [...str], base = 42 * S, sizes = chars.map(() => base * (0.88 + 0.32 * r()));
+    const total = sizes.reduce((a, b) => a + b * 1.2, 0); let x = W / 2 - total / 2;
+    chars.forEach((ch, i) => {
+      const s = sizes[i], at = i * 0.075, rot = (r() - 0.5) * 0.3, dy = (r() - 0.5) * base * 0.25, kind = KINDS[Math.floor(r() * KINDS.length)];
+      if (since >= at) { const fresh = since - at < 1 / 12 + 1e-3; scrap(ctx, ch, x + s * 0.6, H - 70 * S + dy, s * (fresh ? 1.18 : 1), rot, kind); }
+      x += s * 1.2;
+    });
+  }
+  const STRIPS = new Map();
+  function strip(str, gen) {                                           // one photocopy of the caption; each generation a copy of the last
+    const key = str + gen; if (STRIPS.has(key)) return STRIPS.get(key);
+    const px = 40, w = Math.ceil(px * ([...str].length + 1.6)), h = Math.ceil(px * 2), c = mk(w, h), g = c.getContext('2d'), r = rng(hashStr(key));
+    g.fillStyle = gen ? `rgb(${236 - gen * 6},${233 - gen * 6},${224 - gen * 7})` : '#ECE8DC'; g.fillRect(0, 0, w, h);
+    g.font = `700 ${px}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#121110';
+    if (gen) { g.strokeStyle = '#121110'; g.lineWidth = gen * 0.7; g.strokeText(str, w / 2, h / 2); }   // the toner fattens the strokes
+    g.fillText(str, w / 2, h / 2);
+    g.fillStyle = 'rgba(18,17,16,0.8)'; for (let i = 0; i < gen * 90; i++) g.fillRect(r() * w, r() * h, 1 + r() * 1.5, 1 + r());   // toner specks
+    if (gen) { g.fillStyle = `rgba(18,17,16,${0.15 + gen * 0.08})`; g.fillRect(0, 0, w, 3 + gen); g.fillRect(0, h - 2 - gen, w, 2 + gen); }  // the copier's grey edges
+    STRIPS.set(key, c); return c;
+  }
+  function copyLine(str, since) {                                      // the caption is photocopied: 1, 2, 4 … 1023 copies, until it is the whole frame
+    text(str, W / 2, H - 64 * S, 40 * S, 700, COL.ink, { outline: COL.paper });
+    const base = strip(str, 0), bw = 560 * S, bh = bw * base.height / base.width;
+    for (let k = 0; k < COPIES; k++) {
+      const t0 = copyTime(k); if (since < t0) break;
+      const r = rng(700 + k), n = 1 << k, fresh = since - t0 < 1 / 12 + 1e-3, img = strip(str, Math.min(5, k));
+      for (let q = 0; q < n; q++) {
+        const x = k === 0 ? W / 2 + 14 * S : r() * W, y = k === 0 ? H - 60 * S : r() * H, rot = k === 0 ? -0.04 : (r() - 0.5) * 0.6, s = k === 0 ? 1 : 0.45 + 0.6 * r();
+        ctx.save(); ctx.translate(x, y); ctx.rotate(rot); if (fresh) ctx.globalAlpha = 0.85;
+        if (k < 4) { ctx.shadowColor = 'rgba(0,0,0,0.25)'; ctx.shadowBlur = 6 * S; } ctx.drawImage(img, -bw * s / 2, -bh * s / 2, bw * s, bh * s); ctx.restore();
+      }
+      lightBar(since - t0, k);
+    }
+  }
+
+  function init() { HEX = hexTex(); NEWS = newsTex(); LEAF_ST = [1, 2, 3].map(buildLeaf2); LEAF2 = LEAF_ST[2]; PRINTOUT = buildPrintout(); FACES = buildFaces(); [DOT, DOTOFF] = dotSprites(); NOISE = noiseTex(); FROST = frostTex(); MASK = mk(W, H); }
+  return { init, bauhaus, flat, diptych, push, collageRun, collageCrowd, hudThermal, morphToInk, auroraField, auroraShore, auroraCracks, lineArt, lineField, hourInk, verdict, ransomLine, copyLine };
 }

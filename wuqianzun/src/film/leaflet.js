@@ -34,3 +34,27 @@ export const viewHalf = (u) => 1.1 * Math.exp(0.65 * Math.max(0, u - FIRST));
 export const RUN0 = 1.1;
 // shot 06: the academy's panel types its three lines from this far in, at this many characters a second (picture and sound share them)
 export const TYPE0 = 0.5, TYPE_RATE = 22;
+
+// shot 09: the caption 相信的人越来越多 is photocopied like the leaflets: batch k (2^k copies) lands copyTime(k) seconds
+// after the caption appears, sooner and sooner, until the sentence is all there is
+export const COPIES = 10;
+export const copyTime = (k) => 0.5 + 0.45 * (1 - Math.pow(0.72, k)) / 0.28;
+
+// shot 13: the vote is counted in 正 — the character used for tallies, which also means "right". Five strokes a
+// character, carved round the frame: the outer ring clockwise, then an inner ring on the top and both sides
+// (the bottom is left for the captions). Cell size is a fraction of the frame height, so the count is fixed.
+export const TALLY = { t0: 0.5, t1: 3.2, rows: 26.8 };
+export function tallyCells(aspect = 2.39) {
+  const nx = Math.floor(aspect * TALLY.rows), ny = Math.floor(TALLY.rows), c = [];
+  for (let x = 0; x < nx; x++) c.push([x, 0]);
+  for (let y = 1; y < ny - 1; y++) c.push([nx - 1, y]);
+  for (let x = nx - 1; x >= 0; x--) c.push([x, ny - 1]);
+  for (let y = ny - 2; y >= 1; y--) c.push([0, y]);
+  for (let x = 1; x < nx - 1; x++) c.push([x, 1]);
+  for (let y = 2; y < ny - 1; y++) c.push([nx - 2, y]);
+  for (let y = ny - 2; y >= 2; y--) c.push([1, y]);
+  return { nx, ny, cells: c, strokes: c.length * 5 };
+}
+// stroke n of `total` is cut at this many seconds into the shot: slow at first, the count speeding up
+export const tallyTime = (n, total) => TALLY.t0 + (TALLY.t1 - TALLY.t0) * Math.pow(n / total, 0.6);
+export const tallyCount = (u, total) => (u < TALLY.t0 ? 0 : Math.min(total, Math.floor(total * Math.pow(Math.min(1, (u - TALLY.t0) / (TALLY.t1 - TALLY.t0)), 1 / 0.6)) + 1));
