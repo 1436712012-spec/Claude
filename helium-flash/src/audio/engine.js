@@ -10,8 +10,8 @@ export function buildAudio(ctx, t0, { throws = [], rowOff = [] } = {}) {
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value = -16; comp.ratio.value = 3.5; comp.attack.value = 0.004; comp.release.value = 0.3;
   comp.connect(ctx.destination);
-  const master = ctx.createGain(); master.gain.value = 0.85; master.connect(comp);
-  master.gain.setValueAtTime(0.85, at(116)); master.gain.linearRampToValueAtTime(0, at(120));
+  const master = ctx.createGain(); master.gain.value = 0.72; master.connect(comp);
+  master.gain.setValueAtTime(0.72, at(116)); master.gain.linearRampToValueAtTime(0, at(120));
   const world = ctx.createGain(); world.connect(master);
   // the hard cut at the helium flash
   world.gain.setValueAtTime(1, at(0)); world.gain.setValueAtTime(1, at(77.998)); world.gain.linearRampToValueAtTime(0, at(78.004));
@@ -130,7 +130,7 @@ export function buildAudio(ctx, t0, { throws = [], rowOff = [] } = {}) {
     const bus = ctx.createGain(), lp = filt('lowpass', 3200, 0.5);
     bus.connect(lp);
     const choirOut = out(lp, { send: 0.95 });
-    env(bus.gain, [[59.5, 0], [63, 0.16], [70, 0.26], [77.9, 0.4], [77.998, 0.4], [78.002, 0]]);
+    env(bus.gain, [[59.5, 0], [63, 0.13], [70, 0.2], [77.9, 0.27], [77.998, 0.27], [78.002, 0]]);
     const parts = [
       { voices: 3, f: [730, 1090, 2440], line: (b) => harmony[b][0] },
       { voices: 3, f: [730, 1090, 2440], line: (b) => harmony[b][1] },
