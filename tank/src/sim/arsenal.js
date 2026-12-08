@@ -931,7 +931,7 @@ export class Arsenal {
     return s;
   }
   update(dt) {
-    const w = this.w, rate = w.combo.odT > 0 ? 1.6 : 1;
+    const w = this.w, rate = (w.combo.odT > 0 ? 1.6 : 1) * (w.tank && w.tank.ty ? w.tank.ty.aux : 1);
     for (const s of this.list) { const d = DEFS[s.id]; if (d.update) d.update(w, s, dt, rate); }
     // gravity-well attractors for the GPU particles
     const arr = [];

@@ -258,6 +258,13 @@ export class AudioEngine {
         this.tone(t, 2.2, { f0: 46, f1: 28, gain: 0.3 * g, pan: 0, a: 0.05 });
         break;
       }
+      case 'skill': {
+        // signature skill: a rising power chord whose root depends on the chassis, over a whoosh
+        const root = a.id === 'dome' ? 45 : a.id === 'spin' ? 57 : 52;
+        [0, 7, 12, 19].forEach((n, i) => this.tone(t + i * 0.035, 0.6, { f0: NOTE(root + n), f1: NOTE(root + n + 12), type: i < 2 ? 'sawtooth' : 'triangle', gain: 0.07, pan: 0, rev: 0.5 }));
+        this.noise(t, 0.5, { type: 'bandpass', f0: 400, f1: 4000, q: 1.2, gain: 0.14 });
+        break;
+      }
       case 'cardOpen': [523, 659, 784].forEach((f, i) => this.tone(t + i * 0.07, 0.25, { f0: f, type: 'triangle', gain: 0.09, pan: 0, rev: 0.3 })); break;
       case 'cardPick': [523, 659, 784, 1047].forEach((f, i) => this.tone(t + i * 0.05, 0.5, { f0: f, type: 'triangle', gain: 0.11, pan: 0, rev: 0.4 })); this.noise(t, 0.3, { type: 'highpass', f0: 4000, f1: 9000, gain: 0.08 }); break;
       default: break;

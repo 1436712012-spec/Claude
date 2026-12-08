@@ -27,7 +27,7 @@ export function fireShell(w, tank, tier, tof) {
   const T = TIER[tier];
   const m = tank.muzzle(), a = tank.barrelAng;
   const od = w.combo.odT > 0;
-  w.shells.push({ x: m.x, y: m.y, vx: Math.cos(a) * T.speed, vy: Math.sin(a) * T.speed, tier, t: 0, fuse: tier > 0 ? tof : 99, od, tr: 0, mult: 1 + 0.18 * (w.arms.lv('cannon') - 1) });
+  w.shells.push({ x: m.x, y: m.y, vx: Math.cos(a) * T.speed, vy: Math.sin(a) * T.speed, tier, t: 0, fuse: tier > 0 ? tof : 99, od, tr: 0, mult: (1 + 0.18 * (w.arms.lv('cannon') - 1)) * (tank.ty ? tank.ty.cannon : 1) });
   w.fx.muzzle(m.x, m.y, a, T.power);
   w.fx.addTrauma(0.12 + tier * 0.1);
   w.fx.stop(tier >= 2 ? 3 : 1);
@@ -60,7 +60,7 @@ function burst(w, s, hitEnemy) {
     w.sfx('explosion', s.x, { size: 0.6 });
     return;
   }
-  const R = T.R * od;
+  const R = T.R * od * (w.tank && w.tank.ty ? w.tank.ty.cloudR : 1);
   fx.flakBurst(s.x, s.y, R, s.tier, s.od);
   fx.stop(s.tier >= 2 ? 3 : 2);
   splash(w, s.x, s.y, R, T.dmg * mult, { target: hitEnemy, color: s.od ? C.plasma : undefined });

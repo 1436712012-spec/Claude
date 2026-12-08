@@ -29,10 +29,12 @@ export class Night {
   update(w, dt) {
     this.k = Night.darkness(w.skyPhase);
     const wx = w.weather;
-    this.len = BEAM_LEN * (1 - 0.3 * wx.rain); // rain swallows the beam
+    const sk = w.tank.sk, lance = !!(sk && sk.id === 'lance' && sk.t > 0 && !w.tank.dead); // 烛龙: the beam becomes a weapon
+    this.lance = lance;
+    this.len = lance ? 1350 : BEAM_LEN * (1 - 0.3 * wx.rain); // rain swallows the beam
     this.beamK = Math.max(this.k, wx.sand * 0.75, wx.rain * 0.6); // the cone shows in dust and rain even before full night
     this.rimK = Math.max(this.k, wx.sand * 0.8);
-    this.on += (((this.k > 0.12 || wx.sand > 0.35) && !w.tank.dead ? 1 : 0) - this.on) * Math.min(1, dt * 3);
+    this.on += (((this.k > 0.12 || wx.sand > 0.35 || lance) && !w.tank.dead ? 1 : 0) - this.on) * Math.min(1, dt * (lance ? 10 : 3));
     const t = w.tank, p = this.lamp(w);
     // --- aim the searchlight ---
     let want;
@@ -49,7 +51,7 @@ export class Night {
     }
     want = clamp(want < -Math.PI / 2 ? want + TAU : want, 0.08, Math.PI - 0.08);
     let d = want - this.ang; while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU;
-    this.ang += d * Math.min(1, dt * (manual ? 14 : 5));
+    this.ang += d * Math.min(1, dt * (manual ? 14 : this.lance ? 8 : 5));
 
     // --- visibility for every aircraft ---
     const flares = w.arms.by.flare ? w.arms.by.flare.flares : [];

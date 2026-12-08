@@ -2,6 +2,7 @@ import { THRESH } from '../sim/tank.js';
 import { TIER, GRAV } from '../sim/weapons.js';
 import { WAVES } from '../data/consts.js';
 import { DEFS } from '../sim/arsenal.js';
+import { TANKS, SKILLS, SKINS, STARTS } from '../data/tanks.js';
 
 const FONT = "'Orbitron','Rajdhani','Segoe UI','Microsoft YaHei','PingFang SC',sans-serif";
 const CY = '#19f0ff', MG = '#ff2fb4', AM = '#ffb347';
@@ -48,7 +49,9 @@ export class Hud {
     const cam = g.camera;
     this.ppw = (this.cssH / (2 * cam.halfH)) / this.s;
     this.cards = null;
+    this.hRects = null; this.titleRects = null;
     if (g.state === 'title') { this.drawWorldTexts(g); this.drawTitle(g); this.drawTouch(g, input, true); return; }
+    if (g.state === 'hangar') { this.drawWorldTexts(g); this.drawHangar(g); return; }
     if (g.state !== 'paused' && g.state !== 'pick') this.drawCrosshair(g, input);
     this.drawWorldTexts(g);
     this.drawOffscreen(g);
@@ -229,6 +232,7 @@ export class Hud {
     if (od) this.glowText('OVERDRIVE', W / 2, oy - 18, 15, '#7af0ff', 'center', 800, 14, 6);
     else if (c.meter >= 100) { ctx.globalAlpha = 0.6 + 0.4 * Math.sin(g.time * 9); this.glowText('按 E 释放过载', W / 2, oy - 18, 15, '#fff', 'center', 800, 14, 4); ctx.globalAlpha = 1; }
     else this.glowText('过载', W / 2, oy - 16, 11, 'rgba(160,200,255,0.8)', 'center', 600, 4, 3);
+    if (!this.touch) this.drawSkillBadge(g, ox - 46, oy + 2);
 
     // combo
     if (c.n >= 2) {
@@ -374,6 +378,17 @@ export class Hud {
       this.glowText(label, x + pw / 2, y0 + ph / 2 + 1, 16, on ? '#fff' : 'rgba(190,210,240,0.85)', 'center', 700, on ? 8 : 0, 4);
       this.diffRects.push({ id, x: x * this.s, y: y0 * this.s, w: pw * this.s, h: ph * this.s });
     });
+    // hangar entry + stardust balance
+    this.titleRects = [];
+    {
+      const bw = 300, bh = 40, x = W / 2 - bw / 2, y = y0 + ph + 16, tk = TANKS[g.meta.sel.tank], sk = SKINS[g.meta.sel.skin];
+      ctx.fillStyle = 'rgba(40,24,8,0.55)'; this.rrect(x, y, bw, bh, 20); ctx.fill();
+      ctx.strokeStyle = AM; ctx.lineWidth = 1.6; ctx.shadowColor = AM; ctx.shadowBlur = 10; this.rrect(x, y, bw, bh, 20); ctx.stroke(); ctx.shadowBlur = 0;
+      this.glowText((this.touch ? '机库 · ' : '机库 [H] · ') + tk.name + ' · ' + sk.name, W / 2, y + bh / 2 + 1, 15, '#ffe2b0', 'center', 700, 6, 2);
+      this.titleRects.push({ id: 'hangar', x: x * this.s, y: y * this.s, w: bw * this.s, h: bh * this.s });
+      this.glowText('✦ ' + g.meta.dust, W - 34, 34, 20, '#ffd27a', 'right', 800, 10, 1);
+      this.glowText('星屑', W - 34, 58, 12, 'rgba(255,220,170,0.8)', 'right', 600, 4, 2);
+    }
     ctx.globalAlpha = 0.85;
     this.glowText(this.touch ? '左摇杆行驶 · 右侧拖动指定瞄准点 · 全部武器自动开火 · 点按按钮跳跃 / 过载' : 'A/D 行驶 · 鼠标瞄准 · 左键 按住蓄力、松开开火 · 右键 机枪 · Q 导弹 · E 过载 · 空格 喷口 · T 全自动', W / 2, H - 46, 14, 'rgba(190,215,255,0.9)', 'center', 500, 4, 1);
     this.glowText('守住身后小镇的灯火，撑过 8 波，直到黎明', W / 2, H - 22, 13, 'rgba(255,200,140,0.9)', 'center', 500, 4, 2);
@@ -383,6 +398,16 @@ export class Hud {
   hitDiff(x, y) {
     if (!this.diffRects) return null;
     for (const r of this.diffRects) if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return r.id;
+    return null;
+  }
+  hitTitle(x, y) {
+    if (!this.titleRects) return null;
+    for (const r of this.titleRects) if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return r.id;
+    return null;
+  }
+  hitHangar(x, y) {
+    if (!this.hRects) return null;
+    for (let i = this.hRects.length - 1; i >= 0; i--) { const r = this.hRects[i]; if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return r; }
     return null;
   }
   hitEnd(x, y) {
@@ -531,6 +556,16 @@ export class Hud {
     const bo = B.od, u = bo.r * 0.5;
     ctx.beginPath(); ctx.moveTo(bo.x + u * 0.15, bo.y - u); ctx.lineTo(bo.x - u * 0.55, bo.y + u * 0.1); ctx.lineTo(bo.x - u * 0.02, bo.y + u * 0.1); ctx.lineTo(bo.x - u * 0.15, bo.y + u); ctx.lineTo(bo.x + u * 0.55, bo.y - u * 0.15); ctx.lineTo(bo.x + u * 0.02, bo.y - u * 0.15); ctx.closePath(); ctx.fill();
     ctx.shadowBlur = 0;
+    // signature skill
+    const sk = g.tank.sk;
+    if (sk && B.skill) {
+      const def = SKILLS[sk.id], bs = B.skill, ready = sk.cd <= 0 && sk.t <= 0 && !sk.shell;
+      circle(bs, T.btn.skill >= 0, ready ? def.col : 'rgba(200,200,220,0.35)');
+      if (!ready) { ctx.strokeStyle = def.col; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(bs.x, bs.y, bs.r + 5, -Math.PI / 2, -Math.PI / 2 + (1 - sk.cd / sk.max) * 6.283); ctx.stroke(); }
+      ctx.font = `900 ${Math.round(bs.r * 0.9)}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = ready ? '#fff' : 'rgba(230,230,240,0.5)'; ctx.shadowColor = def.col; ctx.shadowBlur = ready ? 12 + 6 * Math.sin(g.time * 7) : 0;
+      ctx.fillText(def.glyph, bs.x, bs.y + 1); ctx.shadowBlur = 0;
+    }
     // pause
     const bp = B.pause;
     ctx.fillStyle = 'rgba(14,20,50,0.4)'; ctx.strokeStyle = 'rgba(190,210,255,0.6)'; ctx.lineWidth = 2;
@@ -569,7 +604,15 @@ export class Hud {
       this.glowText(l[1], W / 2 + 20, cy + 70 + i * 34, 22, '#fff', 'left', 800, 8, 2);
     });
     this.endRects = null;
-    const by = cy + 70 + lines.length * 34 + 16;
+    let by = cy + 70 + lines.length * 34 + 16;
+    // stardust earned this run
+    const aw = g.lastAward;
+    if (aw) {
+      this.glowText('星屑 +' + aw.total + '   ✦ ' + aw.balance, W / 2, by + 6, 22, '#ffd27a', 'center', 800, 12, 2);
+      const det = aw.items.map((it) => it[1] ? it[0] + ' +' + it[1] : it[0]).join('  ·  ');
+      this.glowText(det, W / 2, by + 32, 12, 'rgba(255,225,180,0.85)', 'center', 500, 4, 1);
+      by += 52;
+    }
     if (win) {
       // two buttons: continue into endless mode, or start over
       const bw = 210, bh = 46, gap = 20;
@@ -580,12 +623,161 @@ export class Hud {
         this.endRects.push({ id, x: x * this.s, y: by * this.s, w: bw * this.s, h: bh * this.s });
       };
       this.endRects = [];
-      btn('endless', this.touch ? '继续：无尽模式' : '继续：无尽模式 [E]', W / 2 - bw - gap / 2, true);
-      btn('again', this.touch ? '再来一局' : '再来一局 [Enter]', W / 2 + gap / 2, false);
+      btn('endless', this.touch ? '继续：无尽模式' : '继续：无尽模式 [E]', W / 2 - bw * 1.5 - gap, true);
+      btn('again', this.touch ? '再来一局' : '再来一局 [Enter]', W / 2 - bw / 2, false);
+      btn('hangar', this.touch ? '机库' : '机库 [H]', W / 2 + bw / 2 + gap, false);
     } else {
       ctx.globalAlpha = 0.6 + 0.4 * Math.sin(performance.now() / 300);
       this.glowText((this.touch ? '轻触屏幕再来一局' : '点击或按 Enter 再来一局'), W / 2, by + 14, 18, CY, 'center', 700, 10, 4);
       ctx.globalAlpha = 1;
+      const bw = 180, bh = 40, x = W / 2 - bw / 2, y = by + 40;
+      ctx.fillStyle = 'rgba(40,24,8,0.55)'; this.rrect(x, y, bw, bh, 20); ctx.fill();
+      ctx.strokeStyle = AM; ctx.lineWidth = 1.6; this.rrect(x, y, bw, bh, 20); ctx.stroke();
+      this.glowText(this.touch ? '去机库' : '去机库 [H]', W / 2, y + bh / 2 + 1, 15, '#ffe2b0', 'center', 700, 6, 2);
+      this.endRects = [{ id: 'hangar', x: x * this.s, y: y * this.s, w: bw * this.s, h: bh * this.s }];
     }
+  }
+
+  /** desktop: the chassis skill next to the overdrive meter, with its cooldown */
+  drawSkillBadge(g, x, y) {
+    const t = g.tank, s = t.sk;
+    if (!s || t.dead || g.state !== 'play') return;
+    const ctx = this.ctx, def = SKILLS[s.id], ready = s.cd <= 0 && s.t <= 0 && !s.shell, r = 20;
+    ctx.fillStyle = 'rgba(8,10,30,0.72)'; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
+    ctx.strokeStyle = ready ? def.col : 'rgba(180,190,220,0.35)'; ctx.lineWidth = 2; ctx.shadowColor = def.col; ctx.shadowBlur = ready ? 12 + 5 * Math.sin(g.time * 7) : 0;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.stroke(); ctx.shadowBlur = 0;
+    if (!ready) { ctx.strokeStyle = def.col; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, r + 4, -Math.PI / 2, -Math.PI / 2 + (1 - s.cd / s.max) * 6.283); ctx.stroke(); }
+    this.glowText(def.glyph, x, y + 1, 19, ready ? '#fff' : 'rgba(220,220,235,0.5)', 'center', 900, ready ? 10 : 0);
+    this.glowText(def.name + ' [R]', x, y - r - 10, 11, ready ? def.col : 'rgba(200,205,225,0.6)', 'center', 700, 4, 1);
+  }
+
+  /** the hangar: chassis / opening weapon / paint, previewed on the live tank in the middle */
+  drawHangar(g) {
+    const ctx = this.ctx, W = this.w, H = this.h, h = g.hangar, m = g.meta;
+    if (!h) return;
+    const R = [], push = (kind, id, x, y, w, hh) => R.push({ kind, id, x: x * this.s, y: y * this.s, w: w * this.s, h: hh * this.s });
+    // side vignettes so the panels read over the scene
+    const lg = ctx.createLinearGradient(0, 0, W, 0);
+    lg.addColorStop(0, 'rgba(4,2,16,0.78)'); lg.addColorStop(0.33, 'rgba(4,2,16,0.15)'); lg.addColorStop(0.67, 'rgba(4,2,16,0.15)'); lg.addColorStop(1, 'rgba(4,2,16,0.78)');
+    ctx.fillStyle = lg; ctx.fillRect(0, 0, W, H);
+    this.glowText('HANGAR', 36, 30, 12, 'rgba(255,210,150,0.8)', 'left', 700, 4, 6);
+    this.glowText('机 库', 36, 58, 30, '#fff', 'left', 900, 16, 8);
+    this.glowText('✦ ' + m.dust, W - 34, 38, 26, '#ffd27a', 'right', 900, 14, 1);
+    this.glowText('星屑 · 每局结束时按表现获得', W - 34, 64, 12, 'rgba(255,220,170,0.75)', 'right', 500, 4, 1);
+
+    // tabs
+    const tabs = [['tank', '战车'], ['start', '起始武器'], ['skin', '涂装']];
+    let tx = 36;
+    for (const [id, label] of tabs) {
+      const on = h.tab === id, tw = label.length * 16 + 34;
+      ctx.fillStyle = on ? 'rgba(255,179,71,0.22)' : 'rgba(4,2,16,0.55)'; this.rrect(tx, 88, tw, 34, 17); ctx.fill();
+      ctx.strokeStyle = on ? AM : 'rgba(170,180,220,0.45)'; ctx.lineWidth = on ? 2 : 1; ctx.shadowColor = AM; ctx.shadowBlur = on ? 10 : 0;
+      this.rrect(tx, 88, tw, 34, 17); ctx.stroke(); ctx.shadowBlur = 0;
+      this.glowText(label, tx + tw / 2, 106, 15, on ? '#fff' : 'rgba(200,210,235,0.85)', 'center', 700, on ? 6 : 0, 3);
+      push('tab', id, tx, 88, tw, 34);
+      tx += tw + 10;
+    }
+
+    // list
+    const list = g.hangarList(h.tab), LW = Math.min(360, W * 0.29), lx = 36, ly = 140;
+    const status = (kind, id) => {
+      const own = m.owns(kind, id), on = kind === 'start' ? m.sel.start === id : m.sel[kind] === id;
+      if (on) return ['已装备', CY];
+      if (own) return ['已拥有', 'rgba(200,215,240,0.85)'];
+      const c = m.cost(kind, id);
+      return ['✦ ' + c, m.dust >= c ? '#ffd27a' : 'rgba(255,140,150,0.85)'];
+    };
+    const card = (i, x, y, w, hh, draw) => {
+      const focus = i === h.idx;
+      ctx.fillStyle = focus ? 'rgba(40,26,70,0.9)' : 'rgba(10,8,30,0.72)'; this.rrect(x, y, w, hh, 10); ctx.fill();
+      ctx.strokeStyle = focus ? AM : 'rgba(150,160,210,0.35)'; ctx.lineWidth = focus ? 2 : 1; ctx.shadowColor = AM; ctx.shadowBlur = focus ? 12 : 0;
+      this.rrect(x, y, w, hh, 10); ctx.stroke(); ctx.shadowBlur = 0;
+      draw(x, y, w, hh, focus);
+      push('item', i, x, y, w, hh);
+    };
+    if (h.tab === 'tank') {
+      list.forEach((id, i) => card(i, lx, ly + i * 84, LW, 74, (x, y, w, hh) => {
+        const d = TANKS[id], sk = SKILLS[d.skill], st = status('tank', id);
+        this.glowText(d.name, x + 16, y + 26, 22, '#fff', 'left', 900, 8, 4);
+        this.glowText(d.role + ' · ' + d.en, x + 16, y + 52, 12, 'rgba(190,205,235,0.85)', 'left', 600, 2, 2);
+        this.glowText(st[0], x + w - 14, y + 24, 14, st[1], 'right', 800, 6, 1);
+        this.glowText('技能 · ' + sk.name, x + w - 14, y + 52, 12, sk.col, 'right', 700, 4, 2);
+      }));
+    } else if (h.tab === 'skin') {
+      list.forEach((id, i) => card(i, lx, ly + i * 62, LW, 54, (x, y, w, hh) => {
+        const d = SKINS[id], st = status('skin', id);
+        const cols = [d.hull[1], d.hull[2], d.a1, d.a2];
+        cols.forEach((c, k) => { ctx.fillStyle = '#' + c.toString(16).padStart(6, '0'); ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = k >= 2 ? 8 : 0; ctx.beginPath(); ctx.arc(x + 22 + k * 17, y + hh / 2, 7, 0, 6.283); ctx.fill(); });
+        ctx.shadowBlur = 0;
+        this.glowText(d.name, x + 98, y + hh / 2 + 1, 18, '#fff', 'left', 800, 6, 4);
+        this.glowText(st[0], x + w - 14, y + hh / 2 + 1, 14, st[1], 'right', 800, 6, 1);
+      }));
+    } else {
+      const cw = (LW - 10) / 2;
+      list.forEach((id, i) => card(i, lx + (i % 2) * (cw + 10), ly + Math.floor(i / 2) * 60, cw, 52, (x, y, w, hh) => {
+        const d = DEFS[id], st = status('start', id), col = this.rgb(d.col);
+        this.glowText(d.glyph, x + 22, y + hh / 2 + 1, 20, col, 'center', 900, 8);
+        this.glowText(d.name, x + 42, y + 18, 13, '#fff', 'left', 700, 4, 1);
+        this.glowText(st[0], x + 42, y + 37, 12, st[1], 'left', 700, 4, 1);
+      }));
+    }
+
+    // detail panel
+    const PW = Math.min(390, W * 0.3), px = W - PW - 34, py = 140, id = list[h.idx];
+    ctx.fillStyle = 'rgba(10,8,30,0.8)'; this.rrect(px, py, PW, H - py - 110, 14); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,190,110,0.4)'; ctx.lineWidth = 1; this.rrect(px, py, PW, H - py - 110, 14); ctx.stroke();
+    let yy = py + 34;
+    const para = (text, size, col) => { ctx.font = `500 ${size}px ${FONT}`; for (const ln of this.wrap(text, PW - 40)) { this.glowText(ln, px + 20, yy, size, col, 'left', 500, 2, 1); yy += size + 7; } };
+    const kind = h.tab;
+    if (kind === 'tank') {
+      const d = TANKS[id], sk = SKILLS[d.skill];
+      this.glowText(d.name, px + 20, yy, 28, '#fff', 'left', 900, 12, 6);
+      this.glowText(d.role, px + PW - 20, yy + 2, 14, AM, 'right', 700, 6, 2); yy += 34;
+      para(d.desc, 13, 'rgba(215,222,245,0.9)'); yy += 4;
+      for (const [k, v] of Object.entries(d.bars)) {
+        this.glowText(k, px + 20, yy, 12, 'rgba(190,205,235,0.85)', 'left', 600, 2, 2);
+        for (let j = 0; j < 5; j++) { ctx.fillStyle = j < v ? CY : 'rgba(120,140,180,0.25)'; ctx.shadowColor = CY; ctx.shadowBlur = j < v ? 6 : 0; ctx.fillRect(px + 70 + j * 30, yy - 5, 26, 9); }
+        ctx.shadowBlur = 0; yy += 21;
+      }
+      yy += 6;
+      this.glowText('技能 · ' + sk.name, px + 20, yy, 17, sk.col, 'left', 800, 8, 3);
+      this.glowText('冷却 ' + sk.cd + 's', px + PW - 20, yy, 12, 'rgba(200,210,235,0.8)', 'right', 600, 2, 1); yy += 24;
+      para(sk.desc, 12, 'rgba(230,225,215,0.9)');
+    } else if (kind === 'skin') {
+      const d = SKINS[id];
+      this.glowText(d.name, px + 20, yy, 28, '#fff', 'left', 900, 12, 6); yy += 36;
+      para('涂装只改变外观：车体三色与两道霓虹饰条。所有战车通用。', 13, 'rgba(215,222,245,0.9)');
+      para('当前预览：' + TANKS[g.tank.type].name, 12, 'rgba(255,210,150,0.85)');
+    } else {
+      const d = DEFS[id];
+      this.glowText(d.name, px + 20, yy, 26, this.rgb(d.col), 'left', 900, 12, 4); yy += 34;
+      para(d.desc, 13, 'rgba(215,222,245,0.9)');
+      para('Lv1：' + d.stat(1), 12, 'rgba(255,210,150,0.85)'); yy += 4;
+      para('装备后，每局开局免费获得 Lv1 的这把武器，再进行开局三选一。同一时间只能装备一把；再点一次可卸下。', 12, 'rgba(190,205,235,0.8)');
+    }
+    // action buttons
+    const own = m.owns(kind, id), on = kind === 'start' ? m.sel.start === id : m.sel[kind] === id, cost = m.cost(kind, id);
+    const label = !own ? '解锁  ✦ ' + cost : on ? (kind === 'start' ? '卸下' : '已装备') : '装备';
+    const bY = H - 110 - 62, bW = kind === 'tank' ? (PW - 52) / 2 : PW - 40;
+    const btn = (x, w, text, col, act, enabled = true) => {
+      ctx.fillStyle = enabled ? 'rgba(60,36,10,0.75)' : 'rgba(20,20,40,0.6)'; this.rrect(x, bY, w, 44, 22); ctx.fill();
+      ctx.strokeStyle = enabled ? col : 'rgba(150,150,180,0.4)'; ctx.lineWidth = 2; ctx.shadowColor = col; ctx.shadowBlur = enabled ? 12 : 0; this.rrect(x, bY, w, 44, 22); ctx.stroke(); ctx.shadowBlur = 0;
+      this.glowText(text, x + w / 2, bY + 23, 15, enabled ? '#fff' : 'rgba(200,200,220,0.6)', 'center', 800, 6, 2);
+      push(act, id, x, bY, w, 44);
+    };
+    btn(px + 20, bW, label + (this.touch ? '' : ' [Enter]'), !own && m.dust < cost ? '#ff7a8a' : AM, 'act', !(on && kind !== 'start'));
+    if (kind === 'tank') btn(px + 32 + bW, bW, '演示技能' + (this.touch ? '' : ' [R]'), SKILLS[TANKS[id].skill].col, 'demo');
+    // back + message + key hints
+    ctx.fillStyle = 'rgba(4,2,16,0.6)'; this.rrect(36, H - 70, 130, 40, 20); ctx.fill();
+    ctx.strokeStyle = 'rgba(170,190,230,0.6)'; ctx.lineWidth = 1.5; this.rrect(36, H - 70, 130, 40, 20); ctx.stroke();
+    this.glowText(this.touch ? '返回' : '返回 [Esc]', 101, H - 49, 15, '#fff', 'center', 700, 4, 2);
+    push('back', null, 36, H - 70, 130, 40);
+    if (h.msgT > 0) {
+      ctx.globalAlpha = Math.min(1, h.msgT / 0.4);
+      this.glowText(h.msg, W / 2, H * 0.2, 22, h.msgCol, 'center', 800, 14, 3);
+      ctx.globalAlpha = 1;
+    }
+    if (!this.touch) this.glowText('← → 切换分类 · ↑ ↓ 选择 · Enter 解锁/装备 · R 演示技能 · Esc 返回', W / 2, H - 22, 12, 'rgba(190,205,235,0.75)', 'center', 500, 2, 1);
+    this.hRects = R;
   }
 }

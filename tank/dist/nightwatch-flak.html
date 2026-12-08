@@ -1494,7 +1494,7 @@ class Input {
       enabled: (window.matchMedia && matchMedia('(pointer: coarse)').matches) || 'ontouchstart' in window,
       stick: { id: -1, bx: 0, by: 0, x: 0, y: 0, axis: 0, up: false, ay: 0 },
       aim: { id: -1, x: 0, y: 0, active: false, off: 70 },
-      btn: { jump: -1, od: -1, pause: -1 },
+      btn: { jump: -1, od: -1, pause: -1, skill: -1 },
     };
     this.W = innerWidth; this.H = innerHeight; this.layout();
     const kd = (e) => {
@@ -1532,6 +1532,7 @@ class Input {
     this.btns = {
       jump: { x: W - r * 1.7, y: H - r * 1.8, r },
       od: { x: W - r * 3.9, y: H - r * 1.35, r: r * 0.86 },
+      skill: { x: W - r * 2.95, y: H - r * 3.55, r: r * 0.8 },
       pause: { x: W - r * 0.95, y: r * 0.95, r: r * 0.58 },
     };
     this.stickR = clamp(Math.min(W, H) * 0.16, 46, 84);
@@ -1557,6 +1558,7 @@ class Input {
       T.btn[b] = e.pointerId;
       if (b === 'jump') this.edge.add('Space');
       else if (b === 'od') this.edge.add('KeyE');
+      else if (b === 'skill') this.edge.add('KeyR');
       else if (b === 'pause' && this.onPause) this.onPause();
       return;
     }
@@ -1614,11 +1616,12 @@ class Input {
   get jump() { return this.virtual ? this.virtual.jump : this.pressed('Space') || this.pressed('KeyW'); }
   get missile() { return this.virtual ? this.virtual.missile : this.pressed('KeyQ'); }
   get overdrive() { return this.virtual ? this.virtual.overdrive : this.pressed('KeyE'); }
+  get skill() { return this.virtual ? this.virtual.skill : this.pressed('KeyR'); }
   get aimX() { return this.virtual ? this.virtual.aimX : this.auto ? this.auto.aimX : (this.touch.aim.active ? this.touch.aim.x : this.mx); }
   get aimY() { return this.virtual ? this.virtual.aimY : this.auto ? this.auto.aimY : (this.touch.aim.active ? this.touch.aim.y - this.touch.aim.off : this.my); }
   endFrame() {
     this.edge.clear(); this.anyPress = false;
-    if (this.virtual) { this.virtual.jump = this.virtual.missile = this.virtual.overdrive = false; }
+    if (this.virtual) { this.virtual.jump = this.virtual.missile = this.virtual.overdrive = this.virtual.skill = false; }
   }
 }
 
@@ -1872,7 +1875,7 @@ function fireShell(w, tank, tier, tof) {
   const T = TIER[tier];
   const m = tank.muzzle(), a = tank.barrelAng;
   const od = w.combo.odT > 0;
-  w.shells.push({ x: m.x, y: m.y, vx: Math.cos(a) * T.speed, vy: Math.sin(a) * T.speed, tier, t: 0, fuse: tier > 0 ? tof : 99, od, tr: 0, mult: 1 + 0.18 * (w.arms.lv('cannon') - 1) });
+  w.shells.push({ x: m.x, y: m.y, vx: Math.cos(a) * T.speed, vy: Math.sin(a) * T.speed, tier, t: 0, fuse: tier > 0 ? tof : 99, od, tr: 0, mult: (1 + 0.18 * (w.arms.lv('cannon') - 1)) * (tank.ty ? tank.ty.cannon : 1) });
   w.fx.muzzle(m.x, m.y, a, T.power);
   w.fx.addTrauma(0.12 + tier * 0.1);
   w.fx.stop(tier >= 2 ? 3 : 1);
@@ -1905,7 +1908,7 @@ function burst(w, s, hitEnemy) {
     w.sfx('explosion', s.x, { size: 0.6 });
     return;
   }
-  const R = T.R * od;
+  const R = T.R * od * (w.tank && w.tank.ty ? w.tank.ty.cloudR : 1);
   fx.flakBurst(s.x, s.y, R, s.tier, s.od);
   fx.stop(s.tier >= 2 ? 3 : 2);
   splash(w, s.x, s.y, R, T.dmg * mult, { target: hitEnemy, color: s.od ? C.plasma : undefined });
@@ -2102,12 +2105,317 @@ function drawShots(w, L0, L1, LA) {
 return { GRAV, WIND_ACC, TIER, solveBallistic, fireShell, updateShells, updateClouds, updateTracers, fireMissiles, updateMissiles, drawShots };
 })();
 
+// ---- data/tanks.js
+__M[15] = (() => {
+const { rgba } = __M[7];
+
+/** The three chassis. Stats feed Tank directly; `bars` are the 1..5 ratings shown in the hangar. */
+const TANKS = {
+  warden: {
+    name: '守夜者', en: 'WARDEN', role: '科技型', cost: 0,
+    hp: 150, speed: 340, accel: 1700, jump: 690, dbl: false, cannon: 1, cloudR: 1, aux: 1.14, skill: 'lance',
+    desc: '守了这座小镇很多年的老防空车。车载电子系统让所有辅助武器冷却快 12%。',
+    bars: { 装甲: 3, 速度: 3, 主炮: 3, 跳跃: 3 },
+  },
+  anvil: {
+    name: '铁砧', en: 'ANVIL', role: '重炮型', cost: 200,
+    hp: 210, speed: 272, accel: 1250, jump: 560, dbl: false, cannon: 1.3, cloudR: 1.2, aux: 1, skill: 'dome',
+    desc: '双联重炮、厚装甲。主炮伤害 +30%、烟云范围 +20%；代价是慢、跳得低。',
+    bars: { 装甲: 5, 速度: 2, 主炮: 5, 跳跃: 2 },
+  },
+  swift: {
+    name: '雨燕', en: 'SWIFT', role: '机动型', cost: 200,
+    hp: 115, speed: 470, accel: 2500, jump: 760, dbl: true, cannon: 0.9, cloudR: 1, aux: 1, skill: 'spin',
+    desc: '轻量高速底盘，空中可以二段跳。装甲很薄，靠走位活下去。',
+    bars: { 装甲: 2, 速度: 5, 主炮: 2, 跳跃: 5 },
+  },
+};
+const TANK_ORDER = ['warden', 'anvil', 'swift'];
+
+const SKILLS = {
+  lance: { name: '烛龙', glyph: '烛', cd: 18, col: '#ffd27a', desc: '探照灯化为灼热光矛 5 秒：烧穿光锥里的敌机、炸弹与子弹，被照中的敌机受伤 +25%' },
+  dome: { name: '天穹裂', glyph: '裂', cd: 20, col: '#ff9a4a', desc: '向准星射出一枚巨型炮弹，在空中裂成 7 团连环空爆，冲击波清空附近的炸弹与子弹' },
+  spin: { name: '回旋', glyph: '旋', cd: 15, col: '#7af0ff', desc: '腾空回旋，子弹时间里向四周射出 18 枚追踪微型导弹，回旋中无敌' },
+};
+
+/** paint schemes: hull dark / mid / light / trim, then the two neon accents */
+const SKINS = {
+  dusk: { name: '暮霓', cost: 0, hull: [0x171b2e, 0x2a3358, 0x4a5890, 0x111424], a1: 0x19f0ff, a2: 0xff2fb4 },
+  crimson: { name: '赤霞', cost: 120, hull: [0x2a1216, 0x5a2228, 0x9a4a48, 0x1a0b0e], a1: 0xffb347, a2: 0xff3a3a },
+  aurora: { name: '极光', cost: 150, hull: [0x0f2420, 0x1d4a44, 0x3a8a7c, 0x0a1714], a1: 0x35ff9a, a2: 0xa46bff },
+  sakura: { name: '夜樱', cost: 160, hull: [0x26142a, 0x4a2852, 0x8a5a94, 0x170b1a], a1: 0xff8ad8, a2: 0xfff0fa },
+  gold: { name: '鎏金', cost: 220, hull: [0x2a2012, 0x5c4624, 0xb88c48, 0x18110a], a1: 0xffd27a, a2: 0xffffff },
+  ghost: { name: '幽影', cost: 260, hull: [0x0b0c11, 0x191b24, 0x353a4a, 0x06070a], a1: 0xe8f4ff, a2: 0x6ad0ff },
+};
+const SKIN_ORDER = ['dusk', 'crimson', 'aurora', 'sakura', 'gold', 'ghost'];
+
+/** weapons that can be bought as a run's free opening weapon (Lv1 before the first pick) */
+const STARTS = { missiles: 80, tesla: 100, rail: 120, gravity: 120, prism: 100, firework: 90, drones: 90, pulse: 80, ion: 150, barrage: 90 };
+const START_ORDER = Object.keys(STARTS);
+
+const cache = {};
+function palette(id) {
+  const s = SKINS[id] || SKINS.dusk;
+  if (!cache[id]) cache[id] = { hullDark: rgba(s.hull[0]), hullMid: rgba(s.hull[1]), hullLight: rgba(s.hull[2]), hullTrim: rgba(s.hull[3]), a1: rgba(s.a1), a2: rgba(s.a2) };
+  return cache[id];
+}
+
+return { TANKS, TANK_ORDER, SKILLS, SKINS, SKIN_ORDER, STARTS, START_ORDER, palette };
+})();
+
+// ---- sim/skills.js
+__M[16] = (() => {
+const { SKILLS } = __M[15];
+const { damageEnemy, splash } = __M[14];
+const { SH } = __M[4];
+
+const rr = (a, b) => a + (b - a) * Math.random();
+const TAU = Math.PI * 2;
+const LANCE_T = 5, SPIN_T = 0.95, SPIN_N = 18;
+
+/**
+ * One signature skill per chassis (R / the skill button). Each is built from the game's existing
+ * systems so it reads as part of the same world:
+ *   烛龙 lance  — the searchlight becomes a burning lance (the Night cone, now dealing damage)
+ *   天穹裂 dome — a giant shell that bursts into seven flak clouds (the cannon's own clouds, scaled up)
+ *   回旋 spin   — a back-flip in bullet time spraying homing micro-missiles (the missile system)
+ */
+function initSkill(t) {
+  const id = t.ty.skill;
+  t.sk = { id, cd: 3, max: SKILLS[id].cd, t: 0, tick: 0, shell: null, subs: [], ghosts: [], n: 0, gT: 0, dir: 1 };
+  t.spinA = 0;
+}
+
+function skillReady(t) { return !!t.sk && t.sk.cd <= 0 && t.sk.t <= 0 && !t.sk.shell && !t.dead; }
+
+function useSkill(w) {
+  const t = w.tank, s = t.sk;
+  if (!skillReady(t)) return false;
+  s.cd = s.max;
+  START[s.id](w, t, s);
+  w.fx.text(t.x, t.y + 175, SKILLS[s.id].name, SKILLS[s.id].col, 34, 1.4);
+  w.sfx('skill', t.x, { id: s.id });
+  return true;
+}
+
+function updateSkill(w, dt) {
+  const t = w.tank, s = t.sk;
+  if (!s) return;
+  s.cd = Math.max(0, s.cd - dt * (w.combo.odT > 0 ? 1.6 : 1));
+  UPDATE[s.id](w, t, s, dt);
+  for (const g of s.ghosts) g.life -= dt;
+  s.ghosts = s.ghosts.filter((g) => g.life > 0);
+}
+
+function drawSkill(w, L0, LA) {
+  const t = w.tank, s = t.sk;
+  if (s) DRAW[s.id](w, t, s, L0, LA);
+}
+
+function skillLights(w, out) {
+  const t = w.tank, s = t.sk;
+  if (!s) return;
+  if (s.id === 'lance' && s.t > 0 && !t.dead) {
+    const p = w.night.lamp(w), c = Math.cos(w.night.ang), sn = Math.sin(w.night.ang);
+    for (const d of [260, 700]) out.push({ x: p.x + c * d, y: p.y + sn * d, z: 70, r: 380, col: [1, 0.72, 0.4], i: 2.4 * lanceK(s) });
+  }
+  if (s.id === 'dome' && s.shell) out.push({ x: s.shell.x, y: s.shell.y, z: 60, r: 320, col: [1, 0.7, 0.35], i: 4 });
+}
+
+const lanceK = (s) => Math.max(0, Math.min(1, (LANCE_T - s.t) / 0.25, s.t / 0.4));
+
+// ---------------------------------------------------------------------------------------------
+const START = {
+  lance(w, t, s) {
+    s.t = LANCE_T; s.tick = 0;
+    const p = w.night.lamp(w);
+    w.fx.shock(p.x, p.y, 260, 0.05, 0.5);
+    w.fx.glow(p.x, p.y, 40, 0.3, [1, 0.85, 0.55], 4);
+    w.fx.pulse(0.05, 0.004, 0.02);
+    w.sfx('laserOn', t.x, {});
+  },
+  dome(w, t, s) {
+    const m = t.muzzle(), gy = w.terrain.heightAt(t.aimX);
+    const tx = t.aimX, ty = Math.max(t.aimY, gy + 200);
+    s.shell = { x0: m.x, y0: m.y, tx, ty, cx: (m.x + tx) / 2, cy: Math.max(m.y, ty) + 260 + Math.abs(tx - m.x) * 0.15, u: 0, T: 0.62, x: m.x, y: m.y, trail: [] };
+    w.fx.muzzle(m.x, m.y, t.barrelAng, 2.6);
+    w.fx.shock(m.x, m.y, 320, 0.06, 0.45);
+    t.recoil = 26; t.recoilV = 0; t.vx -= t.f * 260;
+    w.fx.addTrauma(0.55); w.fx.stop(5); w.fx.zoomPunch = Math.max(w.fx.zoomPunch, 0.6); w.fx.pulse(0.06, 0.005, 0.03);
+    w.sfx('cannon', m.x, { tier: 3 });
+  },
+  spin(w, t, s) {
+    s.t = SPIN_T; s.n = 0; s.gT = 0; s.dir = -t.f;
+    t.air = true; t.vy = Math.max(t.vy, 940); t.thrustT = 1.0; t.invuln = Math.max(t.invuln, 1.4);
+    w.fx.slow(0.6, 0.38);
+    w.fx.dust(t.x, t.y + 2, 30, 70, 300);
+    w.fx.ring(t.x, t.y + 30, 10, 220, 5, 0.5, [0.45, 0.9, 1], 3);
+    w.fx.addTrauma(0.3);
+    w.sfx('jump', t.x, {});
+  },
+};
+
+// ---------------------------------------------------------------------------------------------
+const UPDATE = {
+  lance(w, t, s, dt) {
+    if (s.t <= 0) return;
+    s.t -= dt;
+    if (t.dead) { s.t = 0; return; }
+    const N = w.night, p = N.lamp(w), fx = w.fx;
+    s.tick -= dt;
+    if (s.tick <= 0) {
+      s.tick = 0.1;
+      const dmg = 10 * (1 + 0.05 * Math.max(0, (w.wave.n || 1) - 1));
+      for (const e of w.enemies) {
+        if (e.state === 'dying' || e.dead || !N.inCone(w, e.x, e.y)) continue;
+        damageEnemy(w, e, dmg, e.x + rr(-8, 8), e.y + rr(-6, 6), { stop: 0, sparks: 6, color: [1, 0.75, 0.35], noOD: true });
+        e.spot = 0.6;
+        fx.glow(e.x, e.y, 26, 0.12, [1, 0.7, 0.35], 1.6);
+      }
+      // it also burns bombs and bullets out of the air
+      for (let i = w.bombs.length - 1; i >= 0; i--) {
+        const b = w.bombs[i];
+        if (!N.inCone(w, b.x, b.y)) continue;
+        fx.explosion(b.x, b.y, 0.6); w.bombs.splice(i, 1); w.score += 20;
+      }
+      for (let i = w.ebullets.length - 1; i >= 0; i--) {
+        const b = w.ebullets[i];
+        if (!N.inCone(w, b.x, b.y)) continue;
+        fx.sparks(b.x, b.y, 0, 1, 4, 200, [1, 0.75, 0.35]); w.ebullets.splice(i, 1);
+      }
+    }
+    // embers peel off the lance
+    const c = Math.cos(N.ang), sn = Math.sin(N.ang);
+    for (let i = 0; i < 2; i++) {
+      const d = rr(60, N.len * 0.9);
+      fx.ember(p.x + c * d + rr(-12, 12), p.y + sn * d + rr(-12, 12), rr(-30, 30), rr(-60, 20), 2.6, 0.7, [1, 0.6, 0.25]);
+    }
+    if (Math.random() < 0.3) w.sfx('laserHit', p.x + c * 300, {});
+  },
+  dome(w, t, s, dt) {
+    const fx = w.fx;
+    const sh = s.shell;
+    if (sh) {
+      sh.u += dt / sh.T;
+      const u = Math.min(1, sh.u), a = 1 - u;
+      const nx = a * a * sh.x0 + 2 * a * u * sh.cx + u * u * sh.tx, ny = a * a * sh.y0 + 2 * a * u * sh.cy + u * u * sh.ty;
+      sh.trail.push([sh.x, sh.y]); if (sh.trail.length > 14) sh.trail.shift();
+      sh.vx = (nx - sh.x) / Math.max(dt, 1e-4); sh.vy = (ny - sh.y) / Math.max(dt, 1e-4);
+      sh.x = nx; sh.y = ny;
+      fx.fire(sh.x, sh.y, -sh.vx * 0.05, -sh.vy * 0.05, 18, 0.25);
+      fx.smoke(sh.x, sh.y, -sh.vx * 0.04, -sh.vy * 0.04 + 20, 14, 1.4, true, [0.22, 0.16, 0.2]);
+      if (sh.u >= 1) detonate(w, t, s);
+    }
+    for (const b of s.subs) {
+      b.t -= dt;
+      if (b.t <= 0 && !b.done) { b.done = true; subBurst(w, t, b.x, b.y); }
+    }
+    s.subs = s.subs.filter((b) => !b.done);
+  },
+  spin(w, t, s, dt) {
+    if (s.t <= 0) { t.spinA = 0; return; }
+    s.t -= dt;
+    const prog = Math.min(1, 1 - s.t / SPIN_T);
+    t.spinA = prog * TAU * s.dir;
+    // afterimages
+    s.gT -= dt;
+    if (s.gT <= 0) { s.gT = 0.035; s.ghosts.push({ x: t.x, y: t.y, a: t.ang + t.spinA, f: t.f, life: 0.32, max: 0.32 }); }
+    // missiles leave the turret roof in a ring as it comes round
+    const cands = w.enemies.filter((e) => e.state !== 'dying' && !e.dead && Math.abs(e.x - w.camera.x) < w.camera.halfW * 1.2);
+    while (s.n < SPIN_N && prog >= s.n / SPIN_N) {
+      const a = t.ang + t.spinA + Math.PI / 2 + rr(-0.12, 0.12), top = t.T(0, 62);
+      const tgt = cands.length ? cands[s.n % cands.length] : null;
+      w.missiles.push({ x: top.x, y: top.y, vx: Math.cos(a) * 520, vy: Math.sin(a) * 520, t: 0, target: tgt, rot: a, speed: 520, smokeT: 0, dmg: 48, sr: 58 });
+      w.fx.glow(top.x, top.y, 18, 0.08, [0.6, 0.9, 1], 2.4);
+      if (s.n % 3 === 0) w.sfx('missile', t.x, {});
+      s.n++;
+    }
+    if (s.t <= 0) { t.spinA = 0; w.fx.ring(t.x, t.y + 40, 10, 160, 4, 0.4, [0.45, 0.9, 1], 2.4); }
+  },
+};
+
+function detonate(w, t, s) {
+  const fx = w.fx, sh = s.shell, x = sh.tx, y = sh.ty;
+  s.shell = null;
+  fx.shock(x, y, 760, 0.1, 0.9);
+  fx.light(x, y, 300, 1400, [1, 0.7, 0.38], 4.5, 0.6);
+  fx.ring(x, y, 20, 540, 7, 0.7, [1, 0.7, 0.36], 2.2);
+  fx.ring(x, y, 10, 320, 3.5, 0.5, [1, 0.92, 0.75], 2.0);
+  fx.glow(x, y, 120, 0.22, [1, 0.72, 0.42], 1.4);
+  fx.explosion(x, y, 1.4);
+  fx.addTrauma(0.8); fx.stop(7); fx.slow(0.45, 0.35); fx.pulse(0.1, 0.008, 0.03);
+  w.sfx('explosion', x, { size: 3 });
+  // the blast wave clears the air around it
+  for (let i = w.bombs.length - 1; i >= 0; i--) { const b = w.bombs[i]; if (Math.hypot(b.x - x, b.y - y) < 470) { fx.explosion(b.x, b.y, 0.6); w.bombs.splice(i, 1); w.score += 20; } }
+  for (let i = w.ebullets.length - 1; i >= 0; i--) { const b = w.ebullets[i]; if (Math.hypot(b.x - x, b.y - y) < 470) { fx.sparks(b.x, b.y, 0, 1, 3, 200, [1, 0.8, 0.5]); w.ebullets.splice(i, 1); } }
+  s.subs = [{ x, y, t: 0.02 }];
+  const a0 = rr(0, TAU);
+  for (let k = 0; k < 6; k++) {
+    const a = a0 + k * TAU / 6;
+    s.subs.push({ x: x + Math.cos(a) * 175, y: y + Math.sin(a) * 145, t: 0.08 + k * 0.065 });
+  }
+}
+
+function subBurst(w, t, x, y) {
+  const fx = w.fx, R = 125, mult = (1 + 0.18 * (w.arms.lv('cannon') - 1)) * (t.ty.cannon || 1);
+  fx.flakBurst(x, y, R, 3, false, 0.42);
+  splash(w, x, y, R, 130 * mult, { color: [1, 0.7, 0.35] });
+  const cl = { x, y, R: R * 0.85, age: 0, life: 5.5, dps: 38 * mult, tick: 0.2, puffs: [], plasma: false, tier: 3 };
+  for (let i = 0; i < 11; i++) {
+    const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * cl.R * 0.78;
+    cl.puffs.push({ ox: Math.cos(a) * r, oy: Math.sin(a) * r * 0.85, r: cl.R * (0.34 + Math.random() * 0.26), rot: Math.random() * TAU, seed: Math.random() * 7, spin: (Math.random() - 0.5) * 0.3 });
+  }
+  w.clouds.push(cl);
+  fx.addTrauma(0.18);
+  w.sfx('flak', x, { tier: 3 });
+}
+
+// ---------------------------------------------------------------------------------------------
+const DRAW = {
+  lance(w, t, s, L0, LA) {
+    if (s.t <= 0 || t.dead) return;
+    const N = w.night, p = N.lamp(w), k = lanceK(s), fl = 0.85 + 0.15 * Math.random();
+    const c = Math.cos(N.ang), sn = Math.sin(N.ang), L = N.len;
+    const ex = p.x + c * L, ey = p.y + sn * L;
+    // a gold cone over the searchlight's, then the white-hot core
+    const hw = Math.tan(0.13) * L, rot = Math.atan2(-sn, -c) - Math.PI / 2;
+    LA.push(p.x + c * L / 2, p.y + sn * L / 2, hw, L / 2, rot, 0, SH.TRI, 50, 1, 0.6, 0.25, 1, 0.16 * k, 3, 0, 0);
+    LA.glowLine(p.x, p.y, ex, ey, 10, 40, [1, 0.5, 0.18, 1], 0.5 * k * fl);
+    LA.glowLine(p.x, p.y, ex, ey, 2.6, 10, [1, 0.93, 0.72, 1], 2.6 * k * fl);
+    LA.glowDot(p.x + c * 6, p.y + sn * 6, 10, 30, [1, 0.85, 0.6, 1], 4 * k);
+  },
+  dome(w, t, s, L0, LA) {
+    const sh = s.shell;
+    if (!sh) return;
+    const tr = sh.trail;
+    for (let i = 1; i < tr.length; i++) LA.glowLine(tr[i - 1][0], tr[i - 1][1], tr[i][0], tr[i][1], 4 * i / tr.length, 12, [1, 0.55, 0.2, 1], 1.4 * i / tr.length);
+    const a = Math.atan2(sh.vy || 0, sh.vx || 1);
+    L0.rbox(sh.x, sh.y, 16, 7, a, 6, [0.3, 0.26, 0.3, 1], 3, 0, 0);
+    LA.glowDot(sh.x, sh.y, 14, 46, [1, 0.72, 0.35, 1], 4.2);
+    // aim marker where it will split
+    const pulse = 0.6 + 0.4 * Math.sin(w.time * 30);
+    LA.push(sh.tx, sh.ty, 175, 2, 0, 0, SH.RING, 4, 1, 0.6, 0.3, 1, 0.9 * pulse, 3, 0, 0);
+  },
+  spin(w, t, s, L0, LA) {
+    const col = t.pal.a1;
+    for (const g of s.ghosts) {
+      const f = g.life / g.max;
+      LA.glow(g.x - Math.sin(g.a) * 40, g.y + Math.cos(g.a) * 40, 58, 22, g.a, 10, SH.RBOX, 14, col, 0.7 * f * f);
+    }
+  },
+};
+
+return { initSkill, skillReady, useSkill, updateSkill, drawSkill, skillLights };
+})();
+
 // ---- sim/tank.js
 __M[11] = (() => {
 const { clamp, damp, wrapPi, approach } = __M[7];
 const { C } = __M[12];
 const { SH } = __M[4];
 const { GRAV, TIER, solveBallistic, fireShell } = __M[13];
+const { TANKS, palette } = __M[15];
+const { initSkill, updateSkill, useSkill } = __M[16];
 
 const SC = 1.25;
 const THRESH = [0.22, 0.7, 1.3];
@@ -2123,7 +2431,12 @@ class Tank {
     this.ang = 0; this.f = 1;
     this.barrelAng = 0.15; this.aimX = this.x + 300; this.aimY = this.y + 100;
     this.recoil = 0; this.recoilV = 0;
-    this.hp = 150; this.hpMax = 150; this.recent = 0; this.invuln = 0; this.hitFlash = 0; this.lastHurt = -10;
+    // chassis + paint chosen in the hangar
+    this.type = TANKS[w.tankType] ? w.tankType : 'warden'; this.ty = TANKS[this.type]; this.pal = palette(w.tankSkin);
+    this.barLen = this.type === 'swift' ? 84 : this.type === 'anvil' ? 70 : BARREL_LEN;
+    this.canDbl = false;
+    initSkill(this);
+    this.hp = this.ty.hp; this.hpMax = this.ty.hp; this.recent = 0; this.invuln = 0; this.hitFlash = 0; this.lastHurt = -10;
     this.charging = false; this.charge = 0; this.tier = 0; this.prevFire = false; this.cd = 0;
     this.mgCd = 0; this.heat = 0; this.overheat = false; this.mgShots = 0;
     this.missileCd = 0;
@@ -2134,14 +2447,14 @@ class Tank {
   }
   // ---- geometry helpers --------------------------------------------------------------
   T(lx, ly) {
-    const c = Math.cos(this.ang), s = Math.sin(this.ang);
+    const a = this.ang + (this.spinA || 0), c = Math.cos(a), s = Math.sin(a);
     const X = this.f * lx * SC, Y = ly * SC;
     return { x: this.x + c * X - s * Y, y: this.y + s * X + c * Y };
   }
   pivot() { return this.T(14, 53); }
   muzzle() {
     const p = this.pivot();
-    return { x: p.x + Math.cos(this.barrelAng) * (BARREL_LEN * SC * 0.92), y: p.y + Math.sin(this.barrelAng) * (BARREL_LEN * SC * 0.92) };
+    return { x: p.x + Math.cos(this.barrelAng) * (this.barLen * SC * 0.92), y: p.y + Math.sin(this.barrelAng) * (this.barLen * SC * 0.92) };
   }
   mgPos() { return this.T(6, 66); }
 
@@ -2163,16 +2476,17 @@ class Tank {
     // ---- driving ----
     const dir = inp.axis;
     const od = w.combo.odT > 0;
-    let maxV = 340 * (this.charging && this.charge > 0.2 ? 0.7 : 1);
+    const ty = this.ty;
+    let maxV = ty.speed * (this.charging && this.charge > 0.2 ? 0.7 : 1);
     const sl = T.slopeAt(this.x);
     this.slopeCur = damp(this.slopeCur, sl, 8, dt);
     if (dir) maxV *= (1 - 0.3 * clamp(this.slopeCur * dir, 0, 1)) * Math.min(1, 0.35 + Math.abs(dir));
     const wet = w.weather ? w.weather.rain : 0; // wet ground: slower to grip, long slides
-    if (Math.abs(dir) > 0.05) this.vx += dir * 1700 * (1 - 0.4 * wet) * dt; else this.vx = approach(this.vx, 0, 1400 * (1 - 0.7 * wet) * dt);
+    if (Math.abs(dir) > 0.05) this.vx += dir * ty.accel * (1 - 0.4 * wet) * dt; else this.vx = approach(this.vx, 0, ty.accel * 0.82 * (1 - 0.7 * wet) * dt);
     this.vx = clamp(this.vx, -maxV, maxV);
     this.x = clamp(this.x + this.vx * dt, 170, T.W - 170);
     this.odo += this.vx * dt * (this.f > 0 ? 1 : -1);
-    this.engine = damp(this.engine, Math.abs(this.vx) / 340, 6, dt);
+    this.engine = damp(this.engine, Math.min(1.3, Math.abs(this.vx) / 340), 6, dt);
 
     const hF = T.heightAt(this.x + 38 * SC * 0.95), hB = T.heightAt(this.x - 38 * SC * 0.95), hM = T.heightAt(this.x);
     const gy = (hF + hB + hM * 2) / 4;
@@ -2202,7 +2516,7 @@ class Tank {
         w.fx.light(this.x, this.y, 30, 150, [0.4, 0.8, 1], 3.0, 0.06);
       }
       if (this.y <= gy && this.vy <= 0) {
-        this.air = false; this.y = gy;
+        this.air = false; this.y = gy; this.spinA = 0;
         fx.dust(this.x, this.y + 2, 28, 60, 260);
         fx.shock(this.x, this.y + 10, 120, 0.012, 0.3);
         fx.addTrauma(0.16);
@@ -2210,9 +2524,15 @@ class Tank {
       }
     }
     if (inp.jump && !this.air) {
-      this.air = true; this.vy = 690; this.thrustT = 0.7;
+      this.air = true; this.vy = ty.jump; this.thrustT = 0.7; this.canDbl = ty.dbl;
       fx.dust(this.x, this.y + 2, 20, 50, 220);
       fx.addTrauma(0.1);
+      w.sfx('jump', this.x, {});
+    } else if (inp.jump && this.air && this.canDbl) {
+      // 雨燕: a second burst of the lift jets in mid-air
+      this.canDbl = false; this.vy = Math.max(this.vy + ty.jump * 0.35, ty.jump * 0.85); // always a felt kick, even right after take-off this.thrustT = 0.55;
+      fx.ring(this.x, this.y + 6, 8, 120, 3, 0.35, [0.45, 0.9, 1], 2.6);
+      fx.shock(this.x, this.y, 140, 0.02, 0.3);
       w.sfx('jump', this.x, {});
     }
 
@@ -2297,6 +2617,8 @@ class Tank {
     // ---- missiles / overdrive ----
     if (inp.missile && w.arms.by.missiles && w.enemies.length && this.missileCd <= 0) { this.missileCd = 3; w.arms.by.missiles.cd = 0; }
     if (inp.overdrive && w.combo.meter >= 100 && w.combo.odT <= 0) w.startOverdrive();
+    if (inp.skill) useSkill(w);
+    updateSkill(w, dt);
 
     // ---- exhaust ----
     this.exhaust -= dt;
@@ -2323,7 +2645,7 @@ class Tank {
   // ---- rendering -------------------------------------------------------------------------
   draw(w, L0, LA) {
     if (this.dead) return;
-    const S = SC, f = this.f, th = this.ang;
+    const S = SC, f = this.f, th = this.ang + (this.spinA || 0), P0 = this.pal, ty = this.type;
     const fl = this.hitFlash * 0.8 + (this.invuln > 0 ? 0.15 : 0);
     const part = (lx, ly, hw, hh, rot, rad, col, bevel = 3.5, emis = 0, mat = 0) => {
       const p = this.T(lx, ly);
@@ -2345,44 +2667,69 @@ class Tank {
       L0.circle(p.x, p.y, 8.2 * S, C.wheel, 4 * S * 0.8, 0, 0, fl);
       const a = this.odo / (8 * S) + i;
       const q = this.T(lx + Math.cos(a) * 4.2, 11 + dy * 0.6 + Math.sin(a) * 4.2);
-      L0.circle(q.x, q.y, 1.6 * S, C.hullLight, 1.2, 0.0, 0, 0);
+      L0.circle(q.x, q.y, 1.6 * S, P0.hullLight, 1.2, 0.0, 0, 0);
     }
     for (const lx of [-50, 50]) {
       const p = this.T(lx, 11);
       L0.circle(p.x, p.y, 9.5 * S, C.wheel, 4 * S * 0.8, 0, 0, fl);
-      L0.circle(p.x, p.y, 3.2 * S, C.hullDark, 2, 0, 0, 0);
+      L0.circle(p.x, p.y, 3.2 * S, P0.hullDark, 2, 0, 0, 0);
     }
     // underglow
     const ug = this.T(0, 3);
-    LA.glow(ug.x, ug.y, 50 * S, 1.6 * S, th, 1.6 * S, SH.RBOX, 7, C.cyan, 0.7 + this.engine * 0.5);
-    LA.glow(ug.x, ug.y - 3, 38 * S, 1.2 * S, th, 1.2 * S, SH.RBOX, 9, C.magenta, 0.4);
+    LA.glow(ug.x, ug.y, 50 * S, 1.6 * S, th, 1.6 * S, SH.RBOX, 7, P0.a1, 0.7 + this.engine * 0.5);
+    LA.glow(ug.x, ug.y - 3, 38 * S, 1.2 * S, th, 1.2 * S, SH.RBOX, 9, P0.a2, 0.4);
 
+    // 雨燕: speed streak behind the hull at full tilt
+    if (ty === 'swift' && Math.abs(this.vx) > 260) {
+      const k = Math.min(1, (Math.abs(this.vx) - 260) / 200), back = -Math.sign(this.vx);
+      const p = this.T(0, 30);
+      LA.glow(p.x + back * 70 * S, p.y, 60 * S, 12 * S, th, 6, SH.RBOX, 18, P0.a1, 0.35 * k);
+    }
+    // 铁砧: a second layer of side armour, riveted
+    if (ty === 'anvil') {
+      part(0, 26, 54, 8, 0, 3, P0.hullDark, 3.5);
+      for (let i = 0; i < 7; i++) { const p = this.T(-45 + i * 15, 28); L0.circle(p.x, p.y, 1.5 * S, P0.hullLight, 1, 0, 0, fl); }
+    }
     // skirt + hull
-    part(0, 20, 48, 4.5, 0, 3, C.hullTrim, 3);
+    part(0, 20, 48, 4.5, 0, 3, P0.hullTrim, 3);
     const hp = this.T(0, 35);
-    L0.trap(hp.x, hp.y, 46 * S, 9 * S, 33 * S, th, 3 * S, C.hullMid, 5 * S, 0, 0, fl);
-    part(0, 27, 47, 4, 0, 3, C.hullDark, 3);
+    L0.trap(hp.x, hp.y, 46 * S, 9 * S, 33 * S, th, 3 * S, P0.hullMid, 5 * S, 0, 0, fl);
+    part(0, 27, 47, 4, 0, 3, P0.hullDark, 3);
     // front glacis plate + rear plate
     const gp = this.T(41, 33);
-    L0.rbox(gp.x, gp.y, 12 * S, 4.2 * S, th + f * -0.55, 2.5 * S, C.hullLight, 3 * S, 0, 0, fl);
+    L0.rbox(gp.x, gp.y, 12 * S, 4.2 * S, th + f * -0.55, 2.5 * S, P0.hullLight, 3 * S, 0, 0, fl);
     const rp = this.T(-41, 33);
-    L0.rbox(rp.x, rp.y, 9 * S, 4 * S, th + f * 0.8, 2.5 * S, C.hullDark, 3 * S, 0, 0, fl);
+    L0.rbox(rp.x, rp.y, 9 * S, 4 * S, th + f * 0.8, 2.5 * S, P0.hullDark, 3 * S, 0, 0, fl);
     // neon trim
-    part(0, 22.5, 46, 0.9, 0, 0.9, C.cyan, 1, 2.6, 0);
-    part(-2, 42.5, 28, 0.8, 0, 0.8, C.magenta, 1, 2.3, 0);
-    // reactive armour tiles
-    for (let i = 0; i < 3; i++) part(30 + i * 5.5, 36.5 - i * 2.1, 2.2, 2.2, -0.55, 0.6, i === 1 ? C.amber : C.hullDark, 1.5, i === 1 ? 0.5 : 0);
+    part(0, 22.5, 46, 0.9, 0, 0.9, P0.a1, 1, 2.6, 0);
+    part(-2, 42.5, 28, 0.8, 0, 0.8, P0.a2, 1, 2.3, 0);
+    // reactive armour tiles (the light chassis goes without)
+    if (ty !== 'swift') for (let i = 0; i < 3; i++) part(30 + i * 5.5, 36.5 - i * 2.1, 2.2, 2.2, -0.55, 0.6, i === 1 ? C.amber : P0.hullDark, 1.5, i === 1 ? 0.5 : 0);
+    if (ty === 'swift') {
+      // swept tail fin, spoiler and the side lift pods that make the double jump
+      const fp = this.T(-38, 49);
+      L0.tri(fp.x, fp.y, 7 * S, 9 * S, th + f * 0.35, 1.5 * S, P0.hullLight, f * 0.6, 2.5, 0, 0, fl);
+      part(-34, 56, 11, 1.5, 0.1, 1, P0.hullDark, 1.5);
+      for (const lx of [-24, 24]) { const p = this.T(lx, 31); L0.circle(p.x, p.y, 5 * S, P0.hullDark, 3, 0, 0, fl); LA.glowDot(p.x, p.y, 2.5 * S, 8, P0.a1, 1.2 + this.engine); }
+    }
 
     // barrel (behind the turret mantlet)
     const P = this.pivot();
     const ba = this.barrelAng, bc = Math.cos(ba), bs = Math.sin(ba);
     const rec = this.recoil * S;
-    const bl = BARREL_LEN * S * 0.5;
+    const bl = this.barLen * S * 0.5, bth = ty === 'anvil' ? 4.4 : ty === 'swift' ? 2.7 : 3.6;
     const bcx = P.x + bc * (bl - rec), bcy = P.y + bs * (bl - rec);
-    L0.rbox(bcx, bcy, bl, 3.6 * S, ba, 3.4 * S, C.hullDark, 3 * S, 0, 0, fl);
-    L0.rbox(P.x + bc * (bl * 0.42 - rec), P.y + bs * (bl * 0.42 - rec), 11 * S, 5.2 * S, ba, 3 * S, C.hullMid, 4 * S * 0.8, 0, 0, fl);
+    if (ty === 'anvil') {
+      // twin barrels: the second one sits just above, recoiling a beat later
+      const ox = -bs * 9.5 * S, oy = bc * 9.5 * S, r2 = rec * 0.6;
+      L0.rbox(bcx + ox + bc * r2 * 0.4, bcy + oy + bs * r2 * 0.4, bl * 0.96, bth * S, ba, 3.4 * S, P0.hullTrim, 3 * S, 0, 0, fl);
+      L0.rbox(P.x + ox + bc * (bl * 1.92 - rec * 0.3), P.y + oy + bs * (bl * 1.92 - rec * 0.3), 8 * S, 6 * S, ba, 2 * S, P0.hullMid, 3 * S, 0, 0, fl);
+    }
+    L0.rbox(bcx, bcy, bl, bth * S, ba, 3.4 * S, P0.hullDark, 3 * S, 0, 0, fl);
+    L0.rbox(P.x + bc * (bl * 0.42 - rec), P.y + bs * (bl * 0.42 - rec), 11 * S, 5.2 * S, ba, 3 * S, P0.hullMid, 4 * S * 0.8, 0, 0, fl);
     const mb = { x: P.x + bc * (bl * 2 - 2 * S - rec * 0.6), y: P.y + bs * (bl * 2 - 2 * S - rec * 0.6) };
-    L0.rbox(mb.x, mb.y, 6.5 * S, 5.5 * S, ba, 2 * S, C.hullLight, 3 * S, 0, 0, fl);
+    L0.rbox(mb.x, mb.y, (ty === 'anvil' ? 9 : 6.5) * S, (ty === 'anvil' ? 7 : ty === 'swift' ? 4 : 5.5) * S, ba, 2 * S, P0.hullLight, 3 * S, 0, 0, fl);
+    if (ty === 'swift') for (const d of [0.55, 1.1]) { const q = { x: P.x + bc * (bl * d - rec), y: P.y + bs * (bl * d - rec) }; LA.glowDot(q.x, q.y, 2, 6, P0.a1, 1.4); }
     // charge glow at muzzle
     if (this.charging && this.charge > 0.1) {
       const k = Math.min(1, this.charge / THRESH[2]);
@@ -2397,21 +2744,26 @@ class Tank {
     }
 
     // turret
-    part(4, 44, 20, 3.5, 0, 2, C.hullTrim, 2.5);
+    part(4, 44, 20, 3.5, 0, 2, P0.hullTrim, 2.5);
     const tp = this.T(4, 53);
-    L0.trap(tp.x, tp.y, 24 * S, 9.5 * S, 17 * S, th, 4 * S, C.hullMid, 5 * S, 0, 0, fl);
-    part(-16, 52, 10, 7, 0, 4, C.hullDark, 4);
-    part(18, 53, 5, 7.5, 0, 3, C.hullLight, 3);
-    part(8, 59.5, 14, 1, 0, 1, C.cyan, 1, 2.2, 0);
+    const tw = ty === 'anvil' ? 29 : ty === 'swift' ? 21 : 24;
+    L0.trap(tp.x, tp.y, tw * S, (ty === 'swift' ? 8 : 9.5) * S, tw * 0.71 * S, th, 4 * S, P0.hullMid, 5 * S, 0, 0, fl);
+    if (ty === 'anvil') {
+      part(-25, 50, 8, 6.5, 0, 2, P0.hullLight, 3); // ammo bin
+      for (const lx of [-46, -40]) { const p = this.T(lx, 48); L0.rbox(p.x, p.y, 2.2 * S, 9 * S, th, 1 * S, C.steel, 1.5, 0, 0, fl); const q = this.T(lx, 58); LA.glowDot(q.x, q.y, 2, 7, [1, 0.4, 0.15, 1], 0.6 + this.engine * 1.4); }
+    }
+    part(-16, 52, 10, 7, 0, 4, P0.hullDark, 4);
+    part(18, 53, 5, 7.5, 0, 3, P0.hullLight, 3);
+    part(8, 59.5, 14, 1, 0, 1, P0.a1, 1, 2.2, 0);
     // cupola + visor
     const cp = this.T(-6, 63);
-    L0.circle(cp.x, cp.y, 6.5 * S, C.hullDark, 4 * S * 0.8, 0, 0, fl);
-    part(-4, 63.6, 3.6, 1.2, 0, 0.8, C.cyan, 1, 3.2, 2);
+    L0.circle(cp.x, cp.y, 6.5 * S, P0.hullDark, 4 * S * 0.8, 0, 0, fl);
+    part(-4, 63.6, 3.6, 1.2, 0, 0.8, P0.a1, 1, 3.2, 2);
     // roof MG
     const g = this.mgPos();
     const mga = Math.atan2(this.aimY - g.y, this.aimX - g.x);
     L0.rbox(g.x + Math.cos(mga) * 9 * S, g.y + Math.sin(mga) * 9 * S, 10 * S, 1.9 * S, mga, 1.2 * S, C.steel, 2, 0, 0, fl);
-    L0.rbox(g.x, g.y - 2 * S, 3.2 * S, 2.4 * S, th, 1 * S, C.hullDark, 2, 0, 0, fl);
+    L0.rbox(g.x, g.y - 2 * S, 3.2 * S, 2.4 * S, th, 1 * S, P0.hullDark, 2, 0, 0, fl);
     // antenna with blinking tip
     const ab = this.T(-30, 44);
     const aa = th + this.wob * 0.02 + f * 0.12;
@@ -2434,7 +2786,7 @@ return { SC, THRESH, Tank };
 })();
 
 // ---- sim/fx.js
-__M[15] = (() => {
+__M[17] = (() => {
 const { PT } = __M[5];
 const { noise1, clamp } = __M[7];
 const { C } = __M[12];
@@ -2608,10 +2960,11 @@ class Fx {
     this.addTrauma(0.2 * size + (o.trauma || 0));
     this.pulse(0.035 * size, 0.0025 * size, 0.02 * size);
   }
-  flakBurst(x, y, R, tier, plasma = false) {
+  /** b scales the light output, for bursts that arrive in clusters (the dome's seven sub-bursts) */
+  flakBurst(x, y, R, tier, plasma = false, b = 1) {
     const P = this.P, k = this.k;
     const col = plasma ? C.plasma : [1.0, 0.62, 0.2];
-    const ns = Math.round((90 + tier * 40) * k);
+    const ns = Math.round((90 + tier * 40) * k * (0.5 + 0.5 * b));
     for (let i = 0; i < ns; i++) {
       const a = rr(0, TAU), sp = rr(250, 760) * (0.6 + R / 160);
       P.emit(x, y, Math.cos(a) * sp, Math.sin(a) * sp, rr(0.4, 1.1), rr(1.8, 3.0), PT.SPARK, col[0], col[1], col[2]);
@@ -2620,9 +2973,9 @@ class Fx {
       const a = rr(0, TAU), sp = rr(30, 150);
       P.emit(x, y, Math.cos(a) * sp, Math.sin(a) * sp, rr(1.4, 2.4), rr(R * 0.35, R * 0.6), PT.SMOKE, 0.09, 0.06, 0.12, true);
     }
-    this.glow(x, y, R * 0.65, 0.14, plasma ? [0.5, 0.95, 1] : [1, 0.85, 0.55], 7);
-    this.ring(x, y, 8, R * 1.15, 3.5, 0.34, col, 3.6);
-    this.light(x, y, 80, R * 3.2, col, 7 + tier * 1.5, 0.4);
+    this.glow(x, y, R * 0.65, 0.14, plasma ? [0.5, 0.95, 1] : [1, 0.85, 0.55], 7 * b);
+    this.ring(x, y, 8, R * 1.15, 3.5, 0.34, col, 3.6 * (0.4 + 0.6 * b));
+    this.light(x, y, 80, R * 3.2, col, (7 + tier * 1.5) * b, 0.4);
     this.shock(x, y, R * 1.8, 0.02 + tier * 0.004, 0.4);
     this.addTrauma(0.1 + tier * 0.06);
     this.pulse(0.04 + tier * 0.015, 0.0018);
@@ -2677,7 +3030,7 @@ return { Fx };
 })();
 
 // ---- sim/town.js
-__M[16] = (() => {
+__M[18] = (() => {
 const { C } = __M[12];
 const { SH } = __M[4];
 const { rgba } = __M[7];
@@ -2875,7 +3228,7 @@ return { Town, Props };
 })();
 
 // ---- sim/sky.js
-__M[17] = (() => {
+__M[19] = (() => {
 const { hexLin, lerp, clamp, smoothstep } = __M[7];
 
 const KF = [
@@ -2930,7 +3283,7 @@ return { computeSky };
 })();
 
 // ---- sim/ground.js
-__M[19] = (() => {
+__M[21] = (() => {
 const { SH } = __M[4];
 const { rgba, damp, clamp } = __M[7];
 const { C } = __M[12];
@@ -3107,12 +3460,12 @@ return { initTransport, updateTransport, drawTransport, spawnPara, updatePara, d
 })();
 
 // ---- sim/enemies.js
-__M[18] = (() => {
+__M[20] = (() => {
 const { C } = __M[12];
 const { SH } = __M[4];
 const { damageEnemy, hurtTank } = __M[14];
 const { clamp, damp } = __M[7];
-const { initTransport, updateTransport, drawTransport, updatePara, drawPara, updateTurret, drawTurret } = __M[19];
+const { initTransport, updateTransport, drawTransport, updatePara, drawPara, updateTurret, drawTurret } = __M[21];
 
 const rr = (a, b) => a + (b - a) * Math.random();
 const BOMB_G = 520;
@@ -3541,7 +3894,7 @@ return { KINDS, spawnEnemy, updateEnemies, updateEnemyShots, drawEnemies };
 })();
 
 // ---- sim/night.js
-__M[21] = (() => {
+__M[23] = (() => {
 const { smoothstep, clamp } = __M[7];
 const { SH } = __M[4];
 
@@ -3573,10 +3926,12 @@ class Night {
   update(w, dt) {
     this.k = Night.darkness(w.skyPhase);
     const wx = w.weather;
-    this.len = BEAM_LEN * (1 - 0.3 * wx.rain); // rain swallows the beam
+    const sk = w.tank.sk, lance = !!(sk && sk.id === 'lance' && sk.t > 0 && !w.tank.dead); // 烛龙: the beam becomes a weapon
+    this.lance = lance;
+    this.len = lance ? 1350 : BEAM_LEN * (1 - 0.3 * wx.rain); // rain swallows the beam
     this.beamK = Math.max(this.k, wx.sand * 0.75, wx.rain * 0.6); // the cone shows in dust and rain even before full night
     this.rimK = Math.max(this.k, wx.sand * 0.8);
-    this.on += (((this.k > 0.12 || wx.sand > 0.35) && !w.tank.dead ? 1 : 0) - this.on) * Math.min(1, dt * 3);
+    this.on += (((this.k > 0.12 || wx.sand > 0.35 || lance) && !w.tank.dead ? 1 : 0) - this.on) * Math.min(1, dt * (lance ? 10 : 3));
     const t = w.tank, p = this.lamp(w);
     // --- aim the searchlight ---
     let want;
@@ -3593,7 +3948,7 @@ class Night {
     }
     want = clamp(want < -Math.PI / 2 ? want + TAU : want, 0.08, Math.PI - 0.08);
     let d = want - this.ang; while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU;
-    this.ang += d * Math.min(1, dt * (manual ? 14 : 5));
+    this.ang += d * Math.min(1, dt * (manual ? 14 : this.lance ? 8 : 5));
 
     // --- visibility for every aircraft ---
     const flares = w.arms.by.flare ? w.arms.by.flare.flares : [];
@@ -3666,12 +4021,12 @@ return { Night, seen };
 })();
 
 // ---- sim/arsenal.js
-__M[20] = (() => {
+__M[22] = (() => {
 const { C } = __M[12];
 const { SH } = __M[4];
 const { damageEnemy, splash } = __M[14];
 const { solveBallistic, WIND_ACC, fireMissiles } = __M[13];
-const { seen } = __M[21];
+const { seen } = __M[23];
 
 const rr = (a, b) => a + (b - a) * Math.random();
 const TAU = Math.PI * 2;
@@ -4600,7 +4955,7 @@ class Arsenal {
     return s;
   }
   update(dt) {
-    const w = this.w, rate = w.combo.odT > 0 ? 1.6 : 1;
+    const w = this.w, rate = (w.combo.odT > 0 ? 1.6 : 1) * (w.tank && w.tank.ty ? w.tank.ty.aux : 1);
     for (const s of this.list) { const d = DEFS[s.id]; if (d.update) d.update(w, s, dt, rate); }
     // gravity-well attractors for the GPU particles
     const arr = [];
@@ -4648,7 +5003,7 @@ return { jagged, buildBolt, polyDraw, DEFS, ORDER, Arsenal };
 })();
 
 // ---- data/consts.js
-__M[23] = (() => {
+__M[25] = (() => {
 const WORLD_W = 14000;
 const TOWN_X = 7000;
 const WAVES = 8;
@@ -4657,9 +5012,9 @@ return { WORLD_W, TOWN_X, WAVES };
 })();
 
 // ---- sim/gunner.js
-__M[22] = (() => {
+__M[24] = (() => {
 const { TIER, WIND_ACC } = __M[13];
-const { TOWN_X } = __M[23];
+const { TOWN_X } = __M[25];
 
 /**
  * Automatic gunner for the main cannon + machine gun. It picks the most dangerous target, leads it,
@@ -4722,7 +5077,7 @@ return { Gunner };
 })();
 
 // ---- sim/boss.js
-__M[24] = (() => {
+__M[26] = (() => {
 const { SH } = __M[4];
 const { rgba } = __M[7];
 const { hurtTank } = __M[14];
@@ -4882,7 +5237,7 @@ class Airship {
       T.crater(this.x, 160, 50); T.crater(this.x - 220, 90, 30); T.crater(this.x + 220, 90, 30);
       fx.slow(0.8, 0.25); fx.stop(12); fx.addTrauma(1);
       fx.text(this.x, gy + 260, '夜鲸号 击沉', '#ffd27a', 44, 2.6);
-      w.score += 5000;
+      w.score += 5000; w.bossKills = (w.bossKills || 0) + 1;
       w.town.blast(w, this.x, gy, 220, 40);
       const d = Math.abs(w.tank.x - this.x);
       if (d < 300) hurtTank(w, 30 * (1 - d / 300), w.tank.x, w.tank.y + 40);
@@ -4952,11 +5307,11 @@ return { Airship };
 })();
 
 // ---- sim/weather.js
-__M[25] = (() => {
+__M[27] = (() => {
 const { clamp, smoothstep, lerp } = __M[7];
 const { PT } = __M[5];
-const { WAVES } = __M[23];
-const { buildBolt, polyDraw } = __M[20];
+const { WAVES } = __M[25];
+const { buildBolt, polyDraw } = __M[22];
 const { damageEnemy } = __M[14];
 
 const rr = (a, b) => a + (b - a) * Math.random();
@@ -5235,27 +5590,126 @@ class Weather {
 return { WEATHERS, Weather };
 })();
 
+// ---- meta.js
+__M[28] = (() => {
+const { TANKS, SKINS, STARTS } = __M[15];
+const { WAVES } = __M[25];
+
+const KEY = 'nightwatch-flak-meta-v1';
+const fresh = () => ({
+  dust: 0, earned: 0, runs: 0, wins: 0, best: 0,
+  own: { tank: ['warden'], skin: ['dusk'], start: [] },
+  sel: { tank: 'warden', skin: 'dusk', start: null },
+});
+const DIFF_K = { easy: 0.7, normal: 1, hard: 1.4 };
+
+/**
+ * Between-run progression: 星屑 (stardust) earned at the end of every run, spent in the hangar on
+ * chassis, paint and a free opening weapon. Lives in localStorage; everything degrades to an
+ * in-memory profile when storage is unavailable (private mode, blocked site data).
+ */
+class Meta {
+  constructor() {
+    this.d = fresh();
+    try {
+      const s = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if (s && typeof s === 'object') {
+        const f = fresh();
+        this.d = { ...f, ...s, own: { ...f.own, ...(s.own || {}) }, sel: { ...f.sel, ...(s.sel || {}) } };
+      }
+    } catch (e) { /* keep the fresh profile */ }
+    this._validate();
+  }
+  _validate() {
+    const d = this.d, own = d.own;
+    for (const k of ['tank', 'skin', 'start']) if (!Array.isArray(own[k])) own[k] = [];
+    if (!own.tank.includes('warden')) own.tank.unshift('warden');
+    if (!own.skin.includes('dusk')) own.skin.unshift('dusk');
+    own.tank = own.tank.filter((id) => TANKS[id]); own.skin = own.skin.filter((id) => SKINS[id]); own.start = own.start.filter((id) => STARTS[id] !== undefined);
+    if (!TANKS[d.sel.tank] || !own.tank.includes(d.sel.tank)) d.sel.tank = 'warden';
+    if (!SKINS[d.sel.skin] || !own.skin.includes(d.sel.skin)) d.sel.skin = 'dusk';
+    if (d.sel.start && !own.start.includes(d.sel.start)) d.sel.start = null;
+    d.dust = Math.max(0, Math.floor(+d.dust || 0));
+  }
+  save() { try { localStorage.setItem(KEY, JSON.stringify(this.d)); } catch (e) { /* storage blocked: progress lasts this session */ } }
+
+  get dust() { return this.d.dust; }
+  get sel() { return this.d.sel; }
+  owns(kind, id) { return this.d.own[kind].includes(id); }
+  cost(kind, id) { return kind === 'tank' ? TANKS[id].cost : kind === 'skin' ? SKINS[id].cost : STARTS[id]; }
+  /** buy (if needed) and equip; returns false when the stardust is not enough */
+  buy(kind, id) {
+    if (!this.owns(kind, id)) {
+      const c = this.cost(kind, id);
+      if (this.d.dust < c) return false;
+      this.d.dust -= c; this.d.own[kind].push(id);
+    }
+    this.d.sel[kind] = id;
+    this.save();
+    return true;
+  }
+  /** equip an owned item; tapping the equipped opening weapon again clears it */
+  select(kind, id) {
+    if (kind === 'start' && this.d.sel.start === id) this.d.sel.start = null;
+    else if (this.owns(kind, id)) this.d.sel[kind] = id;
+    this.save();
+  }
+
+  /**
+   * Stardust for the part of the run since the last award (a win pays out, and an endless run that
+   * continues afterwards pays again for what it adds). Returns { items: [[label, n]], total }.
+   */
+  award(g, win) {
+    const b = g.metaBase || { kills: 0, wave: 1, boss: 0 };
+    const items = [];
+    const kills = g.kills - b.kills;
+    if (kills > 0) items.push(['击落 ' + kills + ' 架', kills * 0.5]);
+    const cleared = win ? WAVES - b.wave + 1 : Math.max(0, g.wave.n - b.wave);
+    if (cleared > 0) items.push(['撑过 ' + cleared + ' 波', cleared * (g.endless ? 10 : 8)]);
+    const boss = (g.bossKills || 0) - b.boss;
+    if (boss > 0) items.push(['击落夜鲸号 ×' + boss, boss * 25]);
+    if (win) { items.push(['守住 ' + g.town.litCount + ' 盏灯', g.town.litCount * 4]); items.push(['迎来黎明', 60]); }
+    const k = DIFF_K[g.set.diff] || 1;
+    let total = items.reduce((a, it) => a + it[1], 0) * k;
+    total = Math.round(total);
+    for (const it of items) it[1] = Math.round(it[1] * k);
+    if (k !== 1) items.push([(k > 1 ? '困难加成 ×' : '简单 ×') + k, 0]);
+    const d = this.d;
+    d.dust += total; d.earned += total; d.runs += win ? 0 : 1; if (win) d.wins++;
+    d.best = Math.max(d.best, g.score);
+    this.save();
+    g.metaBase = { kills: g.kills, wave: win ? WAVES + 1 : g.wave.n, boss: g.bossKills || 0 };
+    return { items, total, balance: d.dust };
+  }
+}
+
+return { Meta };
+})();
+
 // ---- sim/game.js
 __M[8] = (() => {
 const { RNG } = __M[9];
 const { clamp, damp, smoothstep } = __M[7];
 const { Terrain } = __M[10];
 const { Tank } = __M[11];
-const { Fx } = __M[15];
-const { Town, Props } = __M[16];
-const { computeSky } = __M[17];
-const { spawnEnemy, updateEnemies, updateEnemyShots, drawEnemies } = __M[18];
+const { Fx } = __M[17];
+const { Town, Props } = __M[18];
+const { computeSky } = __M[19];
+const { spawnEnemy, updateEnemies, updateEnemyShots, drawEnemies } = __M[20];
 const { updateShells, updateClouds, updateTracers, updateMissiles, drawShots } = __M[13];
-const { Arsenal, DEFS } = __M[20];
-const { Gunner } = __M[22];
-const { Night } = __M[21];
-const { Airship } = __M[24];
-const { Weather } = __M[25];
+const { Arsenal, DEFS } = __M[22];
+const { Gunner } = __M[24];
+const { Night } = __M[23];
+const { Airship } = __M[26];
+const { Weather } = __M[27];
+const { drawSkill, skillLights } = __M[16];
+const { Meta } = __M[28];
+const { TANKS, SKINS, TANK_ORDER, SKIN_ORDER, START_ORDER } = __M[15];
 const { PT } = __M[5];
 const { C } = __M[12];
 const { SH } = __M[4];
 
-const { WORLD_W, TOWN_X, WAVES } = __M[23];
+const { WORLD_W, TOWN_X, WAVES } = __M[25];
 
 const TR = [0, 0, 1, 1, 1, 2, 1, 2];
 const B = [2, 3, 3, 4, 5, 5, 6, 7], S = [3, 4, 5, 6, 7, 8, 9, 10], D = [0, 1, 2, 3, 3, 4, 5, 6];
@@ -5300,6 +5754,8 @@ class Game {
     this.gunner = new Gunner();
     this.autoOn = false;
     this.offer = null; this.pickT = 0;
+    this.meta = new Meta();
+    this.tankOverride = null; this.skinOverride = null; // test / URL overrides
     this.startDemo();
   }
 
@@ -5320,7 +5776,9 @@ class Game {
     this.arms = new Arsenal(this);
     this.night = new Night();
     this.weather = new Weather();
+    this.tankType = this.tankOverride || this.meta.sel.tank; this.tankSkin = this.skinOverride || this.meta.sel.skin;
     this.tank = new Tank(this);
+    this.bossKills = 0; this.metaBase = null; this.lastAward = null; this.awardState = 'none'; this.startWeapon = null;
     this.camera.x = this.tank.x; this.camera.y = this.tank.y + 120;
     this.wave = { n: 0, state: 'idle', t: 0, events: [], idx: 0, prog: 0 };
     this.skyPhase = 0.04;
@@ -5330,7 +5788,12 @@ class Game {
   startGame(seed, loadout) {
     this.reset(seed || ('run' + Math.floor(Math.random() * 1e6)));
     if (loadout) { for (const [id, lv] of loadout) for (let i = 0; i < lv; i++) this.arms.add(id); this.state = 'play'; this.startWave(1); }
-    else { this.state = 'pick'; this.pickStart = true; this.openPick(); }
+    else {
+      // the opening weapon bought in the hangar comes free, before the first pick
+      const st = this.meta.sel.start;
+      if (st && DEFS[st]) { this.arms.add(st); this.startWeapon = st; }
+      this.state = 'pick'; this.pickStart = true; this.openPick();
+    }
   }
 
   /** attract mode: a random showy loadout fights the first waves behind the title */
@@ -5476,9 +5939,17 @@ class Game {
     const o = offer.find((x) => x.evo) || offer.find((x) => !DEFS[x.id].passive) || offer[0];
     if (o && o.evo) this.arms.by[o.id].evo = true; else if (o) this.arms.add(o.id);
   }
+  /** pay out stardust once per run segment (a win, then again when an endless run ends) */
+  _award(win) {
+    const key = win ? 'win' : 'over';
+    if (this.awardState === key || this.bot) return;
+    this.awardState = key;
+    this.lastAward = this.meta.award(this, win);
+  }
   _win() {
     this.wave.state = 'idle';
     this.state = 'win';
+    this._award(true);
     this.banner = { text: '黎明', sub: '你守住了 ' + this.town.litCount + ' 盏灯火', t: 0, life: 99 };
     this.fx.pulse(0.2, 0.004, 0.1);
   }
@@ -5522,21 +5993,21 @@ class Game {
     if (wi.t <= 0) { wi.t = 7 + Math.random() * 7; wi.target = (Math.random() * 2 - 1) * (0.35 + 0.65 * Math.min(1, this.wave.n / 6)); }
     wi.v = damp(wi.v, wi.target, 0.5, dtW);
 
-    const playing = this.state === 'play' || this.state === 'title' || this.state === 'win' || this.state === 'over';
+    const playing = this.state === 'play' || this.state === 'title' || this.state === 'win' || this.state === 'over' || this.state === 'hangar';
     if (playing) {
       this.time += dtW;
-      const tinp = this.state === 'over' ? NO_INPUT : inp;
+      const tinp = this.state === 'over' ? NO_INPUT : this.state === 'hangar' ? this._hangarInput() : inp;
       this.weather.update(this, dtW);
       this.tank.update(this, dtW, tinp);
       this.night.update(this, dtS);
-      if (this.state !== 'over') this.arms.update(dtS);
+      if (this.state !== 'over' && this.state !== 'hangar') this.arms.update(dtS);
       updateShells(this, dtS); updateTracers(this, dtS); updateMissiles(this, dtS); updateClouds(this, dtS);
       updateEnemies(this, dtE); updateEnemyShots(this, dtE);
       if (this.boss) { this.boss.update(this, dtE); if (this.boss.state === 'dead') this.boss = null; }
       this.town.update(this, dtS);
       fx.tickWorld(dtS);
       this.fxDt += dtS;
-      if (this.state !== 'over') this._updateWave(dtW);
+      if (this.state !== 'over' && this.state !== 'hangar') this._updateWave(dtW);
       // combo
       const c = this.combo;
       c.t -= dtW; if (c.t <= 0 && c.n > 0) c.n = 0;
@@ -5550,6 +6021,7 @@ class Game {
       if (this.state === 'play' || this.state === 'title') {
         if (this.tank.dead) { this.state = this.state === 'title' ? 'title' : 'over'; this.overT = 0; }
         if (this.town.litCount === 0 && this.state === 'play') { this.state = 'over'; this.overT = 0; this.banner = { text: '灯火尽灭', sub: '', t: 0, life: 99 }; }
+        if (this.state === 'over') this._award(false);
       }
       if (this.state === 'over') this.overT += dt;
       if (this.state === 'title' && (this.tank.dead || this.town.litCount === 0)) {
@@ -5563,18 +6035,93 @@ class Game {
     // camera
     const t = this.tank;
     const lead = clamp((t.aimX - t.x) * 0.22, -150, 150);
-    const tx = t.x + lead + (t.vx * 0.35);
+    const hang = this.state === 'hangar';
+    const tx = hang ? t.x : t.x + lead + (t.vx * 0.35);
     const hw = cam.halfW;
-    cam.x = clamp(damp(cam.x, tx, 6, dt), hw, this.terrain.W - hw);
-    cam.y = damp(cam.y, t.y * 0.8 + this.terrain.heightAt(t.x) * 0.2 + 200, 3, dt);
+    cam.x = clamp(damp(cam.x, tx, hang ? 4 : 6, dt), hw, this.terrain.W - hw);
+    cam.y = damp(cam.y, hang ? t.y + 120 : t.y * 0.8 + this.terrain.heightAt(t.x) * 0.2 + 200, 3, dt);
 
     // sky
     let target;
     if (this.state === 'win') target = 1;
+    else if (this.state === 'hangar') target = 0.16;
     else if (this.state === 'title' && !this.bot?.active) target = 0.06;
     else if (this.endless) target = 0.36 + 0.22 * (0.5 - 0.5 * Math.cos((this.wave.n - WAVES) * 1.3)); // endless: always somewhere in the night
     else target = clamp(((this.wave.n || 1) - 1 + (this.wave.prog || 0) * 0.85) / WAVES, 0, 0.98);
     this.skyPhase = damp(this.skyPhase, target, 0.6, dt);
+  }
+
+  // ---- hangar: spend stardust, preview chassis and paint on the live tank ------------------------
+  openHangar() {
+    this.startDemo();
+    this.arms = new Arsenal(this);
+    this.enemies.length = 0; this.wave.state = 'idle'; this.banner = null; this.narr = null;
+    this.weather.set('clear');
+    this.state = 'hangar';
+    this.hangar = { tab: 'tank', idx: Math.max(0, TANK_ORDER.indexOf(this.meta.sel.tank)), msg: '', msgCol: '#fff', msgT: 0, demo: false };
+    this.camera.x = this.tank.x; this.camera.y = this.tank.y + 120;
+  }
+  closeHangar() { this.hangar = null; this.startDemo(); }
+  hangarList(tab) { return tab === 'tank' ? TANK_ORDER : tab === 'skin' ? SKIN_ORDER : START_ORDER; }
+  hangarTab(tab) {
+    const h = this.hangar; if (!h) return;
+    h.tab = tab;
+    const cur = tab === 'start' ? this.meta.sel.start : this.meta.sel[tab];
+    h.idx = Math.max(0, this.hangarList(tab).indexOf(cur));
+    this._hangarPreview();
+  }
+  hangarFocus(i) {
+    const h = this.hangar; if (!h) return;
+    const n = this.hangarList(h.tab).length;
+    h.idx = (i + n) % n;
+    this._hangarPreview();
+  }
+  /** the focused chassis / paint goes on the tank right away, owned or not */
+  _hangarPreview() {
+    const h = this.hangar, id = this.hangarList(h.tab)[h.idx];
+    const type = h.tab === 'tank' ? id : (h.previewType || this.meta.sel.tank);
+    const skin = h.tab === 'skin' ? id : this.meta.sel.skin;
+    if (h.tab === 'tank') h.previewType = id;
+    if (type !== this.tank.type || skin !== this.tankSkin) {
+      const x = this.tank.x;
+      this.tankType = type; this.tankSkin = skin;
+      this.tank = new Tank(this);
+      this.tank.x = x; this.tank.y = this.terrain.heightAt(x);
+      this.fx.ring(x, this.tank.y + 40, 10, 160, 3, 0.4, [0.5, 0.9, 1], 2.2);
+      this.sfx('cardOpen', x, {});
+    }
+  }
+  hangarAct() {
+    const h = this.hangar; if (!h) return;
+    const kind = h.tab, id = this.hangarList(kind)[h.idx], m = this.meta, t = this.tank;
+    const name = kind === 'tank' ? TANKS[id].name : kind === 'skin' ? SKINS[id].name : DEFS[id].name;
+    if (m.owns(kind, id)) {
+      m.select(kind, id);
+      const on = kind === 'start' ? m.sel.start === id : true;
+      h.msg = on ? '已装备 · ' + name : '已卸下起始武器'; h.msgCol = '#7af0ff';
+      this.sfx('cardPick', t.x, {});
+    } else if (m.buy(kind, id)) {
+      h.msg = '解锁并装备 · ' + name; h.msgCol = '#ffd27a';
+      this.fx.ring(t.x, t.y + 50, 10, 260, 5, 0.6, [1, 0.8, 0.4], 3);
+      this.fx.light(t.x, t.y + 80, 80, 420, [1, 0.8, 0.45], 5, 0.6);
+      this.sfx('cardPick', t.x, {});
+    } else {
+      h.msg = '星屑不足 · 还差 ' + (m.cost(kind, id) - m.dust); h.msgCol = '#ff7a8a';
+      this.sfx('overheat', t.x, {});
+    }
+    h.msgT = 2.4;
+    if (kind === 'tank' && m.sel.tank === id) h.previewType = id;
+  }
+  /** fire the previewed chassis's signature skill at the empty sky */
+  hangarDemo() {
+    const h = this.hangar; if (!h || !this.tank.sk) return;
+    if (this.tank.sk.t > 0 || this.tank.sk.shell) return;
+    this.tank.sk.cd = 0; h.demo = true;
+  }
+  _hangarInput() {
+    const h = this.hangar, cam = this.camera, demo = !!(h && h.demo);
+    if (h) { h.demo = false; h.msgT = Math.max(0, h.msgT - 1 / 60); }
+    return { axis: 0, left: false, right: false, fire: false, mg: false, jump: false, missile: false, overdrive: false, skill: demo, aimX: cam.cssW * 0.5, aimY: cam.cssH * 0.16 };
   }
 
   /** step GPU particles for the sim time accumulated since the last draw (used when stepping headless) */
@@ -5591,7 +6138,7 @@ class Game {
   draw(realDt) {
     const fx = this.fx, cam = this.camera, r = this.r;
     const zoom = 1 + fx.zoomPunch * 0.04;
-    cam.halfH = 470 / zoom;
+    cam.halfH = (this.state === 'hangar' ? 290 : 470) / zoom;
     cam.halfW = cam.halfH * (cam.cssW / cam.cssH);
     const shake = fx.shakeOffset();
     const sky = computeSky(this.skyPhase);
@@ -5604,6 +6151,7 @@ class Game {
     this.props.draw(this, L0, LA, false);
     this.tank.draw(this, L0, LA);
     this.night.draw(this, L0, LA);
+    drawSkill(this, L0, LA);
     if (this.boss) this.boss.draw(this, L0, LA);
     drawEnemies(this, L0, LA);
     drawShots(this, L0, L1, LA);
@@ -5623,6 +6171,7 @@ class Game {
     this.night.lights(this, persistent);
     this.arms.lights(persistent);
     this.weather.lights(this, persistent);
+    skillLights(this, persistent);
     const t = this.tank;
     persistent.push({ x: t.x, y: t.y - 14, z: 26, r: 170, col: [0.3, 0.85, 1.0], i: 0.65 + this.combo.odBlend * 1.8 });
     const lightCount = fx.packLights(cam, persistent, this.lp, this.lc);
@@ -5654,20 +6203,20 @@ return { DIFF, Game, WORLD_W, TOWN_X, WAVES };
 })();
 
 // ---- sim/bot.js
-__M[26] = (() => {
-const { TOWN_X } = __M[23];
-const { Gunner } = __M[22];
+__M[29] = (() => {
+const { TOWN_X } = __M[25];
+const { Gunner } = __M[24];
 
 /** Auto-pilot for the attract mode and automated tests: drives movement and uses the same Gunner as touch/auto-fire. */
 class Bot {
   constructor() {
-    this.v = { left: false, right: false, fire: false, mg: false, jump: false, missile: false, overdrive: false, aimX: 640, aimY: 300 };
+    this.v = { left: false, right: false, fire: false, mg: false, jump: false, missile: false, overdrive: false, skill: false, aimX: 640, aimY: 300 };
     this.active = true;
     this.gunner = new Gunner();
   }
   update(g, dt) {
     const v = this.v, t = g.tank;
-    v.jump = v.missile = v.overdrive = false;
+    v.jump = v.missile = v.overdrive = v.skill = false;
     const home = TOWN_X + Math.sin(g.time * 0.23) * 260;
     const dx = home - t.x;
     v.left = dx < -40; v.right = dx > 40;
@@ -5675,6 +6224,8 @@ class Bot {
     const o = this.gunner.out;
     v.fire = o.fire; v.mg = o.mg; v.aimX = o.aimX; v.aimY = o.aimY;
     if (g.combo.meter >= 100) v.overdrive = true;
+    // signature skill once a few planes are in sight
+    if (t.sk && t.sk.cd <= 0 && g.enemies.filter((e) => e.state !== 'dying' && Math.abs(e.x - t.x) < 700).length >= 3) v.skill = true;
   }
 }
 
@@ -5682,11 +6233,12 @@ return { Bot };
 })();
 
 // ---- ui/hud.js
-__M[27] = (() => {
+__M[30] = (() => {
 const { THRESH } = __M[11];
 const { TIER, GRAV } = __M[13];
-const { WAVES } = __M[23];
-const { DEFS } = __M[20];
+const { WAVES } = __M[25];
+const { DEFS } = __M[22];
+const { TANKS, SKILLS, SKINS, STARTS } = __M[15];
 
 const FONT = "'Orbitron','Rajdhani','Segoe UI','Microsoft YaHei','PingFang SC',sans-serif";
 const CY = '#19f0ff', MG = '#ff2fb4', AM = '#ffb347';
@@ -5733,7 +6285,9 @@ class Hud {
     const cam = g.camera;
     this.ppw = (this.cssH / (2 * cam.halfH)) / this.s;
     this.cards = null;
+    this.hRects = null; this.titleRects = null;
     if (g.state === 'title') { this.drawWorldTexts(g); this.drawTitle(g); this.drawTouch(g, input, true); return; }
+    if (g.state === 'hangar') { this.drawWorldTexts(g); this.drawHangar(g); return; }
     if (g.state !== 'paused' && g.state !== 'pick') this.drawCrosshair(g, input);
     this.drawWorldTexts(g);
     this.drawOffscreen(g);
@@ -5914,6 +6468,7 @@ class Hud {
     if (od) this.glowText('OVERDRIVE', W / 2, oy - 18, 15, '#7af0ff', 'center', 800, 14, 6);
     else if (c.meter >= 100) { ctx.globalAlpha = 0.6 + 0.4 * Math.sin(g.time * 9); this.glowText('按 E 释放过载', W / 2, oy - 18, 15, '#fff', 'center', 800, 14, 4); ctx.globalAlpha = 1; }
     else this.glowText('过载', W / 2, oy - 16, 11, 'rgba(160,200,255,0.8)', 'center', 600, 4, 3);
+    if (!this.touch) this.drawSkillBadge(g, ox - 46, oy + 2);
 
     // combo
     if (c.n >= 2) {
@@ -6059,6 +6614,17 @@ class Hud {
       this.glowText(label, x + pw / 2, y0 + ph / 2 + 1, 16, on ? '#fff' : 'rgba(190,210,240,0.85)', 'center', 700, on ? 8 : 0, 4);
       this.diffRects.push({ id, x: x * this.s, y: y0 * this.s, w: pw * this.s, h: ph * this.s });
     });
+    // hangar entry + stardust balance
+    this.titleRects = [];
+    {
+      const bw = 300, bh = 40, x = W / 2 - bw / 2, y = y0 + ph + 16, tk = TANKS[g.meta.sel.tank], sk = SKINS[g.meta.sel.skin];
+      ctx.fillStyle = 'rgba(40,24,8,0.55)'; this.rrect(x, y, bw, bh, 20); ctx.fill();
+      ctx.strokeStyle = AM; ctx.lineWidth = 1.6; ctx.shadowColor = AM; ctx.shadowBlur = 10; this.rrect(x, y, bw, bh, 20); ctx.stroke(); ctx.shadowBlur = 0;
+      this.glowText((this.touch ? '机库 · ' : '机库 [H] · ') + tk.name + ' · ' + sk.name, W / 2, y + bh / 2 + 1, 15, '#ffe2b0', 'center', 700, 6, 2);
+      this.titleRects.push({ id: 'hangar', x: x * this.s, y: y * this.s, w: bw * this.s, h: bh * this.s });
+      this.glowText('✦ ' + g.meta.dust, W - 34, 34, 20, '#ffd27a', 'right', 800, 10, 1);
+      this.glowText('星屑', W - 34, 58, 12, 'rgba(255,220,170,0.8)', 'right', 600, 4, 2);
+    }
     ctx.globalAlpha = 0.85;
     this.glowText(this.touch ? '左摇杆行驶 · 右侧拖动指定瞄准点 · 全部武器自动开火 · 点按按钮跳跃 / 过载' : 'A/D 行驶 · 鼠标瞄准 · 左键 按住蓄力、松开开火 · 右键 机枪 · Q 导弹 · E 过载 · 空格 喷口 · T 全自动', W / 2, H - 46, 14, 'rgba(190,215,255,0.9)', 'center', 500, 4, 1);
     this.glowText('守住身后小镇的灯火，撑过 8 波，直到黎明', W / 2, H - 22, 13, 'rgba(255,200,140,0.9)', 'center', 500, 4, 2);
@@ -6068,6 +6634,16 @@ class Hud {
   hitDiff(x, y) {
     if (!this.diffRects) return null;
     for (const r of this.diffRects) if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return r.id;
+    return null;
+  }
+  hitTitle(x, y) {
+    if (!this.titleRects) return null;
+    for (const r of this.titleRects) if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return r.id;
+    return null;
+  }
+  hitHangar(x, y) {
+    if (!this.hRects) return null;
+    for (let i = this.hRects.length - 1; i >= 0; i--) { const r = this.hRects[i]; if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return r; }
     return null;
   }
   hitEnd(x, y) {
@@ -6216,6 +6792,16 @@ class Hud {
     const bo = B.od, u = bo.r * 0.5;
     ctx.beginPath(); ctx.moveTo(bo.x + u * 0.15, bo.y - u); ctx.lineTo(bo.x - u * 0.55, bo.y + u * 0.1); ctx.lineTo(bo.x - u * 0.02, bo.y + u * 0.1); ctx.lineTo(bo.x - u * 0.15, bo.y + u); ctx.lineTo(bo.x + u * 0.55, bo.y - u * 0.15); ctx.lineTo(bo.x + u * 0.02, bo.y - u * 0.15); ctx.closePath(); ctx.fill();
     ctx.shadowBlur = 0;
+    // signature skill
+    const sk = g.tank.sk;
+    if (sk && B.skill) {
+      const def = SKILLS[sk.id], bs = B.skill, ready = sk.cd <= 0 && sk.t <= 0 && !sk.shell;
+      circle(bs, T.btn.skill >= 0, ready ? def.col : 'rgba(200,200,220,0.35)');
+      if (!ready) { ctx.strokeStyle = def.col; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(bs.x, bs.y, bs.r + 5, -Math.PI / 2, -Math.PI / 2 + (1 - sk.cd / sk.max) * 6.283); ctx.stroke(); }
+      ctx.font = `900 ${Math.round(bs.r * 0.9)}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = ready ? '#fff' : 'rgba(230,230,240,0.5)'; ctx.shadowColor = def.col; ctx.shadowBlur = ready ? 12 + 6 * Math.sin(g.time * 7) : 0;
+      ctx.fillText(def.glyph, bs.x, bs.y + 1); ctx.shadowBlur = 0;
+    }
     // pause
     const bp = B.pause;
     ctx.fillStyle = 'rgba(14,20,50,0.4)'; ctx.strokeStyle = 'rgba(190,210,255,0.6)'; ctx.lineWidth = 2;
@@ -6254,7 +6840,15 @@ class Hud {
       this.glowText(l[1], W / 2 + 20, cy + 70 + i * 34, 22, '#fff', 'left', 800, 8, 2);
     });
     this.endRects = null;
-    const by = cy + 70 + lines.length * 34 + 16;
+    let by = cy + 70 + lines.length * 34 + 16;
+    // stardust earned this run
+    const aw = g.lastAward;
+    if (aw) {
+      this.glowText('星屑 +' + aw.total + '   ✦ ' + aw.balance, W / 2, by + 6, 22, '#ffd27a', 'center', 800, 12, 2);
+      const det = aw.items.map((it) => it[1] ? it[0] + ' +' + it[1] : it[0]).join('  ·  ');
+      this.glowText(det, W / 2, by + 32, 12, 'rgba(255,225,180,0.85)', 'center', 500, 4, 1);
+      by += 52;
+    }
     if (win) {
       // two buttons: continue into endless mode, or start over
       const bw = 210, bh = 46, gap = 20;
@@ -6265,13 +6859,162 @@ class Hud {
         this.endRects.push({ id, x: x * this.s, y: by * this.s, w: bw * this.s, h: bh * this.s });
       };
       this.endRects = [];
-      btn('endless', this.touch ? '继续：无尽模式' : '继续：无尽模式 [E]', W / 2 - bw - gap / 2, true);
-      btn('again', this.touch ? '再来一局' : '再来一局 [Enter]', W / 2 + gap / 2, false);
+      btn('endless', this.touch ? '继续：无尽模式' : '继续：无尽模式 [E]', W / 2 - bw * 1.5 - gap, true);
+      btn('again', this.touch ? '再来一局' : '再来一局 [Enter]', W / 2 - bw / 2, false);
+      btn('hangar', this.touch ? '机库' : '机库 [H]', W / 2 + bw / 2 + gap, false);
     } else {
       ctx.globalAlpha = 0.6 + 0.4 * Math.sin(performance.now() / 300);
       this.glowText((this.touch ? '轻触屏幕再来一局' : '点击或按 Enter 再来一局'), W / 2, by + 14, 18, CY, 'center', 700, 10, 4);
       ctx.globalAlpha = 1;
+      const bw = 180, bh = 40, x = W / 2 - bw / 2, y = by + 40;
+      ctx.fillStyle = 'rgba(40,24,8,0.55)'; this.rrect(x, y, bw, bh, 20); ctx.fill();
+      ctx.strokeStyle = AM; ctx.lineWidth = 1.6; this.rrect(x, y, bw, bh, 20); ctx.stroke();
+      this.glowText(this.touch ? '去机库' : '去机库 [H]', W / 2, y + bh / 2 + 1, 15, '#ffe2b0', 'center', 700, 6, 2);
+      this.endRects = [{ id: 'hangar', x: x * this.s, y: y * this.s, w: bw * this.s, h: bh * this.s }];
     }
+  }
+
+  /** desktop: the chassis skill next to the overdrive meter, with its cooldown */
+  drawSkillBadge(g, x, y) {
+    const t = g.tank, s = t.sk;
+    if (!s || t.dead || g.state !== 'play') return;
+    const ctx = this.ctx, def = SKILLS[s.id], ready = s.cd <= 0 && s.t <= 0 && !s.shell, r = 20;
+    ctx.fillStyle = 'rgba(8,10,30,0.72)'; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
+    ctx.strokeStyle = ready ? def.col : 'rgba(180,190,220,0.35)'; ctx.lineWidth = 2; ctx.shadowColor = def.col; ctx.shadowBlur = ready ? 12 + 5 * Math.sin(g.time * 7) : 0;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.stroke(); ctx.shadowBlur = 0;
+    if (!ready) { ctx.strokeStyle = def.col; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, r + 4, -Math.PI / 2, -Math.PI / 2 + (1 - s.cd / s.max) * 6.283); ctx.stroke(); }
+    this.glowText(def.glyph, x, y + 1, 19, ready ? '#fff' : 'rgba(220,220,235,0.5)', 'center', 900, ready ? 10 : 0);
+    this.glowText(def.name + ' [R]', x, y - r - 10, 11, ready ? def.col : 'rgba(200,205,225,0.6)', 'center', 700, 4, 1);
+  }
+
+  /** the hangar: chassis / opening weapon / paint, previewed on the live tank in the middle */
+  drawHangar(g) {
+    const ctx = this.ctx, W = this.w, H = this.h, h = g.hangar, m = g.meta;
+    if (!h) return;
+    const R = [], push = (kind, id, x, y, w, hh) => R.push({ kind, id, x: x * this.s, y: y * this.s, w: w * this.s, h: hh * this.s });
+    // side vignettes so the panels read over the scene
+    const lg = ctx.createLinearGradient(0, 0, W, 0);
+    lg.addColorStop(0, 'rgba(4,2,16,0.78)'); lg.addColorStop(0.33, 'rgba(4,2,16,0.15)'); lg.addColorStop(0.67, 'rgba(4,2,16,0.15)'); lg.addColorStop(1, 'rgba(4,2,16,0.78)');
+    ctx.fillStyle = lg; ctx.fillRect(0, 0, W, H);
+    this.glowText('HANGAR', 36, 30, 12, 'rgba(255,210,150,0.8)', 'left', 700, 4, 6);
+    this.glowText('机 库', 36, 58, 30, '#fff', 'left', 900, 16, 8);
+    this.glowText('✦ ' + m.dust, W - 34, 38, 26, '#ffd27a', 'right', 900, 14, 1);
+    this.glowText('星屑 · 每局结束时按表现获得', W - 34, 64, 12, 'rgba(255,220,170,0.75)', 'right', 500, 4, 1);
+
+    // tabs
+    const tabs = [['tank', '战车'], ['start', '起始武器'], ['skin', '涂装']];
+    let tx = 36;
+    for (const [id, label] of tabs) {
+      const on = h.tab === id, tw = label.length * 16 + 34;
+      ctx.fillStyle = on ? 'rgba(255,179,71,0.22)' : 'rgba(4,2,16,0.55)'; this.rrect(tx, 88, tw, 34, 17); ctx.fill();
+      ctx.strokeStyle = on ? AM : 'rgba(170,180,220,0.45)'; ctx.lineWidth = on ? 2 : 1; ctx.shadowColor = AM; ctx.shadowBlur = on ? 10 : 0;
+      this.rrect(tx, 88, tw, 34, 17); ctx.stroke(); ctx.shadowBlur = 0;
+      this.glowText(label, tx + tw / 2, 106, 15, on ? '#fff' : 'rgba(200,210,235,0.85)', 'center', 700, on ? 6 : 0, 3);
+      push('tab', id, tx, 88, tw, 34);
+      tx += tw + 10;
+    }
+
+    // list
+    const list = g.hangarList(h.tab), LW = Math.min(360, W * 0.29), lx = 36, ly = 140;
+    const status = (kind, id) => {
+      const own = m.owns(kind, id), on = kind === 'start' ? m.sel.start === id : m.sel[kind] === id;
+      if (on) return ['已装备', CY];
+      if (own) return ['已拥有', 'rgba(200,215,240,0.85)'];
+      const c = m.cost(kind, id);
+      return ['✦ ' + c, m.dust >= c ? '#ffd27a' : 'rgba(255,140,150,0.85)'];
+    };
+    const card = (i, x, y, w, hh, draw) => {
+      const focus = i === h.idx;
+      ctx.fillStyle = focus ? 'rgba(40,26,70,0.9)' : 'rgba(10,8,30,0.72)'; this.rrect(x, y, w, hh, 10); ctx.fill();
+      ctx.strokeStyle = focus ? AM : 'rgba(150,160,210,0.35)'; ctx.lineWidth = focus ? 2 : 1; ctx.shadowColor = AM; ctx.shadowBlur = focus ? 12 : 0;
+      this.rrect(x, y, w, hh, 10); ctx.stroke(); ctx.shadowBlur = 0;
+      draw(x, y, w, hh, focus);
+      push('item', i, x, y, w, hh);
+    };
+    if (h.tab === 'tank') {
+      list.forEach((id, i) => card(i, lx, ly + i * 84, LW, 74, (x, y, w, hh) => {
+        const d = TANKS[id], sk = SKILLS[d.skill], st = status('tank', id);
+        this.glowText(d.name, x + 16, y + 26, 22, '#fff', 'left', 900, 8, 4);
+        this.glowText(d.role + ' · ' + d.en, x + 16, y + 52, 12, 'rgba(190,205,235,0.85)', 'left', 600, 2, 2);
+        this.glowText(st[0], x + w - 14, y + 24, 14, st[1], 'right', 800, 6, 1);
+        this.glowText('技能 · ' + sk.name, x + w - 14, y + 52, 12, sk.col, 'right', 700, 4, 2);
+      }));
+    } else if (h.tab === 'skin') {
+      list.forEach((id, i) => card(i, lx, ly + i * 62, LW, 54, (x, y, w, hh) => {
+        const d = SKINS[id], st = status('skin', id);
+        const cols = [d.hull[1], d.hull[2], d.a1, d.a2];
+        cols.forEach((c, k) => { ctx.fillStyle = '#' + c.toString(16).padStart(6, '0'); ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = k >= 2 ? 8 : 0; ctx.beginPath(); ctx.arc(x + 22 + k * 17, y + hh / 2, 7, 0, 6.283); ctx.fill(); });
+        ctx.shadowBlur = 0;
+        this.glowText(d.name, x + 98, y + hh / 2 + 1, 18, '#fff', 'left', 800, 6, 4);
+        this.glowText(st[0], x + w - 14, y + hh / 2 + 1, 14, st[1], 'right', 800, 6, 1);
+      }));
+    } else {
+      const cw = (LW - 10) / 2;
+      list.forEach((id, i) => card(i, lx + (i % 2) * (cw + 10), ly + Math.floor(i / 2) * 60, cw, 52, (x, y, w, hh) => {
+        const d = DEFS[id], st = status('start', id), col = this.rgb(d.col);
+        this.glowText(d.glyph, x + 22, y + hh / 2 + 1, 20, col, 'center', 900, 8);
+        this.glowText(d.name, x + 42, y + 18, 13, '#fff', 'left', 700, 4, 1);
+        this.glowText(st[0], x + 42, y + 37, 12, st[1], 'left', 700, 4, 1);
+      }));
+    }
+
+    // detail panel
+    const PW = Math.min(390, W * 0.3), px = W - PW - 34, py = 140, id = list[h.idx];
+    ctx.fillStyle = 'rgba(10,8,30,0.8)'; this.rrect(px, py, PW, H - py - 110, 14); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,190,110,0.4)'; ctx.lineWidth = 1; this.rrect(px, py, PW, H - py - 110, 14); ctx.stroke();
+    let yy = py + 34;
+    const para = (text, size, col) => { ctx.font = `500 ${size}px ${FONT}`; for (const ln of this.wrap(text, PW - 40)) { this.glowText(ln, px + 20, yy, size, col, 'left', 500, 2, 1); yy += size + 7; } };
+    const kind = h.tab;
+    if (kind === 'tank') {
+      const d = TANKS[id], sk = SKILLS[d.skill];
+      this.glowText(d.name, px + 20, yy, 28, '#fff', 'left', 900, 12, 6);
+      this.glowText(d.role, px + PW - 20, yy + 2, 14, AM, 'right', 700, 6, 2); yy += 34;
+      para(d.desc, 13, 'rgba(215,222,245,0.9)'); yy += 4;
+      for (const [k, v] of Object.entries(d.bars)) {
+        this.glowText(k, px + 20, yy, 12, 'rgba(190,205,235,0.85)', 'left', 600, 2, 2);
+        for (let j = 0; j < 5; j++) { ctx.fillStyle = j < v ? CY : 'rgba(120,140,180,0.25)'; ctx.shadowColor = CY; ctx.shadowBlur = j < v ? 6 : 0; ctx.fillRect(px + 70 + j * 30, yy - 5, 26, 9); }
+        ctx.shadowBlur = 0; yy += 21;
+      }
+      yy += 6;
+      this.glowText('技能 · ' + sk.name, px + 20, yy, 17, sk.col, 'left', 800, 8, 3);
+      this.glowText('冷却 ' + sk.cd + 's', px + PW - 20, yy, 12, 'rgba(200,210,235,0.8)', 'right', 600, 2, 1); yy += 24;
+      para(sk.desc, 12, 'rgba(230,225,215,0.9)');
+    } else if (kind === 'skin') {
+      const d = SKINS[id];
+      this.glowText(d.name, px + 20, yy, 28, '#fff', 'left', 900, 12, 6); yy += 36;
+      para('涂装只改变外观：车体三色与两道霓虹饰条。所有战车通用。', 13, 'rgba(215,222,245,0.9)');
+      para('当前预览：' + TANKS[g.tank.type].name, 12, 'rgba(255,210,150,0.85)');
+    } else {
+      const d = DEFS[id];
+      this.glowText(d.name, px + 20, yy, 26, this.rgb(d.col), 'left', 900, 12, 4); yy += 34;
+      para(d.desc, 13, 'rgba(215,222,245,0.9)');
+      para('Lv1：' + d.stat(1), 12, 'rgba(255,210,150,0.85)'); yy += 4;
+      para('装备后，每局开局免费获得 Lv1 的这把武器，再进行开局三选一。同一时间只能装备一把；再点一次可卸下。', 12, 'rgba(190,205,235,0.8)');
+    }
+    // action buttons
+    const own = m.owns(kind, id), on = kind === 'start' ? m.sel.start === id : m.sel[kind] === id, cost = m.cost(kind, id);
+    const label = !own ? '解锁  ✦ ' + cost : on ? (kind === 'start' ? '卸下' : '已装备') : '装备';
+    const bY = H - 110 - 62, bW = kind === 'tank' ? (PW - 52) / 2 : PW - 40;
+    const btn = (x, w, text, col, act, enabled = true) => {
+      ctx.fillStyle = enabled ? 'rgba(60,36,10,0.75)' : 'rgba(20,20,40,0.6)'; this.rrect(x, bY, w, 44, 22); ctx.fill();
+      ctx.strokeStyle = enabled ? col : 'rgba(150,150,180,0.4)'; ctx.lineWidth = 2; ctx.shadowColor = col; ctx.shadowBlur = enabled ? 12 : 0; this.rrect(x, bY, w, 44, 22); ctx.stroke(); ctx.shadowBlur = 0;
+      this.glowText(text, x + w / 2, bY + 23, 15, enabled ? '#fff' : 'rgba(200,200,220,0.6)', 'center', 800, 6, 2);
+      push(act, id, x, bY, w, 44);
+    };
+    btn(px + 20, bW, label + (this.touch ? '' : ' [Enter]'), !own && m.dust < cost ? '#ff7a8a' : AM, 'act', !(on && kind !== 'start'));
+    if (kind === 'tank') btn(px + 32 + bW, bW, '演示技能' + (this.touch ? '' : ' [R]'), SKILLS[TANKS[id].skill].col, 'demo');
+    // back + message + key hints
+    ctx.fillStyle = 'rgba(4,2,16,0.6)'; this.rrect(36, H - 70, 130, 40, 20); ctx.fill();
+    ctx.strokeStyle = 'rgba(170,190,230,0.6)'; ctx.lineWidth = 1.5; this.rrect(36, H - 70, 130, 40, 20); ctx.stroke();
+    this.glowText(this.touch ? '返回' : '返回 [Esc]', 101, H - 49, 15, '#fff', 'center', 700, 4, 2);
+    push('back', null, 36, H - 70, 130, 40);
+    if (h.msgT > 0) {
+      ctx.globalAlpha = Math.min(1, h.msgT / 0.4);
+      this.glowText(h.msg, W / 2, H * 0.2, 22, h.msgCol, 'center', 800, 14, 3);
+      ctx.globalAlpha = 1;
+    }
+    if (!this.touch) this.glowText('← → 切换分类 · ↑ ↓ 选择 · Enter 解锁/装备 · R 演示技能 · Esc 返回', W / 2, H - 22, 12, 'rgba(190,205,235,0.75)', 'center', 500, 2, 1);
+    this.hRects = R;
   }
 }
 
@@ -6279,7 +7022,7 @@ return { Hud };
 })();
 
 // ---- audio/music.js
-__M[29] = (() => {
+__M[32] = (() => {
 /**
  * Original anime-style theme ("守夜炮 Theme"), fully synthesised.
  * D major, 160 BPM. Intro -> Verse (vi IV I V) -> Pre-chorus -> Chorus (royal road IV V iii vi), looping.
@@ -6427,12 +7170,12 @@ return { Music };
 })();
 
 // ---- audio/audio.js
-__M[28] = (() => {
+__M[31] = (() => {
 /**
  * Fully procedural audio (no sample files): layered cannon/explosion synthesis, generated convolution
  * reverb, stereo panning from world position, and an intensity-driven synthwave score.
  */
-const { Music } = __M[29];
+const { Music } = __M[32];
 const rr = (a, b) => a + Math.random() * (b - a);
 const NOTE = (n) => 440 * Math.pow(2, (n - 69) / 12);
 
@@ -6688,6 +7431,13 @@ class AudioEngine {
         this.tone(t, 2.2, { f0: 46, f1: 28, gain: 0.3 * g, pan: 0, a: 0.05 });
         break;
       }
+      case 'skill': {
+        // signature skill: a rising power chord whose root depends on the chassis, over a whoosh
+        const root = a.id === 'dome' ? 45 : a.id === 'spin' ? 57 : 52;
+        [0, 7, 12, 19].forEach((n, i) => this.tone(t + i * 0.035, 0.6, { f0: NOTE(root + n), f1: NOTE(root + n + 12), type: i < 2 ? 'sawtooth' : 'triangle', gain: 0.07, pan: 0, rev: 0.5 }));
+        this.noise(t, 0.5, { type: 'bandpass', f0: 400, f1: 4000, q: 1.2, gain: 0.14 });
+        break;
+      }
       case 'cardOpen': [523, 659, 784].forEach((f, i) => this.tone(t + i * 0.07, 0.25, { f0: f, type: 'triangle', gain: 0.09, pan: 0, rev: 0.3 })); break;
       case 'cardPick': [523, 659, 784, 1047].forEach((f, i) => this.tone(t + i * 0.05, 0.5, { f0: f, type: 'triangle', gain: 0.11, pan: 0, rev: 0.4 })); this.noise(t, 0.3, { type: 'highpass', f0: 4000, f1: 9000, gain: 0.08 }); break;
       default: break;
@@ -6732,7 +7482,7 @@ return { AudioEngine, NullAudio };
 })();
 
 // ---- ui/settings.js
-__M[30] = (() => {
+__M[33] = (() => {
 const KEY = 'nightwatch-flak-settings-v1';
 const DEFAULTS = { diff: 'normal', ctrl: null, fx: 1, shake: 1, bloom: 1, rays: 1, reduceFlash: null, numbers: true, volume: 0.8, music: 0.65, quality: 'auto' };
 
@@ -6796,11 +7546,11 @@ __M[0] = (() => {
 const { Renderer } = __M[1];
 const { Input } = __M[6];
 const { Game } = __M[8];
-const { Bot } = __M[26];
-const { Hud } = __M[27];
-const { AudioEngine } = __M[28];
-const { loadSettings, saveSettings, buildPanel } = __M[30];
-const { DEFS, ORDER } = __M[20];
+const { Bot } = __M[29];
+const { Hud } = __M[30];
+const { AudioEngine } = __M[31];
+const { loadSettings, saveSettings, buildPanel } = __M[33];
+const { DEFS, ORDER } = __M[22];
 const { clamp } = __M[7];
 
 const params = new URLSearchParams(location.search);
@@ -6863,6 +7613,9 @@ function parseLoadout() {
   const ids = a === 'all' ? ORDER.filter((id) => !DEFS[id].passive) : a.split(',').filter((id) => DEFS[id]);
   return ids.map((id) => [id, lv]);
 }
+if (params.get('tank')) game.tankOverride = params.get('tank');
+if (params.get('skin')) game.skinOverride = params.get('skin');
+if (params.has('tank') || params.has('skin')) game.startDemo();
 if (params.has('autostart')) game.startGame(params.get('seed') || 'shot', parseLoadout() || [['tesla', 1]]);
 
 function begin() {
@@ -6874,6 +7627,16 @@ function begin() {
     try { const el = document.documentElement; (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el); } catch (e) { /* not allowed */ }
     try { screen.orientation?.lock?.('landscape').catch(() => {}); } catch (e) { /* unsupported */ }
   }
+}
+function openHangar() { stopBot(); game.openHangar(); document.body.classList.remove('playing'); }
+function closeHangar() { game.closeHangar(); startBot(); }
+function hangarClick(r) {
+  if (!r) return;
+  if (r.kind === 'tab') game.hangarTab(r.id);
+  else if (r.kind === 'item') { if (game.hangar.idx === r.id) game.hangarAct(); else game.hangarFocus(r.id); }
+  else if (r.kind === 'act') game.hangarAct();
+  else if (r.kind === 'demo') game.hangarDemo();
+  else if (r.kind === 'back') closeHangar();
 }
 function setPaused(p) {
   if (p && game.state === 'play') { game.state = 'paused'; panel.style.display = 'block'; document.body.classList.remove('playing'); }
@@ -6887,7 +7650,19 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (e.code === 'KeyT' && !e.repeat && game.state !== 'title') { const o = ['manual', 'assist', 'auto']; settings.ctrl = o[(o.indexOf(settings.ctrl) + 1) % 3]; saveSettings(settings); game.fx.text(game.tank.x, game.tank.y + 150, { manual: '手动瞄准 · 手动开火', assist: '自动瞄准 · 手动开火', auto: '全自动' }[settings.ctrl], '#7af0ff', 22, 1.2); return; }
+  if (game.state === 'hangar') {
+    const tabs = ['tank', 'start', 'skin'], h = game.hangar, ti = tabs.indexOf(h.tab), wide = h.tab === 'start';
+    if (e.code === 'Escape' || e.code === 'Backspace') closeHangar();
+    else if (e.code === 'ArrowLeft' && !wide || e.code === 'KeyQ') game.hangarTab(tabs[(ti + 2) % 3]);
+    else if (e.code === 'ArrowRight' && !wide || e.code === 'Tab') { e.preventDefault(); game.hangarTab(tabs[(ti + 1) % 3]); }
+    else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') game.hangarFocus(h.idx + (e.code === 'ArrowRight' ? 1 : -1));
+    else if (e.code === 'ArrowUp' || e.code === 'ArrowDown') game.hangarFocus(h.idx + (e.code === 'ArrowDown' ? 1 : -1) * (wide ? 2 : 1));
+    else if (e.code === 'Enter' || e.code === 'Space') game.hangarAct();
+    else if (e.code === 'KeyR') game.hangarDemo();
+    return;
+  }
   if (e.code === 'Escape' || e.code === 'KeyP') { setPaused(game.state === 'play'); return; }
+  if (e.code === 'KeyH' && (game.state === 'title' || game.state === 'win' || (game.state === 'over' && game.overT > 1.5))) { openHangar(); return; }
   if (game.state === 'title' && !e.repeat && e.code !== 'F12') begin();
   else if (game.state === 'win' && e.code === 'KeyE') game.startEndless();
   else if ((game.state === 'over' && game.overT > 1.5) || game.state === 'win') { if (e.code === 'Enter' || e.code === 'Space') begin(); }
@@ -6895,8 +7670,14 @@ addEventListener('keydown', (e) => {
 input.onPointer = (e) => {
   audio.init();
   if (panel.contains(e.target)) return;
-  if (game.state === 'title') { const d = hud.hitDiff(e.clientX, e.clientY); if (d) { settings.diff = d; saveSettings(settings); return; } begin(); }
-  else if (game.state === 'win') { if (hud.hitEnd(e.clientX, e.clientY) === 'endless') { game.startEndless(); document.body.classList.add('playing'); } else begin(); }
+  if (game.state === 'hangar') { hangarClick(hud.hitHangar(e.clientX, e.clientY)); return; }
+  if (game.state === 'title') {
+    if (hud.hitTitle(e.clientX, e.clientY) === 'hangar') { openHangar(); return; }
+    const d = hud.hitDiff(e.clientX, e.clientY); if (d) { settings.diff = d; saveSettings(settings); return; }
+    begin();
+  }
+  else if (game.state === 'win') { const b = hud.hitEnd(e.clientX, e.clientY); if (b === 'endless') { game.startEndless(); document.body.classList.add('playing'); } else if (b === 'hangar') openHangar(); else begin(); }
+  else if (game.state === 'over' && game.overT > 1.5 && hud.hitEnd(e.clientX, e.clientY) === 'hangar') openHangar();
   else if (game.state === 'pick') { const i = hud.hitCard(e.clientX, e.clientY); if (i >= 0) game.choose(i); }
   else if ((game.state === 'over' && game.overT > 1.5) || game.state === 'win') begin();
 };
@@ -6980,7 +7761,7 @@ window.__game = {
     mk('bomber', -230, 330, 1); mk('scout', 330, 250, -1); mk('diver', 60, 400, 1);
   },
   give(id, lv = 1) { for (let i = 0; i < lv; i++) game.arms.add(id); },
-  begin, startBot, stopBot,
+  begin, startBot, stopBot, openHangar, closeHangar,
 };
 
 return {  };

@@ -12,6 +12,9 @@ import { Gunner } from './gunner.js';
 import { Night } from './night.js';
 import { Airship } from './boss.js';
 import { Weather } from './weather.js';
+import { drawSkill, skillLights } from './skills.js';
+import { Meta } from '../meta.js';
+import { TANKS, SKINS, TANK_ORDER, SKIN_ORDER, START_ORDER } from '../data/tanks.js';
 import { PT } from '../gfx/particles.js';
 import { C } from '../data/palette.js';
 import { SH } from '../gfx/shapes.js';
@@ -61,6 +64,8 @@ export class Game {
     this.gunner = new Gunner();
     this.autoOn = false;
     this.offer = null; this.pickT = 0;
+    this.meta = new Meta();
+    this.tankOverride = null; this.skinOverride = null; // test / URL overrides
     this.startDemo();
   }
 
@@ -81,7 +86,9 @@ export class Game {
     this.arms = new Arsenal(this);
     this.night = new Night();
     this.weather = new Weather();
+    this.tankType = this.tankOverride || this.meta.sel.tank; this.tankSkin = this.skinOverride || this.meta.sel.skin;
     this.tank = new Tank(this);
+    this.bossKills = 0; this.metaBase = null; this.lastAward = null; this.awardState = 'none'; this.startWeapon = null;
     this.camera.x = this.tank.x; this.camera.y = this.tank.y + 120;
     this.wave = { n: 0, state: 'idle', t: 0, events: [], idx: 0, prog: 0 };
     this.skyPhase = 0.04;
@@ -91,7 +98,12 @@ export class Game {
   startGame(seed, loadout) {
     this.reset(seed || ('run' + Math.floor(Math.random() * 1e6)));
     if (loadout) { for (const [id, lv] of loadout) for (let i = 0; i < lv; i++) this.arms.add(id); this.state = 'play'; this.startWave(1); }
-    else { this.state = 'pick'; this.pickStart = true; this.openPick(); }
+    else {
+      // the opening weapon bought in the hangar comes free, before the first pick
+      const st = this.meta.sel.start;
+      if (st && DEFS[st]) { this.arms.add(st); this.startWeapon = st; }
+      this.state = 'pick'; this.pickStart = true; this.openPick();
+    }
   }
 
   /** attract mode: a random showy loadout fights the first waves behind the title */
@@ -237,9 +249,17 @@ export class Game {
     const o = offer.find((x) => x.evo) || offer.find((x) => !DEFS[x.id].passive) || offer[0];
     if (o && o.evo) this.arms.by[o.id].evo = true; else if (o) this.arms.add(o.id);
   }
+  /** pay out stardust once per run segment (a win, then again when an endless run ends) */
+  _award(win) {
+    const key = win ? 'win' : 'over';
+    if (this.awardState === key || this.bot) return;
+    this.awardState = key;
+    this.lastAward = this.meta.award(this, win);
+  }
   _win() {
     this.wave.state = 'idle';
     this.state = 'win';
+    this._award(true);
     this.banner = { text: '黎明', sub: '你守住了 ' + this.town.litCount + ' 盏灯火', t: 0, life: 99 };
     this.fx.pulse(0.2, 0.004, 0.1);
   }
@@ -283,21 +303,21 @@ export class Game {
     if (wi.t <= 0) { wi.t = 7 + Math.random() * 7; wi.target = (Math.random() * 2 - 1) * (0.35 + 0.65 * Math.min(1, this.wave.n / 6)); }
     wi.v = damp(wi.v, wi.target, 0.5, dtW);
 
-    const playing = this.state === 'play' || this.state === 'title' || this.state === 'win' || this.state === 'over';
+    const playing = this.state === 'play' || this.state === 'title' || this.state === 'win' || this.state === 'over' || this.state === 'hangar';
     if (playing) {
       this.time += dtW;
-      const tinp = this.state === 'over' ? NO_INPUT : inp;
+      const tinp = this.state === 'over' ? NO_INPUT : this.state === 'hangar' ? this._hangarInput() : inp;
       this.weather.update(this, dtW);
       this.tank.update(this, dtW, tinp);
       this.night.update(this, dtS);
-      if (this.state !== 'over') this.arms.update(dtS);
+      if (this.state !== 'over' && this.state !== 'hangar') this.arms.update(dtS);
       updateShells(this, dtS); updateTracers(this, dtS); updateMissiles(this, dtS); updateClouds(this, dtS);
       updateEnemies(this, dtE); updateEnemyShots(this, dtE);
       if (this.boss) { this.boss.update(this, dtE); if (this.boss.state === 'dead') this.boss = null; }
       this.town.update(this, dtS);
       fx.tickWorld(dtS);
       this.fxDt += dtS;
-      if (this.state !== 'over') this._updateWave(dtW);
+      if (this.state !== 'over' && this.state !== 'hangar') this._updateWave(dtW);
       // combo
       const c = this.combo;
       c.t -= dtW; if (c.t <= 0 && c.n > 0) c.n = 0;
@@ -311,6 +331,7 @@ export class Game {
       if (this.state === 'play' || this.state === 'title') {
         if (this.tank.dead) { this.state = this.state === 'title' ? 'title' : 'over'; this.overT = 0; }
         if (this.town.litCount === 0 && this.state === 'play') { this.state = 'over'; this.overT = 0; this.banner = { text: '灯火尽灭', sub: '', t: 0, life: 99 }; }
+        if (this.state === 'over') this._award(false);
       }
       if (this.state === 'over') this.overT += dt;
       if (this.state === 'title' && (this.tank.dead || this.town.litCount === 0)) {
@@ -324,18 +345,93 @@ export class Game {
     // camera
     const t = this.tank;
     const lead = clamp((t.aimX - t.x) * 0.22, -150, 150);
-    const tx = t.x + lead + (t.vx * 0.35);
+    const hang = this.state === 'hangar';
+    const tx = hang ? t.x : t.x + lead + (t.vx * 0.35);
     const hw = cam.halfW;
-    cam.x = clamp(damp(cam.x, tx, 6, dt), hw, this.terrain.W - hw);
-    cam.y = damp(cam.y, t.y * 0.8 + this.terrain.heightAt(t.x) * 0.2 + 200, 3, dt);
+    cam.x = clamp(damp(cam.x, tx, hang ? 4 : 6, dt), hw, this.terrain.W - hw);
+    cam.y = damp(cam.y, hang ? t.y + 120 : t.y * 0.8 + this.terrain.heightAt(t.x) * 0.2 + 200, 3, dt);
 
     // sky
     let target;
     if (this.state === 'win') target = 1;
+    else if (this.state === 'hangar') target = 0.16;
     else if (this.state === 'title' && !this.bot?.active) target = 0.06;
     else if (this.endless) target = 0.36 + 0.22 * (0.5 - 0.5 * Math.cos((this.wave.n - WAVES) * 1.3)); // endless: always somewhere in the night
     else target = clamp(((this.wave.n || 1) - 1 + (this.wave.prog || 0) * 0.85) / WAVES, 0, 0.98);
     this.skyPhase = damp(this.skyPhase, target, 0.6, dt);
+  }
+
+  // ---- hangar: spend stardust, preview chassis and paint on the live tank ------------------------
+  openHangar() {
+    this.startDemo();
+    this.arms = new Arsenal(this);
+    this.enemies.length = 0; this.wave.state = 'idle'; this.banner = null; this.narr = null;
+    this.weather.set('clear');
+    this.state = 'hangar';
+    this.hangar = { tab: 'tank', idx: Math.max(0, TANK_ORDER.indexOf(this.meta.sel.tank)), msg: '', msgCol: '#fff', msgT: 0, demo: false };
+    this.camera.x = this.tank.x; this.camera.y = this.tank.y + 120;
+  }
+  closeHangar() { this.hangar = null; this.startDemo(); }
+  hangarList(tab) { return tab === 'tank' ? TANK_ORDER : tab === 'skin' ? SKIN_ORDER : START_ORDER; }
+  hangarTab(tab) {
+    const h = this.hangar; if (!h) return;
+    h.tab = tab;
+    const cur = tab === 'start' ? this.meta.sel.start : this.meta.sel[tab];
+    h.idx = Math.max(0, this.hangarList(tab).indexOf(cur));
+    this._hangarPreview();
+  }
+  hangarFocus(i) {
+    const h = this.hangar; if (!h) return;
+    const n = this.hangarList(h.tab).length;
+    h.idx = (i + n) % n;
+    this._hangarPreview();
+  }
+  /** the focused chassis / paint goes on the tank right away, owned or not */
+  _hangarPreview() {
+    const h = this.hangar, id = this.hangarList(h.tab)[h.idx];
+    const type = h.tab === 'tank' ? id : (h.previewType || this.meta.sel.tank);
+    const skin = h.tab === 'skin' ? id : this.meta.sel.skin;
+    if (h.tab === 'tank') h.previewType = id;
+    if (type !== this.tank.type || skin !== this.tankSkin) {
+      const x = this.tank.x;
+      this.tankType = type; this.tankSkin = skin;
+      this.tank = new Tank(this);
+      this.tank.x = x; this.tank.y = this.terrain.heightAt(x);
+      this.fx.ring(x, this.tank.y + 40, 10, 160, 3, 0.4, [0.5, 0.9, 1], 2.2);
+      this.sfx('cardOpen', x, {});
+    }
+  }
+  hangarAct() {
+    const h = this.hangar; if (!h) return;
+    const kind = h.tab, id = this.hangarList(kind)[h.idx], m = this.meta, t = this.tank;
+    const name = kind === 'tank' ? TANKS[id].name : kind === 'skin' ? SKINS[id].name : DEFS[id].name;
+    if (m.owns(kind, id)) {
+      m.select(kind, id);
+      const on = kind === 'start' ? m.sel.start === id : true;
+      h.msg = on ? '已装备 · ' + name : '已卸下起始武器'; h.msgCol = '#7af0ff';
+      this.sfx('cardPick', t.x, {});
+    } else if (m.buy(kind, id)) {
+      h.msg = '解锁并装备 · ' + name; h.msgCol = '#ffd27a';
+      this.fx.ring(t.x, t.y + 50, 10, 260, 5, 0.6, [1, 0.8, 0.4], 3);
+      this.fx.light(t.x, t.y + 80, 80, 420, [1, 0.8, 0.45], 5, 0.6);
+      this.sfx('cardPick', t.x, {});
+    } else {
+      h.msg = '星屑不足 · 还差 ' + (m.cost(kind, id) - m.dust); h.msgCol = '#ff7a8a';
+      this.sfx('overheat', t.x, {});
+    }
+    h.msgT = 2.4;
+    if (kind === 'tank' && m.sel.tank === id) h.previewType = id;
+  }
+  /** fire the previewed chassis's signature skill at the empty sky */
+  hangarDemo() {
+    const h = this.hangar; if (!h || !this.tank.sk) return;
+    if (this.tank.sk.t > 0 || this.tank.sk.shell) return;
+    this.tank.sk.cd = 0; h.demo = true;
+  }
+  _hangarInput() {
+    const h = this.hangar, cam = this.camera, demo = !!(h && h.demo);
+    if (h) { h.demo = false; h.msgT = Math.max(0, h.msgT - 1 / 60); }
+    return { axis: 0, left: false, right: false, fire: false, mg: false, jump: false, missile: false, overdrive: false, skill: demo, aimX: cam.cssW * 0.5, aimY: cam.cssH * 0.16 };
   }
 
   /** step GPU particles for the sim time accumulated since the last draw (used when stepping headless) */
@@ -352,7 +448,7 @@ export class Game {
   draw(realDt) {
     const fx = this.fx, cam = this.camera, r = this.r;
     const zoom = 1 + fx.zoomPunch * 0.04;
-    cam.halfH = 470 / zoom;
+    cam.halfH = (this.state === 'hangar' ? 290 : 470) / zoom;
     cam.halfW = cam.halfH * (cam.cssW / cam.cssH);
     const shake = fx.shakeOffset();
     const sky = computeSky(this.skyPhase);
@@ -365,6 +461,7 @@ export class Game {
     this.props.draw(this, L0, LA, false);
     this.tank.draw(this, L0, LA);
     this.night.draw(this, L0, LA);
+    drawSkill(this, L0, LA);
     if (this.boss) this.boss.draw(this, L0, LA);
     drawEnemies(this, L0, LA);
     drawShots(this, L0, L1, LA);
@@ -384,6 +481,7 @@ export class Game {
     this.night.lights(this, persistent);
     this.arms.lights(persistent);
     this.weather.lights(this, persistent);
+    skillLights(this, persistent);
     const t = this.tank;
     persistent.push({ x: t.x, y: t.y - 14, z: 26, r: 170, col: [0.3, 0.85, 1.0], i: 0.65 + this.combo.odBlend * 1.8 });
     const lightCount = fx.packLights(cam, persistent, this.lp, this.lc);

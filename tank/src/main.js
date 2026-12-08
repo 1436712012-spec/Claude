@@ -68,6 +68,9 @@ function parseLoadout() {
   const ids = a === 'all' ? ORDER.filter((id) => !DEFS[id].passive) : a.split(',').filter((id) => DEFS[id]);
   return ids.map((id) => [id, lv]);
 }
+if (params.get('tank')) game.tankOverride = params.get('tank');
+if (params.get('skin')) game.skinOverride = params.get('skin');
+if (params.has('tank') || params.has('skin')) game.startDemo();
 if (params.has('autostart')) game.startGame(params.get('seed') || 'shot', parseLoadout() || [['tesla', 1]]);
 
 function begin() {
@@ -79,6 +82,16 @@ function begin() {
     try { const el = document.documentElement; (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el); } catch (e) { /* not allowed */ }
     try { screen.orientation?.lock?.('landscape').catch(() => {}); } catch (e) { /* unsupported */ }
   }
+}
+function openHangar() { stopBot(); game.openHangar(); document.body.classList.remove('playing'); }
+function closeHangar() { game.closeHangar(); startBot(); }
+function hangarClick(r) {
+  if (!r) return;
+  if (r.kind === 'tab') game.hangarTab(r.id);
+  else if (r.kind === 'item') { if (game.hangar.idx === r.id) game.hangarAct(); else game.hangarFocus(r.id); }
+  else if (r.kind === 'act') game.hangarAct();
+  else if (r.kind === 'demo') game.hangarDemo();
+  else if (r.kind === 'back') closeHangar();
 }
 function setPaused(p) {
   if (p && game.state === 'play') { game.state = 'paused'; panel.style.display = 'block'; document.body.classList.remove('playing'); }
@@ -92,7 +105,19 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (e.code === 'KeyT' && !e.repeat && game.state !== 'title') { const o = ['manual', 'assist', 'auto']; settings.ctrl = o[(o.indexOf(settings.ctrl) + 1) % 3]; saveSettings(settings); game.fx.text(game.tank.x, game.tank.y + 150, { manual: '手动瞄准 · 手动开火', assist: '自动瞄准 · 手动开火', auto: '全自动' }[settings.ctrl], '#7af0ff', 22, 1.2); return; }
+  if (game.state === 'hangar') {
+    const tabs = ['tank', 'start', 'skin'], h = game.hangar, ti = tabs.indexOf(h.tab), wide = h.tab === 'start';
+    if (e.code === 'Escape' || e.code === 'Backspace') closeHangar();
+    else if (e.code === 'ArrowLeft' && !wide || e.code === 'KeyQ') game.hangarTab(tabs[(ti + 2) % 3]);
+    else if (e.code === 'ArrowRight' && !wide || e.code === 'Tab') { e.preventDefault(); game.hangarTab(tabs[(ti + 1) % 3]); }
+    else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') game.hangarFocus(h.idx + (e.code === 'ArrowRight' ? 1 : -1));
+    else if (e.code === 'ArrowUp' || e.code === 'ArrowDown') game.hangarFocus(h.idx + (e.code === 'ArrowDown' ? 1 : -1) * (wide ? 2 : 1));
+    else if (e.code === 'Enter' || e.code === 'Space') game.hangarAct();
+    else if (e.code === 'KeyR') game.hangarDemo();
+    return;
+  }
   if (e.code === 'Escape' || e.code === 'KeyP') { setPaused(game.state === 'play'); return; }
+  if (e.code === 'KeyH' && (game.state === 'title' || game.state === 'win' || (game.state === 'over' && game.overT > 1.5))) { openHangar(); return; }
   if (game.state === 'title' && !e.repeat && e.code !== 'F12') begin();
   else if (game.state === 'win' && e.code === 'KeyE') game.startEndless();
   else if ((game.state === 'over' && game.overT > 1.5) || game.state === 'win') { if (e.code === 'Enter' || e.code === 'Space') begin(); }
@@ -100,8 +125,14 @@ addEventListener('keydown', (e) => {
 input.onPointer = (e) => {
   audio.init();
   if (panel.contains(e.target)) return;
-  if (game.state === 'title') { const d = hud.hitDiff(e.clientX, e.clientY); if (d) { settings.diff = d; saveSettings(settings); return; } begin(); }
-  else if (game.state === 'win') { if (hud.hitEnd(e.clientX, e.clientY) === 'endless') { game.startEndless(); document.body.classList.add('playing'); } else begin(); }
+  if (game.state === 'hangar') { hangarClick(hud.hitHangar(e.clientX, e.clientY)); return; }
+  if (game.state === 'title') {
+    if (hud.hitTitle(e.clientX, e.clientY) === 'hangar') { openHangar(); return; }
+    const d = hud.hitDiff(e.clientX, e.clientY); if (d) { settings.diff = d; saveSettings(settings); return; }
+    begin();
+  }
+  else if (game.state === 'win') { const b = hud.hitEnd(e.clientX, e.clientY); if (b === 'endless') { game.startEndless(); document.body.classList.add('playing'); } else if (b === 'hangar') openHangar(); else begin(); }
+  else if (game.state === 'over' && game.overT > 1.5 && hud.hitEnd(e.clientX, e.clientY) === 'hangar') openHangar();
   else if (game.state === 'pick') { const i = hud.hitCard(e.clientX, e.clientY); if (i >= 0) game.choose(i); }
   else if ((game.state === 'over' && game.overT > 1.5) || game.state === 'win') begin();
 };
@@ -185,5 +216,5 @@ window.__game = {
     mk('bomber', -230, 330, 1); mk('scout', 330, 250, -1); mk('diver', 60, 400, 1);
   },
   give(id, lv = 1) { for (let i = 0; i < lv; i++) game.arms.add(id); },
-  begin, startBot, stopBot,
+  begin, startBot, stopBot, openHangar, closeHangar,
 };

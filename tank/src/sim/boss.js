@@ -157,7 +157,7 @@ export class Airship {
       T.crater(this.x, 160, 50); T.crater(this.x - 220, 90, 30); T.crater(this.x + 220, 90, 30);
       fx.slow(0.8, 0.25); fx.stop(12); fx.addTrauma(1);
       fx.text(this.x, gy + 260, '夜鲸号 击沉', '#ffd27a', 44, 2.6);
-      w.score += 5000;
+      w.score += 5000; w.bossKills = (w.bossKills || 0) + 1;
       w.town.blast(w, this.x, gy, 220, 40);
       const d = Math.abs(w.tank.x - this.x);
       if (d < 300) hurtTank(w, 30 * (1 - d / 300), w.tank.x, w.tank.y + 40);

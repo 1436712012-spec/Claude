@@ -171,10 +171,11 @@ export class Fx {
     this.addTrauma(0.2 * size + (o.trauma || 0));
     this.pulse(0.035 * size, 0.0025 * size, 0.02 * size);
   }
-  flakBurst(x, y, R, tier, plasma = false) {
+  /** b scales the light output, for bursts that arrive in clusters (the dome's seven sub-bursts) */
+  flakBurst(x, y, R, tier, plasma = false, b = 1) {
     const P = this.P, k = this.k;
     const col = plasma ? C.plasma : [1.0, 0.62, 0.2];
-    const ns = Math.round((90 + tier * 40) * k);
+    const ns = Math.round((90 + tier * 40) * k * (0.5 + 0.5 * b));
     for (let i = 0; i < ns; i++) {
       const a = rr(0, TAU), sp = rr(250, 760) * (0.6 + R / 160);
       P.emit(x, y, Math.cos(a) * sp, Math.sin(a) * sp, rr(0.4, 1.1), rr(1.8, 3.0), PT.SPARK, col[0], col[1], col[2]);
@@ -183,9 +184,9 @@ export class Fx {
       const a = rr(0, TAU), sp = rr(30, 150);
       P.emit(x, y, Math.cos(a) * sp, Math.sin(a) * sp, rr(1.4, 2.4), rr(R * 0.35, R * 0.6), PT.SMOKE, 0.09, 0.06, 0.12, true);
     }
-    this.glow(x, y, R * 0.65, 0.14, plasma ? [0.5, 0.95, 1] : [1, 0.85, 0.55], 7);
-    this.ring(x, y, 8, R * 1.15, 3.5, 0.34, col, 3.6);
-    this.light(x, y, 80, R * 3.2, col, 7 + tier * 1.5, 0.4);
+    this.glow(x, y, R * 0.65, 0.14, plasma ? [0.5, 0.95, 1] : [1, 0.85, 0.55], 7 * b);
+    this.ring(x, y, 8, R * 1.15, 3.5, 0.34, col, 3.6 * (0.4 + 0.6 * b));
+    this.light(x, y, 80, R * 3.2, col, (7 + tier * 1.5) * b, 0.4);
     this.shock(x, y, R * 1.8, 0.02 + tier * 0.004, 0.4);
     this.addTrauma(0.1 + tier * 0.06);
     this.pulse(0.04 + tier * 0.015, 0.0018);
