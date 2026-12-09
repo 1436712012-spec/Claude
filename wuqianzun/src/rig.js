@@ -88,6 +88,8 @@ export function figurePrims(S, opt = {}) {
     rc(P['shoulder' + sd], P['elbow' + sd], 0.082, 0.066, 0.035, F, 0.0012, 0.06);
     rc(P['elbow' + sd], P['wrist' + sd], 0.066, 0.054, 0.03, F, 0.001, 0.055);
     rc(loc('wrist' + sd, 0, -0.02, 0), loc('hand' + sd, 0, 0.02, 0.012), 0.052, 0.044, 0.02, MAT.glove);
+    const tx = sd === 'L' ? -1 : 1;                                       // the thumb sits on the inside of the hand
+    rc(loc('wrist' + sd, 0.03 * tx, -0.06, 0.035), loc('wrist' + sd, 0.045 * tx, -0.12, 0.07), 0.026, 0.021, 0.015, MAT.glove);
     rc(P['hip' + sd], P['knee' + sd], 0.106, 0.08, 0.05, F, 0.0012, 0.07);
     rc(P['knee' + sd], loc('ankle' + sd, 0, 0.05, 0), 0.078, 0.066, 0.035, F, 0.001, 0.065);
     rc(loc('ankle' + sd, 0, 0.02, -0.02), loc('toe' + sd, 0, 0.01, 0), 0.07, 0.055, 0.03, MAT.glove);
@@ -97,6 +99,10 @@ export function figurePrims(S, opt = {}) {
   box(loc('chest', 0, -0.06, -0.175), [0.15, 0.2, 0.065], 0.035, cq, MAT.pack);
   if (opt.battery !== false) box(loc('chest', 0, -0.13, -0.245), [0.055, 0.075, 0.022], 0.012, cq, opt.coldBattery ? MAT.pack : MAT.battery);
   else box(loc('chest', 0, -0.13, -0.236), [0.058, 0.078, 0.012], 0.006, cq, MAT.pack); // empty slot
+  // a battery that is not in a pack: held in a hand (opt.held = 'L' | 'R'), still warm
+  if (opt.held) box(heldPos(S, opt.held), [0.055, 0.075, 0.022], 0.012, Q['hand' + opt.held], MAT.battery);
+  // the escort's chest pocket, front left: where the battery goes, and where his left hand stays
+  if (opt.pocket) box(loc('chest', 0.085, 0.02, 0.118), [0.07, 0.08, 0.026], 0.014, cq, MAT.pack);
   if (opt.ice) {
     const c = opt.ice.hand ? new THREE.Vector3(0, -0.02, 0.06).applyMatrix4(W['hand' + opt.ice.hand])
                            : P.handL.clone().add(P.handR).multiplyScalar(0.5).add(new THREE.Vector3(0, 0.08 * s, 0));
@@ -105,8 +111,20 @@ export function figurePrims(S, opt = {}) {
   return out;
 }
 
-export function batteryPos(S) {
+// where a held battery sits: in the palm, a little forward of the hand bone
+export function heldPos(S, hand) { return new THREE.Vector3(0, -0.035, 0.05).applyMatrix4(S.W['hand' + hand]); }
+export function pocketPos(S) { return new THREE.Vector3(0.085, 0.02, 0.15).applyMatrix4(S.W.chest); }
+// where this figure's warmth is, if it has any: in the hand, in the pocket, or in the pack
+export function batteryPos(S, opt = {}) {
+  if (opt.held) return heldPos(S, opt.held);
+  if (opt.pocketed) return pocketPos(S);
   return new THREE.Vector3(0, -0.13, -0.27).applyMatrix4(S.W.chest);
+}
+// how warm that light is: a battery in the open glows; one in a pocket only leaks round the hand that covers it
+export function batteryGlow(opt = {}) {
+  if (opt.held) return opt.glow ?? 0.9;
+  if (opt.pocketed) return opt.glow ?? 0.12;
+  return (opt.battery === false || opt.coldBattery) ? 0 : (opt.glow ?? 0.3);
 }
 
 // Pack figures into a float texture + per-figure bounds/ranges.
@@ -135,3 +153,10 @@ export function packFigures(figs) {
   while (bounds.length < 4) { bounds.push(new THREE.Vector4(0, -100, 0, 0)); ranges.push(new THREE.Vector4(0, 0, 0, 0)); }
   return { tex, bounds, ranges, count: figs.length };
 }
+
+// a loose prop that belongs to nobody (the ice in flight): one rounded box, posed in world space
+export function propPrims({ pos, half, rot = [0, 0, 0], mat = MAT.ice, noise = 0.03 }) {
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot));
+  return [[pos[0], pos[1], pos[2], 0, half[0], half[1], half[2], 0.025, 0, mat, 1, noise, q.x, q.y, q.z, q.w]];
+}
+

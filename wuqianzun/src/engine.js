@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { MARCH_VS, MARCH_FS } from './glsl/march.js';
 import { QUAD_VS, BRIGHT_FS, BLUR_FS, STYLE_FS } from './glsl/styles.js';
-import { solve, figurePrims, packFigures, batteryPos } from './rig.js';
+import { solve, figurePrims, packFigures, batteryPos, batteryGlow, propPrims } from './rig.js';
 import { CENTRE } from './glsl/world.js';
 
 // vertical field of view for a spherical lens on a 2.39:1 Super 35 extraction (10.4 mm tall)
@@ -32,7 +32,7 @@ export function createEngine({ canvas, W, H, gs = 0.5 }) {
     uMask: { value: [far4(), far4(), far4(), far4(), far4(), far4()] }, uClear: { value: new THREE.Vector4(0, -1, 0, -1) },
     uLampPos: { value: V3() }, uLampDir: { value: V3() }, uLampCol: { value: V3() },
     uSunDir: { value: V3() }, uTime: { value: 0 }, uColFront: { value: 0 }, uSkyY: { value: 2.6 },
-    uScene: { value: new THREE.Vector4(1, 1, 0, 0) }, uGateZ: { value: -1e4 }, uShoreZ: { value: 1e4 },
+    uScene: { value: new THREE.Vector4(1, 1, 0, 0) }, uGateZ: { value: -1e4 }, uShoreZ: { value: 1e4 }, uRaise: { value: -1 },
   });
   const rtG = new THREE.WebGLRenderTarget(GW, GH, { count: 2, type: THREE.FloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
   const q = (d) => new THREE.WebGLRenderTarget(Math.round(W / d), Math.round(H / d), { type: THREE.HalfFloatType, depthBuffer: false });
@@ -81,6 +81,7 @@ export function createEngine({ canvas, W, H, gs = 0.5 }) {
 
     // figures
     const figs = (st.figs || []).slice(0, 4).map((f) => { const S = solve(f.pose); return { S, prims: figurePrims(S, f.opt || {}), opt: f.opt || {} }; });
+    for (const pr of st.props || []) if (figs.length < 4) figs.push({ S: null, prims: propPrims(pr), opt: {} });   // loose props take a free slot
     const mu = march.u;
     if (figs.length) {
       const pk = packFigures(figs);
@@ -90,10 +91,10 @@ export function createEngine({ canvas, W, H, gs = 0.5 }) {
     } else mu.uNumFig.value = 0;
     for (let i = 0; i < 4; i++) {
       const f = figs[i];
-      if (!f) { mu.uHead.value[i].set(0, -100, 0, 0); mu.uHeadF.value[i].set(0, 0, 1, 0); mu.uBatt.value[i].set(0, 0, 0, 0); continue; }
+      if (!f || !f.S) { mu.uHead.value[i].set(0, -100, 0, 0); mu.uHeadF.value[i].set(0, 0, 1, 0); mu.uBatt.value[i].set(0, 0, 0, 0); continue; }
       const h = f.S.P.head; mu.uHead.value[i].set(h.x, h.y, h.z, f.opt.scratch ? 1 : 0);
       const d = new THREE.Vector3(0, 0, 1).applyQuaternion(f.S.Q.head); mu.uHeadF.value[i].set(d.x, d.y, d.z, f.opt.crack || 0);
-      const bp = batteryPos(f.S); mu.uBatt.value[i].set(bp.x, bp.y, bp.z, (f.opt.battery === false || f.opt.coldBattery) ? 0 : (f.opt.glow ?? 0.3));
+      const bp = batteryPos(f.S, f.opt); mu.uBatt.value[i].set(bp.x, bp.y, bp.z, batteryGlow(f.opt));
     }
     const masks = st.masks || [];
     for (let i = 0; i < 6; i++) { const m = masks[i]; if (m) mu.uMask.value[i].set(m[0], m[1], 0, 0); else mu.uMask.value[i].set(9999, 9999, 0, 0); }
@@ -102,7 +103,7 @@ export function createEngine({ canvas, W, H, gs = 0.5 }) {
     mu.uLampPos.value.set(...L.pos); mu.uLampDir.value.set(...L.target).sub(mu.uLampPos.value).normalize(); mu.uLampCol.value.set(...(L.col || [0.82, 0.9, 1.0]));
     mu.uSunDir.value.set(...st.sunDir).normalize();
     mu.uTime.value = st.time || 0; mu.uColFront.value = st.colFront ?? 10.8; mu.uSkyY.value = st.skyY ?? 2.6;
-    mu.uScene.value.set(...(st.scene || [1, 1, 0, 0])); mu.uGateZ.value = st.gateZ ?? -1e4; mu.uShoreZ.value = st.shoreZ ?? 1e4;
+    mu.uScene.value.set(...(st.scene || [1, 1, 0, 0])); mu.uGateZ.value = st.gateZ ?? -1e4; mu.uShoreZ.value = st.shoreZ ?? 1e4; mu.uRaise.value = st.raise ?? -1;
 
     const su = style.u;
     su.uStyle.value = st.style ?? 3; su.uTime.value = st.time || 0;
@@ -110,7 +111,7 @@ export function createEngine({ canvas, W, H, gs = 0.5 }) {
     su.uCentre.value = mu.uScene.value.z; su.uGateZ.value = mu.uGateZ.value;
     su.uDoorUV.value.copy(toUV(new THREE.Vector3(0, CENTRE.doorH * 0.5, mu.uGateZ.value)));
     su.uSunUV.value.copy(toUV(camObj.position.clone().add(mu.uSunDir.value.clone().multiplyScalar(500))));
-    const fp = st.focus ?? (figs[0] ? camObj.position.distanceTo(figs[0].S.P.chest) : 10);
+    const fp = st.focus ?? (figs[0] && figs[0].S ? camObj.position.distanceTo(figs[0].S.P.chest) : 10);
     su.uFocus.value = fp; su.uAperture.value = st.aperture ?? 0.026; su.uDense.value = st.dense ?? 0.04;
     return { figs };
   }

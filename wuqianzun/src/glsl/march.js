@@ -21,6 +21,7 @@ uniform vec4 uBatt[4];      // battery world pos, intensity
 uniform vec4 uMask[6];      // xz of crowd cells replaced by heroes
 uniform vec3 uLampPos, uLampDir, uLampCol; uniform vec3 uSunDir;
 uniform float uTime, uColFront, uSkyY;
+uniform float uRaise;      // 13: seconds into the vote (<0: no vote)
 uniform vec4 uClear;       // xz rectangle (xmin,xmax,zmin,zmax) emptied of crowd: room for a camera inside it
 uniform vec4 uScene;       // x lining crowd, y condemned column, z control centre + complex + engines, w daylight
 uniform float uGateZ;      // face of the control centre's wall (see world.js); the crowd stops APRON short of it
@@ -46,9 +47,13 @@ vec2 simpleFig(vec3 p, float seed, float armUp, float ph, float walk){
   vec3 s=vec3(.225,1.345,-.015), e, w;
   float up = sd>0. ? armUp : 0.;
   float pose = fract(seed*7.31);
-  if(up>.5){ e=vec3(.31,1.58,.07); w=vec3(.26,1.84,.12); }
-  else if(pose<.25 && walk<.01){ e=vec3(.26,1.1,.06); w=vec3(.12,1.14,.21); }            // arms folded / hands held in front
+  if(pose<.25 && walk<.01){ e=vec3(.26,1.1,.06); w=vec3(.12,1.14,.21); }            // arms folded / hands held in front
   else { e=vec3(.27,1.08,-.02-sw*.1); w=vec3(.26,.86,.06-sw*.14); }
+  if(up>0.){                                         // the hand goes up: out and forward, then straight overhead
+    float k = up*up*(3.-2.*up);
+    vec3 eu=vec3(.31,1.58,.07), wu=vec3(.26,1.84,.12), em=vec3(.4,1.34,.24), wm=vec3(.4,1.5,.48);
+    e = k<.5 ? mix(e,em,k*2.) : mix(em,eu,k*2.-1.); w = k<.5 ? mix(w,wm,k*2.) : mix(wm,wu,k*2.-1.);
+  }
   float arm = smin(sdRoundCone(m,s,e,.078,.064), sdRoundCone(m,e,w,.064,.053), .025);
   arm = min(arm, sdRoundCone(m, w, w+normalize(w-e)*.1, .05, .043));
   fab = smin(fab, arm, .035);
@@ -64,6 +69,7 @@ vec2 simpleFig(vec3 p, float seed, float armUp, float ph, float walk){
   if(hel<r.x){ vec3 hd=normalize(p-hc); r=vec2(hel, hd.z>.62?203.:202.); }
   if(pack<r.x) r=vec2(pack,204.);
   if(bat<r.x) r=vec2(bat,205.);
+  if(up>.5 && arm<r.x+.012) r.y = 207.;              // a hand that went up for the verdict prints white
   return r;
 }
 
@@ -99,7 +105,9 @@ vec2 lining(vec3 p){
   float sc = hash21(cell+9.1)<.1 ? .74 : .92+.16*h.x;
   float tl = (hash21(cell+5.7)-.5)*.14; fp.yz = mat2(cos(tl),sin(tl),-sin(tl),cos(tl))*fp.yz;
   float tx = (hash21(cell+8.2)-.5)*.1; fp.xy = mat2(cos(tx),sin(tx),-sin(tx),cos(tx))*fp.xy;
-  vec2 fr = simpleFig(fp/sc, h.y, step(.7,hash21(cell+1.9)), 0., 0.);
+  // 13, the verdict: every hand goes up, on the same accelerating rhythm as the tally carved round the frame
+  float raise = uRaise<0. ? 0. : clamp((uRaise-(.5+2.7*pow(hash21(cell+side*11.7+4.4),.6)))/.45,0.,1.);
+  vec2 fr = simpleFig(fp/sc, h.y, max(step(.7,hash21(cell+1.9)), raise), 0., 0.);
   fr.x *= sc;
   if(fr.y>204.5 && fr.y<205.5) fr.y = 204.;   // the crowd's warmth is not taken: no orange for them
   return fr.x<res.x ? fr : res;
@@ -108,6 +116,8 @@ vec2 lining(vec3 p){
 // the condemned: they come out of the door in groups, each walked by its own escorts, toward the sea (+z).
 // Cells are 6 files of the condemned plus one file of escorts on either side of each group.
 // Masks are matched against unjittered cell centres, so a hero standing in a cell always removes it.
+// At the shore the condemned walk on, down the step onto the sea ice; their escorts stop at the edge.
+float groundH(vec2 xz);
 vec2 column(vec3 p){
   const float CX=.95, CZ=1.6, PER=13.;
   vec2 q = vec2(p.x+2.85, p.z-uColFront);
@@ -141,7 +151,7 @@ vec2 column(vec3 p){
   if(masked(wc)) return res;
   float hc = hash21(cell+71.3);
   bool esc = cell.x < f0-.5 || cell.x > fe-.5;
-  if(esc){ if(abs(mod(k,3.)-1.)>.5 || hc<.15) return res; }        // two or three down each side
+  if(esc){ if(abs(mod(k,3.)-1.)>.5 || hc<.15 || wc.y>uShoreZ-1.5) return res; }   // two or three down each side; none past the edge
   else {
     bool ragged = (k<.5 || k>len-1.5) && (cell.x<f0+.5 || cell.x>fe-1.5);
     if((ragged && hc<.65) || hc<.04) return res;                  // a group has no clean corners
@@ -152,9 +162,25 @@ vec2 column(vec3 p){
   vec3 lp = vec3(lq.x,p.y,lq.y);
   vec3 fp = vec3(dot(lp,vec3(cos(a),0.,-sin(a))), lp.y, dot(lp,vec3(sin(a),0.,cos(a))));
   float sc = .93+.14*h.y;
+  fp.y -= groundH(wc);                                 // down the step onto the ice
   vec2 fr = simpleFig(fp/sc, h.x, 0., uTime*5.2+h.y*6.28+cell.y*1.3, .55);
   fr.x*=sc;
   if(esc && fr.y>204.5 && fr.y<205.5) fr.y = 204.;    // the escorts' warmth is not taken: no orange
+  return fr.x<res.x ? fr : res;
+}
+
+// the escorts who stopped at the edge: one line along the top of the step, facing the sea, once the column is there
+vec2 shoreLine(vec3 p){
+  const float SX=1.25;
+  vec3 q = p-vec3(0.,0.,uShoreZ-1.1);
+  float bz = abs(q.z)-.45, bx = abs(q.x+1.)-11.*SX;
+  if(max(bz,bx) > .05) return vec2(max(max(bz,bx),.0)+.02, 0.);
+  float c = floor(q.x/SX); float cx = (c+.5)*SX;
+  vec2 res = vec2(max(SX*.5-abs(q.x-cx),0.)+.03, 0.);
+  if(masked(vec2(cx, uShoreZ-1.1)) || hash11(c*7.7+3.) < .12) return res;
+  vec3 fp = vec3(q.x-cx-(hash11(c+.3)-.5)*.2, q.y, q.z);
+  vec2 fr = simpleFig(fp, hash11(c*1.9), 0., 0., 0.);
+  if(fr.y>204.5 && fr.y<205.5) fr.y = 204.;
   return fr.x<res.x ? fr : res;
 }
 
@@ -250,16 +276,52 @@ float groundH(vec2 xz){
   return mix(h, -1.4+.008*vnoise(xz*.4), sea);            // the shore: one step down onto the sea ice
 }
 
+// the crack across the old man's visor, in visor coordinates (x to his left, y up; the visor spans about ±.75).
+// The ice hit him high on the left: one long diagonal fracture through the impact, two short branches, a small star.
+float segD(vec2 p, vec2 a, vec2 b){ vec2 pa=p-a, ba=b-a; float h=clamp(dot(pa,ba)/dot(ba,ba),0.,1.); return length(pa-ba*h); }
+float crackD(vec2 v){
+  vec2 c = vec2(.24,.22);
+  float d = segD(v, vec2(.5,.52), vec2(.38,.37));
+  d = min(d, segD(v, vec2(.38,.37), c));
+  d = min(d, segD(v, c, vec2(.09,.02)));
+  d = min(d, segD(v, vec2(.09,.02), vec2(-.13,-.15)));
+  d = min(d, segD(v, vec2(-.13,-.15), vec2(-.31,-.22)));
+  d = min(d, segD(v, vec2(-.31,-.22), vec2(-.56,-.47)));
+  d = min(d, segD(v, c, vec2(.44,.08)));
+  d = min(d, segD(v, vec2(.09,.02), vec2(.03,.21)));
+  for(int i=0;i<5;i++){ float a=float(i)*1.2566+.4; d = min(d, segD(v, c, c+vec2(cos(a),sin(a))*(.05+.03*fract(float(i)*.618)))); }
+  return d;
+}
+// the escort's gouge: one short white cut high on the left of his helmet shell (hd: direction from the helmet centre)
+float gouge(vec3 hd, vec3 hf){
+  vec3 lf = normalize(cross(vec3(0.,1.,0.),hf)), uv3 = normalize(cross(hf,lf));
+  float s = dot(hd,lf), a = dot(hd,uv3), b = dot(hd,hf), g = abs(a-.3-.55*b);
+  return (s>.62 && abs(b)<.32) ? smoothstep(.03,.012,g) : 0.;
+}
+// heroes only, for what the visor reflects: the man in front of it and whatever he holds
+vec2 traceHeroes(vec3 ro, vec3 rd){
+  float t=.02;
+  for(int i=0;i<80;i++){
+    vec2 h = heroes(ro+rd*t);
+    if(h.x<.002) return vec2(t,h.y);
+    t += h.x;
+    if(t>4.) break;
+  }
+  return vec2(-1.,0.);
+}
+
 vec2 map(vec3 p){
   vec2 r = vec2((p.y-groundH(p.xz))*.85, p.z>uShoreZ+3.?101.:100.);
   if(uScene.x>.5 || uScene.y>.5){
     // the crowds live in a slab along the road (and in the hall); from outside it, step to the slab
-    float z0 = uGateZ-WALL_T-HALL_D, z1 = 16.;
-    float slab = sdBox(p-vec3(0.,1.1,(z0+z1)*.5), vec3(17.5,1.1,(z1-z0)*.5));   // nobody stands taller than 2.2 m
+    // nobody stands taller than 2.2 m; at the shore they go down onto the ice, 1.4 m lower
+    float z0 = uGateZ-WALL_T-HALL_D, z1 = max(16., uScene.y>.5 ? uColFront+2. : 16.), y0 = uColFront>uShoreZ ? -1.5 : 0.;
+    float slab = sdBox(p-vec3(0.,(2.2+y0)*.5,(z0+z1)*.5), vec3(17.5,(2.2-y0)*.5,(z1-z0)*.5));
     if(slab<.05){
       vec2 c;
       if(uScene.x>.5){ c = lining(p); if(c.x<r.x) r=c; }
       if(uScene.y>.5){ c = column(p); if(c.x<r.x) r=c; }
+      if(uScene.y>.5 && uColFront>uShoreZ){ c = shoreLine(p); if(c.x<r.x) r=c; }
     } else r.x = min(r.x, slab);
   }
   if(uScene.z>.5){ vec2 c = centre(p); if(c.x<r.x) r=c; c = city(p); if(c.x<r.x) r=c; }
@@ -361,15 +423,26 @@ void main(){
     if(id>2.5&&id<3.5){ alb=vec3(.01); spec=.5; rough=.08; visor=1.; }
     if(id>3.5&&id<4.5){ alb=vec3(.1,.1,.11); }
     if(id>4.5&&id<5.5){ alb=vec3(.05); emis=vec3(1.,.42,.1)*3.2; }
-    if(id>5.5){ alb=vec3(.07); }
+    if(id>5.5&&id<6.5){ alb=vec3(.07); }
+    if(id>6.5&&id<7.5){ alb=vec3(.5); emis=vec3(1.4); }   // a raised sleeve: white, whatever the light (13)
   } else if(hero){
     if(lm<1.5){ alb=vec3(.4,.41,.43); }                  // suit fabric (lighter, readable)
     else if(lm<2.5){ alb=vec3(.09,.09,.1); }
     else if(lm<3.5){ // helmet shell or visor
       vec3 hc=uHead[int(fig)].xyz; vec3 hf=uHeadF[int(fig)].xyz; vec3 hd=normalize(P-hc);
-      vec3 up=vec3(0.,1.,0.); float fy=dot(hd,up)-dot(hf,up)*dot(hd,hf);
+      vec3 up=vec3(0.,1.,0.);
+      vec3 lf = normalize(cross(up,hf)), uv3 = normalize(cross(hf,lf));          // his left, the helmet's up
       float v = smoothstep(.6,.7,dot(hd,hf));
       visor=v; alb = mix(vec3(.5,.51,.52), vec3(.008), v); spec=mix(.15,.6,v); rough=mix(.3,.05,v);
+      // the escort's gouge: one short white cut, high on the left of the shell
+      if(uHead[int(fig)].w>.5 && v<.5) emis = vec3(1.25)*gouge(hd,hf);
+      // the old man's visor after the ice: the fracture catches the light and prints white
+      float ck = uHeadF[int(fig)].w;
+      if(ck>0. && v>.5){
+        float cd = crackD(vec2(dot(hd,lf), dot(hd,uv3)));
+        float w = mix(.003,.008,ck);
+        if(cd<w*2.5){ float k = smoothstep(w*2.5,w,cd)*ck; emis = max(emis, vec3(1.3)*k); visor *= 1.-k; spec *= 1.-.7*k; }
+      }
     }
     else if(lm<5.5){ alb=vec3(.14,.145,.15); rough=.6; }
     else if(lm<6.5){ alb=vec3(.05); emis=vec3(1.,.42,.1)*3.6; }
@@ -406,13 +479,34 @@ void main(){
   for(int i=0;i<4;i++){
     if(uBatt[i].w<=0.) continue;
     vec3 bl = uBatt[i].xyz-P; float bd=length(bl); bl/=bd;
-    col += alb*vec3(1.,.45,.12)*uBatt[i].w*max(dot(N,bl)*.7+.3,0.)/(1.+bd*bd*30.);
+    // capped: a battery right against a surface warms it, it does not set it alight (the print turns it to dots, not a block)
+    col += alb*vec3(1.,.45,.12)*min(uBatt[i].w*max(dot(N,bl)*.7+.3,0.)/(1.+bd*bd*30.), .3);
   }
   // visor / glossy reflection
   if(visor>0. || spec>.2){
     vec3 R = reflect(-V,N);
     float fr = .04+.96*pow(1.-max(dot(N,V),0.),5.);
-    col += sky(R)*mix(.4,1.,fr)*(visor>0.?1.:.35)*spec;
+    vec3 refl = sky(R);
+    // a visor shows who is standing in front of it: march the reflected ray against the heroes
+    if(hero && visor>.5){
+      vec2 rh = traceHeroes(P+N*.01, R);
+      if(rh.x>0.){
+        vec3 Q = P+N*.01+R*rh.x; float rm = rh.y-floor(rh.y/32.)*32.;
+        vec3 rn = normalize(vec3(heroes(Q+vec3(.002,0,0)).x-heroes(Q-vec3(.002,0,0)).x, heroes(Q+vec3(0,.002,0)).x-heroes(Q-vec3(0,.002,0)).x, heroes(Q+vec3(0,0,.002)).x-heroes(Q-vec3(0,0,.002)).x));
+        float lit = .35+.65*max(dot(rn,normalize(uLampPos-Q)),0.)+.25*max(rn.y,0.);
+        // what the visor holds, by material: light suit, dark gloves and pack, a black visor with a pale shell, the battery
+        float ra = rm<1.5 ? .46 : rm<2.5 ? .08 : rm<3.5 ? .3 : rm<5.5 ? .1 : .5;
+        vec3 rx = vec3(0.);
+        if(rm>2.5&&rm<3.5){                             // a helmet in the visor: its own black visor, and the escort's gouge
+          int rf=int(floor(rh.y/32.)); vec3 rd2=normalize(Q-uHead[rf].xyz), rf3=uHeadF[rf].xyz;
+          if(dot(rd2,rf3)>.65) ra=.02;
+          else if(uHead[rf].w>.5) rx = vec3(1.4)*gouge(rd2,rf3);
+        }
+        refl = rm>5.5&&rm<6.5 ? vec3(1.,.42,.1)*1.8 : vec3(ra)*lit*1.7+rx;
+        for(int i=0;i<4;i++){ if(uBatt[i].w<=0.) continue; vec3 bl=uBatt[i].xyz-Q; float bd=length(bl); refl += vec3(.42)*vec3(1.,.45,.12)*min(uBatt[i].w*max(dot(rn,bl/bd)*.7+.3,0.)/(1.+bd*bd*30.), .3); }
+      }
+    }
+    col += refl*(visor>.5 ? mix(.75,1.,fr) : mix(.4,1.,fr)*.35*spec);
   }
   col += emis;
   // ice held against the lamp: light passes through it

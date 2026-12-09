@@ -17,7 +17,7 @@ export const yawTo = (from, to) => Math.atan2(to[0] - from[0], to[2] - from[2]);
 // ---------- the people ----------
 export const PEOPLE = {
   victim: { scale: 1.0, hunch: 1.0, opt: { } },                    // the man whose battery was taken
-  meYoung: { scale: 1.03, hunch: 0, opt: { scratch: 1, coldBattery: true } },          // the escort: upright, a white gouge on his helmet
+  meYoung: { scale: 1.03, hunch: 0, opt: { scratch: 1, coldBattery: true, pocket: true } },   // the escort: upright, a white gouge on his helmet, a chest pocket
   meOld: { scale: 1.0, hunch: 0.15, limp: 1, opt: { scratch: 1 } },
   girl: { scale: 0.76, hunch: 0, opt: { headScale: 1.14, coldBattery: true } },
 };
@@ -105,4 +105,49 @@ export function girlAccuse(u, { pos, yaw, sunDir, target }) {
     },
     opt: { ...P.opt, ice: { hand: 'R', half: [0.1, 0.075, 0.085], rot: [0.3, 0.5, 0.15] } },
   };
+}
+
+// ---------- layers on top of a pose ----------
+export function addRot(pose, add) {
+  for (const k in add) { const r = pose.rot[k] || [0, 0, 0], a = add[k]; pose.rot[k] = [r[0] + a[0], r[1] + a[1], r[2] + a[2]]; }
+  return pose;
+}
+const scaleRot = (o, k) => Object.fromEntries(Object.entries(o).map(([n, v]) => [n, v.map((x) => x * k)]));
+
+// 17: the ice hits his visor. The head is knocked back and to his right, the chest sways, and he walks on.
+// dt: seconds since the hit. Also returns how far the crack has run (it is all there within two frames).
+export function struck(dt) {
+  if (dt < 0) return { rot: {}, crack: 0 };
+  const j = (1 - Math.exp(-dt * 28)) * Math.exp(-dt * 2.4);
+  return {
+    rot: scaleRot({ head: [-0.5, -0.32, -0.2], neck: [-0.22, -0.12, 0], chest: [-0.12, -0.06, -0.1], spine: [0, 0, -0.07] }, j),
+    crack: smooth(0, 0.09, dt),
+  };
+}
+// 17: the young escort beside him does not stop it; he turns his face away, and down
+export function avert(dt) {
+  const a = dt < 0 ? 0 : smooth(0.35, 1.1, dt);
+  return scaleRot({ neck: [0.12, -0.42, 0], head: [0.18, -0.5, 0] }, a);
+}
+// 20: the old man turns round, over his right shoulder, to face the man who has his battery. The upper body
+// twists by TWIST; the feet step round by the rest, so that his visor ends up square to the young man's face.
+// face: the yaw he must end up facing (world). Body first, the head last; he looks up at the taller man.
+export const TWIST = 1.56;
+export function lookBack(a, face) {
+  const b = smooth(0, 0.7, a), h = smooth(0.25, 1, a);
+  let yaw = face + TWIST; yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
+  return { yaw: yaw * b, rot: { chest: [0, -0.35 * b, 0], neck: [-0.04 * h, -0.55 * h, 0], head: [0.02 * h, -0.66 * h, -0.04 * h] } };
+}
+
+// standing still: the walk pose with no stride, arms hanging
+export function stand(person, { pos, yaw = 0, arms = true }) {
+  const P = PEOPLE[person];
+  const w = walkPose({ phase: 0.25, speed: 1e-4, hunch: P.hunch, limp: P.limp || 0, armSwing: 0, arms });
+  return { pose: { root: { pos: [pos[0], w.bob * P.scale, pos[2]], yaw, scale: P.scale }, rot: w.rot, ik: w.ik }, opt: { ...P.opt }, pos };
+}
+
+// the wrist target that puts the palm on `p` (world), reaching from `shoulder` (world): the hand is ~13 cm past the wrist
+export function palmOn(root, shoulder, p, back = 0.13) {
+  const d = [p[0] - shoulder[0], p[1] - shoulder[1], p[2] - shoulder[2]], l = Math.hypot(...d) || 1;
+  return toLocal(root, [p[0] - d[0] / l * back, p[1] - d[1] / l * back, p[2] - d[2] / l * back]);
 }

@@ -12,15 +12,21 @@ export const FPS = 24, DURATION = EDIT.duration, FRAMES = Math.round(FPS * DURAT
 export const SHOTS = EDIT.shots.map((s) => [s.id, s.a, s.b]);
 const shot = (id) => { const s = EDIT.shots.find((x) => x.id === id); if (!s) throw new Error(`no shot ${id}`); return s; };
 
-// the story clock at the first frame of each memory shot
+// the story clock at the first frame of each memory shot: [story time, rate]. Rate 1 is real time; 16 is
+// overcranked, so its two seconds on screen are three tenths of a second of the walk.
+const SHORE_T = 150;   // the column has reached the sea: the old man's group is at the step
 export const STORY = {
-  '11': 34,   // the door has finished opening; groups walk out of the hall's light (crane up over the wall)
-  '14': 45,   // tracking beside the old man and the young escort
-  '15': 50,   // the girl points at the Sun, then at him, and lifts the ice; she lets go at story 55
-  '16': 55,   // the ice in flight
-  '17': 57,   // it hits his visor at story 57.4
+  '11': [30, 1],       // the door has finished opening; groups walk out of the hall's light (crane up over the wall)
+  '13': [40, 1],       // the vote: both crowds raise their hands as the column passes
+  '14': [45, 1],       // tracking beside the old man and the young escort
+  '15': [50, 1],       // the girl points at the Sun, then at him, and lifts the ice; she lets go at story 55
+  '16': [55, 0.15],    // the ice in flight, slowed
+  '17': [55.3, 1],     // it hits his visor at story 55.7
+  '18': [SHORE_T, 1],  // the shore; the escort takes hold of his pack
+  '19': [SHORE_T + 3, 1],   // the battery
+  '20': [SHORE_T + 6, 1],   // he turns his head; the pocket
 };
-export const storyAt = (id, t) => STORY[id] + (t - shot(id).a);
+export const storyAt = (id, t) => STORY[id][0] + STORY[id][1] * (t - shot(id).a);
 
 export const CUE = {
   DOOR_STOP: shot('11').a,                 // the sealed door stops on the first frame of 11
@@ -33,8 +39,19 @@ export const CUE = {
   BATTERY_IN: shot('34').a + 2.0,          // click: the battery goes back into the empty slot. Nothing lights.
   SWEEP: [shot('36').a, shot('36').a + 3], // the knife re-cuts the escort's drawing into a grey print
 };
-// the beats that happen on both clocks must agree
-if (Math.abs(storyAt('17', CUE.ICE_HIT) - 57.4) > 1e-9 || storyAt('16', CUE.ICE_RELEASE) !== 55) throw new Error('story and screen clocks disagree');
+// the same beats on the story clock (what the bodies do is timed from these)
+export const BEAT = {
+  RELEASE: storyAt('16', CUE.ICE_RELEASE),   // 55
+  HIT: storyAt('17', CUE.ICE_HIT),           // 55.7
+  GRAB: SHORE_T + 1.6,                       // his right hand closes on the old man's pack
+  BATTERY_OUT: storyAt('19', CUE.BATTERY_OUT),
+  POCKET: storyAt('20', CUE.POCKET),
+};
+// the walk has no gaps or overlaps across the cuts that are meant to be continuous
+for (const [a, b] of [['11', '13'], ['13', '14'], ['16', '17'], ['18', '19'], ['19', '20']]) {
+  const end = storyAt(a, shot(a).b);
+  if (Math.abs(end - STORY[b][0]) > 1e-6) throw new Error(`story clock: ${a} ends at ${end}, ${b} starts at ${STORY[b][0]}`);
+}
 
 // text: [start, end, text, kind] on the screen clock (kind: 刻 carved, 印 printed, 卡 card, 画内 in the picture)
 export const SUBS = EDIT.text.map((x) => [x.a, x.b, x.text, x.kind]);
