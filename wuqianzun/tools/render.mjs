@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { build } from 'esbuild';
 import { serve } from './serve.mjs';
+import { syncEdit } from './edit.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
 const A = Object.fromEntries(process.argv.slice(2).join(' ').split('--').filter(Boolean).map((s) => { const [k, ...v] = s.trim().split(/\s+/); return [k, v.join(' ') || true]; }));
@@ -13,6 +14,7 @@ const W = +(A.w || 1920), H = 2 * Math.round(W / 2.39 / 2), GS = +(A.gs || 0.5);
 const OUT = A.out || 'out/cut', CHUNK = +(A.chunk || 240), WORKERS = +(A.workers || 1);
 fs.mkdirSync(path.join(OUT, 'chunks'), { recursive: true });
 
+syncEdit();                                                             // the film cuts on SCRIPT.md as it stands
 let credit = '';
 try { credit = JSON.parse(fs.readFileSync('credits.local.json', 'utf8')).credit || ''; } catch { /* no credit file: the seal reads only 重建 */ }
 await build({ entryPoints: ['src/film/main.js'], bundle: true, format: 'iife', outfile: 'dist/film.js', logLevel: 'error', define: { __CREDIT__: JSON.stringify(credit) } });

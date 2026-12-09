@@ -7,6 +7,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { build } from 'esbuild';
+import { syncEdit } from './edit.mjs';
 import { serve } from './serve.mjs';
 import { SR, Bus, nn, db, rng, reverb, limit, truePeak, writeWav, noise, bp, lp, env, mul } from '../src/audio/dsp.mjs';
 import * as I from '../src/audio/instruments.mjs';
@@ -21,18 +22,9 @@ const OUT = A.out || 'out/animatic';
 fs.mkdirSync(OUT, { recursive: true });
 const log = (s) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${s}`);
 
-// ---------- the script, parsed ----------
-const sec = (m, s) => +m * 60 + +s;
-const md = fs.readFileSync('SCRIPT.md', 'utf8').split('\n');
-const shots = [], text = [];
-for (const l of md) {
-  let m = l.match(/^\| (\d\d) \| (\d+):(\d\d(?:\.\d+)?)–(\d+):(\d\d(?:\.\d+)?) \| ([^|]*) \| ([^|]*) \| ([^|]*) \| ([^|]*) \|$/);
-  if (m) { shots.push({ id: m[1], a: sec(m[2], m[3]), b: sec(m[4], m[5]), ink: m[6].trim(), lens: m[7].trim(), what: m[8].trim() }); continue; }
-  m = l.match(/^\| (\d+):(\d\d(?:\.\d+)?)–(\d+):(\d\d(?:\.\d+)?) \| ([^|]*) \| (刻|印|卡|画内) \|/);
-  if (m) text.push({ a: sec(m[1], m[2]), b: sec(m[3], m[4]), text: m[5].trim(), kind: m[6] });
-}
-const duration = shots[shots.length - 1].b;
-for (let i = 1; i < shots.length; i++) if (shots[i].a !== shots[i - 1].b) throw new Error(`gap before shot ${shots[i].id}`);
+// ---------- the script, parsed (the same edit the film and the score cut on) ----------
+const { shots, text, duration } = syncEdit();
+const { CUE } = await import('../src/film/cues.js');
 const E = { shots, text, duration };
 const shot = (id) => shots.find((s) => s.id === id);
 log(`script: ${shots.length} shots, ${text.length} lines of text, ${duration} s`);
@@ -88,7 +80,7 @@ srv.close();
 const carveDur = (s) => Math.min(1.8, 0.09 * [...s].length + 0.2);
 const buses = () => ({ dry: new Bus(duration), hall: new Bus(duration), room: new Bus(duration) });
 const pre = buses(), post = buses();
-const FLASH = shot('26').a + 0.5;                     // the burst has eaten the block: pure white, and every sound stops
+const FLASH = CUE.FLASH;                     // the burst has eaten the block: pure white, and every sound stops
 const at = (t) => (t < FLASH ? pre : post);
 const add = (bus, x, t, g, pan = 0) => at(t)[bus].add(x, t, g, pan);
 const addSt = (bus, x, t, g) => at(t)[bus].addSt(x.L, x.R, t, g);
@@ -151,7 +143,7 @@ const motif = (t0, gain, step = 1.0, hold = 3.2, seed = 100) => [['E3', 0], ['D3
 });
 motif(shot('09').a + 0.4, -16, 0.85, 3.0);
 // 10–11 the sealed door rolls open behind the card and stops on the first frame of 11; the crowd behind glass
-{ const stop = shot('11').a, roll = 2.7;
+{ const stop = CUE.DOOR_STOP, roll = 2.7;
   add('dry', I.doorRoll(roll, { seed: 61 }), stop - roll, db(-15)); add('dry', I.doorStop(62), stop, db(-9)); add('hall', I.doorStop(62), stop, db(-17));
   add('dry', I.crowd(shot('13').a - stop, { seed: 31, surge: 0.5 }), stop, db(-16));
   motif(stop + 1.0, -18, 1.6, 4.0, 140);
@@ -168,12 +160,12 @@ motif(shot('09').a + 0.4, -16, 0.85, 3.0);
 // 15 one scream pressed into the low frequencies
 add('dry', I.scream(1.6, { seed: 51 }), shot('15').b - 1.9, db(-15), 0.25);
 // 17 the visor cracks: sound comes back; 18 the shore
-const ICE_HIT = shot('17').a + 0.4;
+const ICE_HIT = CUE.ICE_HIT;
 add('dry', I.iceCrack(7, { big: 0.7 }), ICE_HIT, db(-10)); add('room', I.iceCrack(7, { big: 0.7 }), ICE_HIT, db(-16));
 add('dry', I.crowd(shot('18').b - ICE_HIT, { seed: 33, surge: 0.35 }), ICE_HIT, db(-19));
 add('dry', I.wind(shot('21').a - shot('18').a + 0.5, { seed: 14 }), shot('18').a, db(-22));
 // 19 the battery leaves the pack
-{ const t = shot('19').a + 1.0; add('dry', I.click(4), t, db(-9)); add('room', I.click(4), t, db(-15)); add('dry', I.powerDown(1.6), t + 0.05, db(-15)); }
+{ const t = CUE.BATTERY_OUT; add('dry', I.click(4), t, db(-9)); add('room', I.click(4), t, db(-15)); add('dry', I.powerDown(1.6), t + 0.05, db(-15)); }
 // 22–23 the five thousand: one sine each, stopping on the sample their dot goes out; the last is the old man's E4
 { const s22 = shot('22'), s23 = shot('23'), H5 = schedule(s22.b - s22.a, s23.b - s23.a), V5 = voices();
   const x = MS.fiveThousand(H5.t, V5.midi, V5.pan, s23.b - s22.a + 0.3); addSt('dry', x, s22.a, db(-19)); addSt('hall', x, s22.a, db(-25)); }
@@ -188,7 +180,7 @@ add('dry', I.wind(shot('21').a - shot('18').a + 0.5, { seed: 14 }), shot('18').a
   const span = (shot('25').a - t0) / 4;
   // on the ice (22–23) the shore's hymn is far away, through the cold: low-passed and quiet; the hard cut to the
   // shore (24) puts it in your face
-  const SHORE = shot('24').a;
+  const SHORE = CUE.SHORE;
   const farNear = (x, at) => { const c = Math.round((SHORE - at) * SR); if (c <= 0) return x; const fl = lp(x.L, 600), fr = lp(x.R, 600), g = db(-11);
     for (let i = 0; i < Math.min(c, x.L.length); i++) { x.L[i] = fl[i] * g; x.R[i] = fr[i] * g; } return x; };
   chords.forEach((c, k) => { const at = t0 + k * span, x = farNear(I.choirChord(c.map(nn), span + 1.4, { seed: 200 + k, att: 1.4, rel: 1.2 }), at); addSt('dry', x, at, db(-17 + k * 2.5)); addSt('hall', x, at, db(-15 + k * 2.5)); });
@@ -205,7 +197,7 @@ add('dry', I.sub(shot('31').a - (FLASH + 1.5) + 2, 31, { att: 5, rel: 2 }), FLAS
   const s35 = shot('35'); add('room', MS.pen(1.0, { seed: 435, speed: 0.6 }), s35.a + 1.8, db(-20), 0.1); }
 // forty years: wind, a click, and nothing lights
 add('dry', I.wind(shot('36').b - shot('32').a, { seed: 15 }), shot('32').a, db(-22));
-{ const t = shot('34').a + 2.0; add('dry', I.click(5, { pitch: 0.9 }), t, db(-8)); add('room', I.click(5, { pitch: 0.9 }), t, db(-14)); }
+{ const t = CUE.BATTERY_IN; add('dry', I.click(5, { pitch: 0.9 }), t, db(-8)); add('room', I.click(5, { pitch: 0.9 }), t, db(-14)); }
 // 36 the knife re-carves the picture; the motif turned upward on bowed glass, stopping on E, unresolved, before the last question
 { const s = shot('36'); add('room', I.knife(3.0, { seed: 90, push: 1.2 }), s.a, db(-12));
   const last = text.filter((x) => x.kind === '刻' && x.a > s.a).pop(), stopBy = last ? last.a - 0.6 : s.b;
