@@ -26,11 +26,19 @@ fs.mkdirSync(OUT, { recursive: true });
 const log = (s) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${s}`);
 
 // ---------- the script, parsed (the same edit the film and the score cut on) ----------
-const { shots, text, duration } = syncEdit();
+// Two clocks. The screen clock is SCRIPT.md (the sixth draft's accelerated edit); the choreography clock is the fifth
+// draft's 3:00 edit, frozen in edit5.js, on which every render, record and sound below was built. retime.js maps one
+// onto the other, shot by shot. Everything here is placed on the choreography clock and warped to the screen at the end.
+const { shots, text: textNew, duration } = syncEdit();
 const { CUE } = await import('../src/film/cues.js');
-const E = { shots, text, duration };
-const shot = (id) => shots.find((s) => s.id === id);
-log(`script: ${shots.length} shots, ${text.length} lines of text, ${duration} s`);
+const { EDIT5 } = await import('../src/film/edit5.js');
+const { makeRetime } = await import('../src/film/retime.js');
+const E = { shots, text: textNew, duration };
+const RT = makeRetime(E, EDIT5);
+const shot = (id) => EDIT5.shots.find((s) => s.id === id);              // the choreography's shots
+const shotNew = (id) => shots.find((s) => s.id === id);
+const text = textNew.map((x) => ({ ...x, a: RT.unwarp(x.a), b: RT.unwarp(Math.max(x.a, x.b - 1e-6)) }));   // the captions, on the choreography clock
+log(`script: ${shots.length} shots, ${textNew.length} lines of text, ${duration} s (choreography ${EDIT5.duration} s; flash on screen at ${RT.warp(CUE.FLASH).toFixed(3)} s)`);
 
 // ---------- footage that already exists: the ray-marched woodcut renders, each source covering a stretch of the screen clock ----------
 // 11–20, 23–26 and 36 (checkpoint ③). 12 is a card and stays 2D.
@@ -58,7 +66,7 @@ for (const src of SOURCES) {
 // ---------- picture ----------
 let credit = '';
 try { credit = JSON.parse(fs.readFileSync('credits.local.json', 'utf8')).credit || ''; } catch { /* no credit file: the seal reads only 重建 */ }
-await build({ entryPoints: ['src/film/animatic.js'], bundle: true, format: 'iife', outfile: 'dist/animatic.js', logLevel: 'error', define: { __EDIT__: JSON.stringify(E), __CREDIT__: JSON.stringify(credit), __FOOTAGE__: JSON.stringify(FOOTAGE), __FINAL__: JSON.stringify(FINAL) } });
+await build({ entryPoints: ['src/film/animatic.js'], bundle: true, format: 'iife', outfile: 'dist/animatic.js', logLevel: 'error', define: { __EDIT__: JSON.stringify(E), __CREDIT__: JSON.stringify(credit), __FOOTAGE__: JSON.stringify(FOOTAGE), __FINAL__: JSON.stringify(FINAL), __EDIT5__: JSON.stringify(EDIT5) } });
 const fontCss = [400, 600, 700, 900].map((w) => `<link rel="stylesheet" href="/node_modules/@fontsource/noto-serif-sc/${w}.css">`).join('');
 fs.writeFileSync('dist/animatic.html', `<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">${fontCss}<style>html,body{margin:0;background:#000}canvas{display:block}</style></head><body><canvas id="c"></canvas><script src="/dist/animatic.js"></script></body></html>`);
 const srv = await serve('.');
@@ -95,10 +103,18 @@ srv.close();
 const carveDur = (s) => Math.min(1.8, 0.09 * [...s].length + 0.2);
 const buses = () => ({ dry: new Bus(duration), hall: new Bus(duration), room: new Bus(duration) });
 const pre = buses(), post = buses();
-const FLASH = CUE.FLASH;                     // the burst has eaten the block: pure white, and every sound stops
+const FLASH = CUE.FLASH, FLASH_N = RT.warp(CUE.FLASH);   // the burst has eaten the block: pure white, and every sound stops
 const at = (t) => (t < FLASH ? pre : post);
-const add = (bus, x, t, g, pan = 0) => at(t)[bus].add(x, t, g, pan);
-const addSt = (bus, x, t, g) => at(t)[bus].addSt(x.L, x.R, t, g);
+// add: an event at choreography time t. If the edit trimmed that moment away the event is dropped, so a march or a
+// tally keeps its own beats, faster, and never piles up on a cut. addA: an anchor (a bed, a door stopping on the cut)
+// that is clamped onto the cut instead. span: how long a stretch of the choreography lasts on screen.
+let dropped = 0;
+const addA = (bus, x, t, g, pan = 0) => at(t)[bus].add(x, RT.warp(t), g, pan);
+const add = (bus, x, t, g, pan = 0) => (RT.shown(t) ? addA(bus, x, t, g, pan) : dropped++);
+const addSt = (bus, x, t, g) => (RT.shown(t) ? at(t)[bus].addSt(x.L, x.R, RT.warp(t), g) : dropped++);
+const span = (t0, t1) => RT.warp(t1) - RT.warp(t0);
+const addN = (bus, x, tN, g, pan = 0) => (tN < FLASH_N ? pre : post)[bus].add(x, tN, g, pan);   // tN already on the screen clock
+const warpSpan = (t0, ts) => Float64Array.from(ts, (x) => RT.warp(t0 + x) - RT.warp(t0));   // event times inside a shot, warped
 const R = rng(5);
 const lerp = (a, b, k) => a + (b - a) * k;
 
@@ -106,7 +122,7 @@ const lerp = (a, b, k) => a + (b - a) * k;
 for (const c of text.filter((x) => x.kind === '卡' && !x.text.startsWith('第六版'))) { add('dry', I.stamp(3), c.a, db(-13)); add('room', I.knife(0.4, { seed: 10 + Math.round(c.a) }), c.a + 0.5, db(-17), -0.2); }
 for (const c of text.filter((x) => x.kind === '刻')) add('room', I.knife(carveDur(c.text), { seed: 30 + Math.round(c.a), push: 0.8 }), c.a, db(-15), 0.15);
 // 01 the archive opens; the seal
-add('dry', I.sub(8, 34, { att: 3, rel: 2 }), 0, db(-20));
+addA('dry', I.sub(span(0, 8) + 1, 34, { att: 1.2, rel: 1.2 }), 0, db(-20));
 add('dry', I.stamp(4), 5.8, db(-11));
 // ---- each version in its recorder's own sound ----
 // 03 the state: a constructivist march at 120 BPM, every geometric move on a beat; a brass stab for each piece that lands
@@ -142,48 +158,49 @@ add('dry', I.stamp(4), 5.8, db(-11));
   for (let k = 0; k < BATCHES; k++) { const t = s.a + RUN0 + batchTime(k), n = Math.min(1 + k, 4);
     add('dry', MS.copier(0.2, 40 + k), t - 0.02, db(-20 + k * 0.4), (R() - 0.5) * 0.6);
     for (let j = 0; j < n; j++) add('dry', MS.slap(60 + k * 7 + j), t + 0.12 + j * 0.013 * R(), db(-21 + k * 0.3 - j * 1.5), (R() - 0.5) * 0.8 * Math.min(1, k / 4)); }
-  add('dry', I.crowd(shot('09').b - (s.a + RUN0 + 2.1), { seed: 13, surge: 0.8 }), s.a + RUN0 + 2.1, db(-19)); }
+  add('dry', I.crowd(span(s.a + RUN0 + 2.1, shot('09').b), { seed: 13, surge: 0.8 }), s.a + RUN0 + 2.1, db(-19)); }
 // 08 the caption cut up into a ransom note, letter by letter; 09 the caption photocopied, batch after batch
 { const c8 = text.find((x) => x.kind === '印' && x.a >= shot('08').a && x.a < shot('08').b);
-  if (c8) [...c8.text].forEach((ch, i) => { add('dry', MS.snip(500 + i), c8.a + i * 0.075 - 0.03, db(-27), 0.3); add('dry', MS.slap(520 + i), c8.a + i * 0.075, db(-22), -0.1); });
-  const c9 = text.find((x) => x.kind === '印' && x.a >= shot('09').a && x.a < shot('09').b);
-  if (c9) for (let k = 0; k < COPIES; k++) { const t = c9.a + copyTime(k), n = Math.min(1 + k, 4);
-    add('dry', MS.copier(0.2, 600 + k), t - 0.02, db(-19 + k * 0.4), (R() - 0.5) * 0.6);
-    for (let j = 0; j < n; j++) add('dry', MS.slap(640 + k * 7 + j), t + 0.12 + j * 0.013 * R(), db(-20 + k * 0.3 - j * 1.5), (R() - 0.5) * 0.9 * Math.min(1, k / 3)); } }
+  const c8n = c8 && textNew.find((x) => x.text === c8.text), c9 = text.find((x) => x.kind === '印' && x.a >= shot('09').a && x.a < shot('09').b), c9n = c9 && textNew.find((x) => x.text === c9.text);
+  if (c8n) [...c8n.text].forEach((ch, i) => { addN('dry', MS.snip(500 + i), c8n.a + i * 0.075 - 0.03, db(-27), 0.3); addN('dry', MS.slap(520 + i), c8n.a + i * 0.075, db(-22), -0.1); });
+  if (c9n) for (let k = 0; k < COPIES; k++) { const t = c9n.a + copyTime(k), n = Math.min(1 + k, 4);    // the picture copies it on the screen clock
+    addN('dry', MS.copier(0.2, 600 + k), t - 0.02, db(-19 + k * 0.4), (R() - 0.5) * 0.6);
+    for (let j = 0; j < n; j++) addN('dry', MS.slap(640 + k * 7 + j), t + 0.12 + j * 0.013 * R(), db(-20 + k * 0.3 - j * 1.5), (R() - 0.5) * 0.9 * Math.min(1, k / 3)); } }
 // 09 the motif, born out of the crowd: low strings E–D–C–A
+// (placed on the screen clock: a melody keeps its own tempo, a little quicker each time the edit is)
 const motif = (t0, gain, step = 1.0, hold = 3.2, seed = 100) => [['E3', 0], ['D3', step], ['C3', 2 * step], ['A2', 3 * step]].forEach(([n, o], k) => {
   const d = k === 3 ? hold : step + 0.5;
   const v = I.strings(nn(n), d, { seed: seed + k, cutoff: 1150 }), b = I.strings(nn(n) - 12, d, { seed: seed + 10 + k, cutoff: 650, voices: 4 });
-  add('dry', v, t0 + o, db(gain), -0.15); add('dry', b, t0 + o, db(gain - 2), 0.1); add('hall', v, t0 + o, db(gain)); add('hall', b, t0 + o, db(gain - 4));
+  addN('dry', v, t0 + o, db(gain), -0.15); addN('dry', b, t0 + o, db(gain - 2), 0.1); addN('hall', v, t0 + o, db(gain)); addN('hall', b, t0 + o, db(gain - 4));
 });
-motif(shot('09').a + 0.4, -16, 0.85, 3.0);
+motif(RT.warp(shot('09').a + 0.4), -16, 0.55, 2.6);
 // 10–11 the sealed door rolls open behind the card and stops on the first frame of 11; the crowd behind glass
 { const stop = CUE.DOOR_STOP, roll = 2.7;
-  add('dry', I.doorRoll(roll, { seed: 61 }), stop - roll, db(-15)); add('dry', I.doorStop(62), stop, db(-9)); add('hall', I.doorStop(62), stop, db(-17));
-  add('dry', I.crowd(shot('13').a - stop, { seed: 31, surge: 0.5 }), stop, db(-16));
-  motif(stop + 1.0, -18, 1.6, 4.0, 140);
-  add('dry', I.strings(nn('A1'), shot('16').a - (stop + 7), { seed: 120, cutoff: 420, voices: 5, att: 2.5, rel: 0.4 }), stop + 7, db(-22)); }
+  const stopN = RT.warp(stop); addN('dry', I.doorRoll(roll, { seed: 61 }), stopN - roll, db(-15)); addA('dry', I.doorStop(62), stop, db(-9)); addA('hall', I.doorStop(62), stop, db(-17));
+  addA('dry', I.crowd(span(stop, shot('13').a), { seed: 31, surge: 0.5 }), stop, db(-16));
+  motif(stopN + 0.3, -18, 0.9, 2.0, 140);
+  add('dry', I.strings(nn('A1'), span(stop + 7, shot('16').a), { seed: 120, cutoff: 420, voices: 5, att: 1.5, rel: 0.4 }), stop + 7, db(-22)); }
 // 13 thousands of sleeves rise at once, then nothing
 { const t = shot('13').a + 0.3, n = Math.round(1.2 * SR);
   const sl = mul(bp(noise(n, rng(70)), 1100, 0.6), env(n, 0.12, 0.8, 2)); add('dry', sl, t, db(-7)); add('room', sl, t, db(-12));
-  add('dry', I.crowd(shot('16').a - (t + 2.2), { seed: 32, surge: 0.4 }), t + 2.2, db(-17)); }
+  add('dry', I.crowd(span(t + 2.2, shot('16').a), { seed: 32, surge: 0.4 }), t + 2.2, db(-17)); }
 // 13 the vote counted in 正: a knife flick for every stroke, slow at first, then a hiss of thousands
 { const s = shot('13'), { strokes } = tallyCells(2.39);
   for (let m = 0; m < strokes; m++) add('room', MS.flick(700 + m), s.a + tallyTime(m, strokes), db(-27 + 3 * (m / strokes)), Math.sin(m * 1.7) * 0.7); }
 // 14 ice and fists on padded suits
-{ const s = shot('14'); for (let k = 0; k < 6; k++) add('dry', I.iceCrack(40 + k, { big: 0.25 }), s.a + 0.3 + R() * (s.b - s.a - 0.6), db(-27 - R() * 5), R() * 1.4 - 0.7); }
-// 15 one scream pressed into the low frequencies
-add('dry', I.scream(1.6, { seed: 51 }), shot('15').b - 1.9, db(-15), 0.25);
+{ const s = shotNew('14'); for (let k = 0; k < 6; k++) addN('dry', I.iceCrack(40 + k, { big: 0.25 }), s.a + 0.1 + R() * (s.b - s.a - 0.3), db(-27 - R() * 5), R() * 1.4 - 0.7); }
+// 15 one scream pressed into the low frequencies, ending on the cut to the ice's silent flight
+addN('dry', I.scream(1.4, { seed: 51 }), shotNew('15').b - 1.45, db(-15), 0.25);
 // 17 the visor cracks: sound comes back; 18 the shore
 const ICE_HIT = CUE.ICE_HIT;
 add('dry', I.iceCrack(7, { big: 0.7 }), ICE_HIT, db(-10)); add('room', I.iceCrack(7, { big: 0.7 }), ICE_HIT, db(-16));
-add('dry', I.crowd(shot('18').b - ICE_HIT, { seed: 33, surge: 0.35 }), ICE_HIT, db(-19));
-add('dry', I.wind(shot('21').a - shot('18').a + 0.5, { seed: 14 }), shot('18').a, db(-22));
+add('dry', I.crowd(span(ICE_HIT, shot('18').b), { seed: 33, surge: 0.35 }), ICE_HIT, db(-19));
+addA('dry', I.wind(span(shot('18').a, shot('21').a) + 0.5, { seed: 14 }), shot('18').a, db(-22));
 // 19 the battery leaves the pack
 { const t = CUE.BATTERY_OUT; add('dry', I.click(4), t, db(-9)); add('room', I.click(4), t, db(-15)); add('dry', I.powerDown(1.6), t + 0.05, db(-15)); }
 // 22–23 the five thousand: one sine each, stopping on the sample their dot goes out; the last is the old man's E4
 { const s22 = shot('22'), s23 = shot('23'), H5 = schedule(s22.b - s22.a, s23.b - s23.a), V5 = voices();
-  const x = MS.fiveThousand(H5.t, V5.midi, V5.pan, s23.b - s22.a + 0.3); addSt('dry', x, s22.a, db(-19)); addSt('hall', x, s22.a, db(-25)); }
+  const x = MS.fiveThousand(warpSpan(s22.a, H5.t), V5.midi, V5.pan, RT.warp(s23.b - 1e-6) - RT.warp(s22.a) + 0.3); addSt('dry', x, s22.a, db(-19)); addSt('hall', x, s22.a, db(-25)); }
 // 22 the thermal record: the body monitor beeps further and further apart; the sun-core readout ticks closer and closer;
 // the lock brackets snap shut on the last warm point
 { const s = shot('22'), d = s.b - s.a;
@@ -192,44 +209,44 @@ add('dry', I.wind(shot('21').a - shot('18').a + 0.5, { seed: 14 }), shot('18').a
   const lock = s.b - 1.4 + 0.25; add('dry', MS.blip(1760, 0.09), lock, db(-18)); add('dry', MS.blip(2637, 0.09), lock, db(-22)); add('dry', MS.snare(5), lock, db(-26)); }
 // 22–25 the hour: the motif becomes a hymn, more certain with every chord, and stops on the flash
 { const t0 = shot('22').a, chords = [['E3', 'G3', 'B3', 'E4'], ['D3', 'F#3', 'A3', 'D4'], ['C3', 'E3', 'G3', 'C4'], ['A2', 'C3', 'E3', 'A3', 'E4']];
-  const span = (shot('25').a - t0) / 4;
+  const step = (shot('25').a - t0) / 4;
   // on the ice (22–23) the shore's hymn is far away, through the cold: low-passed and quiet; the hard cut to the
   // shore (24) puts it in your face
   const SHORE = CUE.SHORE;
-  const farNear = (x, at) => { const c = Math.round((SHORE - at) * SR); if (c <= 0) return x; const fl = lp(x.L, 600), fr = lp(x.R, 600), g = db(-11);
+  const farNear = (x, at) => { const c = Math.round((RT.warp(SHORE) - RT.warp(at)) * SR); if (c <= 0) return x; const fl = lp(x.L, 600), fr = lp(x.R, 600), g = db(-11);
     for (let i = 0; i < Math.min(c, x.L.length); i++) { x.L[i] = fl[i] * g; x.R[i] = fr[i] * g; } return x; };
-  chords.forEach((c, k) => { const at = t0 + k * span, x = farNear(I.choirChord(c.map(nn), span + 1.4, { seed: 200 + k, att: 1.4, rel: 1.2 }), at); addSt('dry', x, at, db(-17 + k * 2.5)); addSt('hall', x, at, db(-15 + k * 2.5)); });
-  const peak = I.choirChord(['E3', 'B3', 'E4', 'G#4', 'B4'].map(nn), FLASH - shot('25').a + 0.5, { seed: 230, att: 0.8, rel: 0.2 });
+  chords.forEach((c, k) => { const at = t0 + k * step, d = span(at, at + step), x = farNear(I.choirChord(c.map(nn), d + 1.0, { seed: 200 + k, att: Math.min(1.4, d * 0.6), rel: 0.9 }), at); addSt('dry', x, at, db(-17 + k * 2.5)); addSt('hall', x, at, db(-15 + k * 2.5)); });
+  const toFlash = span(shot('25').a, FLASH), peak = I.choirChord(['E3', 'B3', 'E4', 'G#4', 'B4'].map(nn), toFlash + 0.3, { seed: 230, att: Math.min(0.8, toFlash * 0.4), rel: 0.2 });
   addSt('dry', peak, shot('25').a, db(-3)); addSt('hall', peak, shot('25').a, db(-5));
-  add('dry', I.strings(nn('E2'), FLASH - shot('25').a + 0.3, { seed: 240, cutoff: 700, voices: 6, att: 1.2, rel: 0.1 }), shot('25').a, db(-8)); }
+  add('dry', I.strings(nn('E2'), toFlash + 0.3, { seed: 240, cutoff: 700, voices: 6, att: Math.min(1.2, toFlash * 0.5), rel: 0.1 }), shot('25').a, db(-8)); }
 // after the flash: the ear rings, the sub grows; the ice breaks; nothing else
 add('dry', I.tinnitus(7, { f: 6150 }), FLASH, db(-23));
-add('dry', I.sub(shot('31').a - (FLASH + 1.5) + 2, 31, { att: 5, rel: 2 }), FLASH + 1.5, db(-15));
+add('dry', I.sub(span(FLASH + 1.5, shot('31').a) + 2, 31, { att: 5, rel: 2 }), FLASH + 1.5, db(-15));
 { const s = shot('30'); [0.3, 1.0, 1.7, 2.6].forEach((o, k) => { add('dry', I.iceCrack(80 + k, { big: 1 }), s.a + o, db(-11 - k)); add('room', I.iceCrack(80 + k, { big: 1 }), s.a + o, db(-15)); }); }
 // forty years: a pen on paper, drawing; after the click it never draws again
 { const pens = [['32', 0, 0.95], ['33', 0, 0.89], ['34', 0.3, 0.33], ['35', 0, 0.25]];
-  for (const [id, o, frac] of pens) { const s = shot(id); add('room', MS.pen((s.b - s.a) * frac, { seed: 400 + +id }), s.a + o, db(-13), 0.15); }
+  for (const [id, o, frac] of pens) { const s = shot(id), t0 = s.a + o, d = span(t0, t0 + (s.b - s.a) * frac); if (d > 0.1) addA('room', MS.pen(d, { seed: 400 + +id }), t0, db(-13), 0.15); }
   const s35 = shot('35'); add('room', MS.pen(1.0, { seed: 435, speed: 0.6 }), s35.a + 1.8, db(-20), 0.1); }
 // forty years: wind, a click, and nothing lights
-add('dry', I.wind(shot('36').b - shot('32').a, { seed: 15 }), shot('32').a, db(-22));
+addA('dry', I.wind(span(shot('32').a, shot('36').b), { seed: 15 }), shot('32').a, db(-22));
 { const t = CUE.BATTERY_IN; add('dry', I.click(5, { pitch: 0.9 }), t, db(-8)); add('room', I.click(5, { pitch: 0.9 }), t, db(-14)); }
 // 36 the knife re-carves the picture; the motif turned upward on bowed glass, stopping on E, unresolved, before the last question
-{ const s = shot('36'); add('room', I.knife(3.0, { seed: 90, push: 1.2 }), s.a, db(-12));
-  const last = text.filter((x) => x.kind === '刻' && x.a > s.a).pop(), stopBy = last ? last.a - 0.6 : s.b;
-  [['A4', 3.5], ['C5', 6.5], ['D5', 9.5], ['E5', 12.5]].forEach(([n, o], k) => { const d = k === 3 ? stopBy - 2.5 - (s.a + o) : 3.6; const g = I.glass(nn(n), d, { seed: 300 + k, att: 1.0, rel: k === 3 ? 2.5 : 1.6 }); add('dry', g, s.a + o, db(-17)); add('hall', g, s.a + o, db(-17)); }); }
+{ const s = shot('36'); add('room', I.knife(span(s.a, s.a + 3), { seed: 90, push: 1.2 }), s.a, db(-12));
+  const last = textNew.filter((x) => x.kind === '刻' && x.a > RT.warp(s.a)).pop(), stopBy = last ? last.a - 0.6 : RT.warp(s.b);   // on the screen clock
+  [['A4', 3.5], ['C5', 6.5], ['D5', 9.5], ['E5', 12.5]].forEach(([n, o], k) => { const d = k === 3 ? stopBy - 2.5 - RT.warp(s.a + o) : 3.6; const g = I.glass(nn(n), d, { seed: 300 + k, att: 1.0, rel: k === 3 ? 2.5 : 1.6 }); add('dry', g, s.a + o, db(-17)); add('hall', g, s.a + o, db(-17)); }); }
 // 37 the seal, now orange; 归档
 { const s = shot('37'), V5 = voices(), land = new Float64Array(V5.midi.length);
   for (let k = 0; k < land.length; k++) { const r = rise(k); land[k] = r.start + r.flight; }
-  const x = MS.landings(land, V5.midi, V5.pan, 4); addSt('dry', x, s.a, db(-5)); addSt('hall', x, s.a, db(-7));
+  const x = MS.landings(warpSpan(s.a, land), V5.midi, V5.pan, 4); addSt('dry', x, s.a, db(-5)); addSt('hall', x, s.a, db(-7));
   add('dry', I.stamp(8), s.a + 3.1, db(-10)); add('dry', I.sub(1.2, 38, { att: 0.01, rel: 1.0 }), s.a + 3.1, db(-16));   // the night closes into the block
   add('dry', I.stamp(6), s.a + 3.4, db(-12)); add('dry', I.stamp(7), s.a + 3.9, db(-16)); }
 
 // mixdown: each half through its own rooms; the first half stops dead on the flash sample
 const down = (b) => { const m = new Bus(duration); m.mix(b.dry); m.mix(reverb(b.hall, { decay: 3.6, damp: 4600, size: 1.15 }), 0.85); m.mix(b.room); m.mix(reverb(b.room, { decay: 0.8, damp: 7000, size: 0.5 }), 0.35); return m; };
 const mix = down(pre);
-{ const c = Math.round(FLASH * SR), rmp = Math.round(0.015 * SR);
+{ const c = Math.round(FLASH_N * SR), rmp = Math.round(0.015 * SR);
   for (let i = c - rmp; i < mix.n; i++) { const g = i >= c ? 0 : 0.5 + 0.5 * Math.cos(Math.PI * (i - (c - rmp)) / rmp); mix.L[i] *= g; mix.R[i] *= g; } }
-{ const a = Math.round(shot('16').a * SR), b = Math.round(ICE_HIT * SR), rmp = Math.round(0.06 * SR);   // 16: the ice's flight is silent
+{ const a = Math.round(RT.warp(shot('16').a) * SR), b = Math.round(RT.warp(ICE_HIT) * SR), rmp = Math.round(0.06 * SR);   // 16: the ice's flight is silent
   for (let i = a - rmp; i < b; i++) { const g = i < a ? 0.5 + 0.5 * Math.cos(Math.PI * (i - (a - rmp)) / rmp) : 0; mix.L[i] *= g; mix.R[i] *= g; } }
 mix.mix(down(post));
 let pk = Math.max(truePeak(mix.L), truePeak(mix.R));
@@ -237,6 +254,7 @@ const CEIL = -1.5;                                                       // dBTP
 const makeup = Math.min(db(CEIL + 1.5) / pk, db(6)); for (let i = 0; i < mix.n; i++) { mix.L[i] *= makeup; mix.R[i] *= makeup; }
 limit(mix, CEIL); pk = Math.max(truePeak(mix.L), truePeak(mix.R));
 const wav = path.join(OUT, 'temp.wav'); writeWav(wav, mix, fs);
+log(`sound: ${dropped} events fell in trimmed stretches and were left out`);
 log(`temp sound -> ${wav}, true peak ${(20 * Math.log10(pk)).toFixed(2)} dBTP`);
 
 // ---------- mux ----------

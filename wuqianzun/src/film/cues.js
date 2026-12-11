@@ -1,12 +1,13 @@
 // The film's single source of time. Picture and score both read from here, so sync holds by construction.
 //
 // Two clocks:
-//  - the screen clock: seconds from the first frame. The edit (which shot is on screen when) comes from SCRIPT.md
-//    through edit.gen.js, so re-timing the script re-times the film.
+//  - the choreography clock: the fifth draft's 3:00 edit, frozen in edit5.js. Every render and every animated record
+//    was built against it, and keeps running on it. (The screen clock — the sixth draft's accelerated edit in
+//    SCRIPT.md — maps onto it through retime.js.)
 //  - the story clock: where the column is on its walk from the sealed door to the shore. The woodcut memory is one
 //    continuous walk seen in pieces, with other records cut in between (the verdict, a card). Each memory shot
 //    looks at the walk from STORY[id] seconds onward, in real time, so a cut never makes anyone jump.
-import { EDIT } from './edit.gen.js';
+import { EDIT5 as EDIT } from './edit5.js';
 
 export const FPS = 24, DURATION = EDIT.duration, FRAMES = Math.round(FPS * DURATION);
 export const SHOTS = EDIT.shots.map((s) => [s.id, s.a, s.b]);

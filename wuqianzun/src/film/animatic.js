@@ -6,8 +6,11 @@
 import { BATCHES, batchTime, landed, layout, LEAF, viewHalf } from './leaflet.js';
 import { makeMedia } from './media.js';
 import { schedule, rise, COLS, OLD_MAN, N as FIVE_THOUSAND } from './hour.js';
+import { makeRetime } from './retime.js';
 
-const D = __EDIT__;
+const D = __EDIT__;                        // the screen clock (the sixth draft's accelerated edit)
+const O = __EDIT5__;                       // the choreography clock everything was animated on (the fifth draft)
+const RT = makeRetime(D, O);
 const CREDIT = __CREDIT__;
 const q = new URLSearchParams(location.search);
 const W = +q.get('w') || 1920, H = +q.get('h') || 804, S = H / 804;
@@ -165,16 +168,38 @@ function card(n, title, u, source) {
   if (source && u >= 0.35) text(source, W / 2, y + bh + 48 * S, 26 * S, 700, COL.ink, { reveal: (u - 0.35) / Math.min(0.9, carveDur(source)) });   // the provenance, cut after the title
 }
 
+// sixth draft: a version is no longer a page to read but a block slammed onto the archive, six frames long.
+// Drawing one lands oversize, tilted and not yet fully inked; drawings two and three are the print. Its source moves
+// to the running head over the pictures that follow.
+function stamp(n, title, k) {
+  ctx.drawImage(PAPER, 0, 0);
+  const bw = 620 * S, bh = 380 * S, sc = k === 0 ? 1.16 : 1, rot = k === 0 ? -0.04 : -0.012 + (hashStr(n) % 7 - 3) * 0.002;
+  ctx.save(); ctx.translate(W / 2, H / 2 - 12 * S); ctx.rotate(rot); ctx.scale(sc, sc);
+  ctx.save(); ctx.globalAlpha = k === 0 ? 0.72 : 1; blockPath(-bw / 2, -bh / 2, bw, bh, hashStr(n)); ctx.clip(); ctx.drawImage(INK, -W / 2, -H / 2); ctx.restore();
+  text(n, 0, -bh / 2 + bh * 0.25, 34 * S, 700, COL.paper);
+  text(title, 0, -bh / 2 + bh * 0.6, 124 * S, 900, COL.paper, { spacing: 0.12 });
+  ctx.restore();
+}
+// the archive's running head: which version this is, and who recorded it
+function runningHead(c, light, pos) {
+  const k = parseCard(c.text), head = (k.title ? `${k.n} · ${k.title}` : k.n) + (k.source ? `　${k.source}` : '');
+  const fill = light ? COL.ink : COL.paper, outline = light ? COL.paper : COL.ink, px = 19 * S;
+  const g = glyphs(head, px, 700, fill, outline, 0.12);
+  const x = pos.right ? W - 44 * S - g.width : 44 * S, y = (pos.y || 40) * S;
+  ctx.save(); ctx.globalAlpha = 0.88; ctx.drawImage(g, x, y - g.height / 2);
+  ctx.fillStyle = fill; ctx.fillRect(x + 4 * S, y + g.height * 0.36, g.width - 8 * S, 1.2 * S); ctx.restore();   // the rule under a page head
+}
+
 let OPENING = null;
-function opening(t) {
+function opening(t, tN) {                                         // t on the choreography clock, tN on the screen's
   const line = OPENING;
   const k = ease(clamp((t - 4.8) / 0.6));                          // the black closes in to a block on a page
   if (k <= 0) ctx.drawImage(INK, 0, 0); else ctx.drawImage(PAPER, 0, 0);
   const bw = lerp(W, 1060 * S, k), bh = lerp(H, 400 * S, k), x = (W - bw) / 2, y = (H - bh) / 2;
   if (k > 0) inkBlock(x, y, bw, bh, 5);
-  if (line && t >= line.a) {
+  if (line && tN >= line.a) {
     const px = lerp(54, 40, k) * S;
-    text(line.text, W / 2, H / 2, px, 700, COL.paper, { reveal: (t - line.a) / carveDur(line.text) });
+    text(line.text, W / 2, H / 2, px, 700, COL.paper, { reveal: (tN - line.a) / carveDur(line.text) });
   }
   if (t >= 5.8) seal(x + bw - 4 * S, y + bh + 68 * S, COL.ink, t < 5.8 + 1 / DRAW_FPS + 1e-3 ? 1.08 : 1);
 }
@@ -288,23 +313,27 @@ const LIGHT = new Set(['纸', '白', '卡', '灰']);
 const LINE_SHOTS = new Set(['32', '33', '34', '35']), LINE_BG = '#0B1320';   // the escort's sketch: its night ground (media.js LN.bg)
 
 let M = null;
+const NO_HEAD = new Set(['01', '26', '27', '36', '37']);   // 26: the flash frame must be pure white
 async function frame(t, d) {
-  const s = shotAt(t), u = t - s.a, dur = s.b - s.a, st = { '木': '墨' }[s.ink.split('→')[0]] || s.ink.split('→')[0];   // 木 = a witness's woodcut: the heavy-ink state
+  // t is the screen; the shot's picture is taken from its choreography: u and dur are on the fifth draft's clock,
+  // uN and durN on the screen's. Captions, carved lines and stamps live on the screen.
+  const c = RT.at(t), s = c.s, u = c.uOld, dur = c.o.b - c.o.a, uN = c.uNew, durN = s.b - s.a, tO = c.tOld;
+  const st = { '木': '墨' }[s.ink.split('→')[0]] || s.ink.split('→')[0];   // 木 = a witness's woodcut: the heavy-ink state
   let light = LIGHT.has(st), subsMid = false, drawCarved = false;
   ctx.globalAlpha = 1; ctx.letterSpacing = '0px';
-  const subsIn = () => D.text.filter((x) => x.kind === '印' && x.a >= s.a && x.a < s.b).sort((a, b) => a.a - b.a);
+  const subsIn = () => D.text.filter((x) => x.kind === '印' && x.a >= s.a && x.a < s.b).sort((a, b) => a.a - b.a).map((x) => ({ ...x, a: RT.unwarp(x.a) }));
   const img = FOOTAGE.has(s.id) ? await footImg(s.id, u) : null;
-  if (s.id === '01') { opening(t); }
-  else if (s.ink === '卡') { const c = active(t, '卡')[0]; const k = parseCard(c ? c.text : ''); card(k.n, k.title, u, k.source); }
+  if (s.id === '01') { opening(tO, t); }
+  else if (s.ink === '卡') { const c = active(t, '卡')[0]; const k = parseCard(c ? c.text : ''); if (durN < 1) stamp(k.n, k.title, Math.floor(uN * DRAW_FPS + 1e-3)); else card(k.n, k.title, uN, k.source); }
   else if (s.id === '03') { M.bauhaus(u); light = true; }
   else if (s.id === '05') { M.flat(u); light = false; }
-  else if (s.id === '06') { M.diptych(u, t, subsIn()); light = false; }
+  else if (s.id === '06') { M.diptych(u, tO, subsIn()); light = false; }
   else if (s.id === '07') { M.push(u); light = false; }
   else if (s.id === '08') { M.collageRun(u); light = true; }
   else if (s.id === '09') { M.collageCrowd(u, dur); light = true; }
   else if (s.id === '13') { if (img) { drawImg(img); M.tally(u); } else M.verdict(u); light = false; }   // the vote, tallied in 正 round the block's edge
   else if (s.id === '22') { M.hudThermal(u, dur); light = false; }
-  else if (s.id === '23') { const d22 = D.shots.find((x) => x.id === '22'); M.morphToInk(u, img ? () => drawImg(img) : () => M.hourInk(u, d22.b - d22.a, dur), d22.b - d22.a); light = false; }
+  else if (s.id === '23') { const d22 = O.shots.find((x) => x.id === '22'); M.morphToInk(u, img ? () => drawImg(img) : () => M.hourInk(u, d22.b - d22.a, dur), d22.b - d22.a); light = false; }
   else if (s.id === '25') { img ? drawImg(img) : sunPush(u, dur); }
   else if (s.id === '26') { img ? drawImg(img) : burst(u); }
   else if (s.id === '27') {
@@ -317,9 +346,9 @@ async function frame(t, d) {
       if (k.source) text(k.source, W / 2, y + bh * 0.25 + 46 * S, 24 * S, 700, COL.ink);
     }
   }
-  else if (s.id === '28') { M.auroraField(u, t); light = false; }
-  else if (s.id === '29') { M.auroraShore(u, t); light = false; }
-  else if (s.id === '30') { M.auroraCracks(u, t); light = false; }
+  else if (s.id === '28') { M.auroraField(u, tO); light = false; }
+  else if (s.id === '29') { M.auroraShore(u, tO); light = false; }
+  else if (s.id === '30') { M.auroraCracks(u, tO); light = false; }
   else if (['32', '33', '34', '35'].includes(s.id)) { M.lineArt(s.id, u, dur, d); light = false; }
   else if (s.id === '36') {                                            // the knife re-cuts the escort's line drawing into a grey print
     const k = clamp(u / 3), x = k * W, tilt = ease(clamp((u - (dur - 4.5)) / 3.5)), sky = H * tilt;
@@ -339,6 +368,12 @@ async function frame(t, d) {
   else if (img) { drawImg(img); light = false; }
   else { ground(st, hashStr(s.id)); slate(s, !light); }
   ctx.globalAlpha = 1; ctx.shadowBlur = 0; ctx.shadowColor = 'transparent'; ctx.setLineDash([]);
+
+  // the running head: the last version stamped before this picture, over every picture of that version
+  if (s.ink !== '卡' && !NO_HEAD.has(s.id)) {
+    const cardNow = D.text.filter((x) => x.kind === '卡' && x.a <= t).pop();
+    if (cardNow) runningHead(cardNow, light, s.id === '22' ? { right: true } : s.id === '13' ? { y: 40 + 2.4 * 30 } : {});
+  }
 
   // printed subtitles
   for (const x of active(t, '印')) {
@@ -370,7 +405,7 @@ window.__init = async () => {
   PAPER = paperTex(); INK = inkTex(); HATCH = hatchTex();
   CELLS = layout(W / H);
   OPENING = D.text.find((x) => x.kind === '刻');
-  const len = (id) => { const x = D.shots.find((s) => s.id === id); return x.b - x.a; };
+  const len = (id) => { const x = O.shots.find((s) => s.id === id); return x.b - x.a; };   // the hour is animated on the choreography clock
   const HOUR = schedule(len('22'), len('23'));
   M = makeMedia({ ctx, W, H, S, rng, hashStr, clamp, lerp, ease, mk, text, glyphs, COL, CELLS, LEAF, batchTime, landed, viewHalf, INK, PAPER, BATCHES, HOUR });
   M.init(); buildTitle();
