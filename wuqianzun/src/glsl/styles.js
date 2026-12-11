@@ -424,10 +424,10 @@ vec3 burst(vec3 c){
   vec3 paperC = vec3(.91,.88,.81)*(.94+.08*paper(vUv));
   vec2 ds = (vUv-uSunUV)*vec2(uAspect,1.); float rs = length(ds)*uRes.y, ang = atan(ds.y, ds.x);
   float b = uStar.y;
-  float reach = uRes.y*2.4*b*b, core = uRes.y*1.6*pow(b,2.6);
-  float ray = gouge(ang*120./6.2832 + .5*vnoise(vec2(ang*7., rs*.002)), clamp(b*1.4-.15+.3*smoothstep(reach,0.,rs),0.,1.), 0.);
+  float reach = uRes.y*2.4*b*b, core = uRes.y*1.25*pow(b,2.6);   // the last ink goes on the flash frame itself (b = 1), not before
+  float ray = gouge(ang*120./6.2832 + .5*vnoise(vec2(ang*7., rs*.002)), clamp(b*1.4-.15+.3*smoothstep(reach,0.,rs),0.,.93), 0.);
   float cutB = max(step(rs, core), ray*step(rs, reach));
-  return mix(c, paperC, max(cutB, smoothstep(.85,1.,b)));
+  return mix(c, paperC, max(cutB, smoothstep(.97,1.,b)));
 }
 
 // ---------------- 4. ink wash ----------------

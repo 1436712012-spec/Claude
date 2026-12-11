@@ -279,7 +279,7 @@ const SHOT = {
     const V = [F[0] * 0.45, 0, -0.89];                            // between straight on and the Sun's side
     const vl = Math.hypot(V[0], V[2]); V[0] /= vl; V[2] /= vl;
     const pos = [p[0] + V[0] * d, H, p[2] + V[2] * d];
-    const ax = Math.atan((H - p[1]) / d) + (0.13 / 0.5) * Math.atan(5.2 / 35);
+    const ax = Math.atan((H - p[1]) / d) + (0.225 / 0.5) * Math.atan(5.2 / 35);
     const L = [p[0], H - d * Math.tan(ax), p[2]];
     const ke = [F[0] * 0.77, 0.64, F[2] * 0.77];                  // the key: from the Sun's side, higher than the Sun
     return hourWorld(t, {
