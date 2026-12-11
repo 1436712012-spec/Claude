@@ -28,6 +28,14 @@ uniform float uCentre, uGateZ; uniform vec2 uDoorUV;   // the control centre is 
 uniform vec2 uRes; uniform int uStyle; uniform float uTime;
 uniform vec3 uCamPos, uCamF, uCamR, uCamU; uniform float uTanH, uAspect;
 uniform vec2 uLampUV, uSunUV; uniform float uFocus, uAperture, uDense;
+uniform vec4 uKeyDir;        // where the print's key light comes from; w: 1 = each visor turned to it holds a glint of it
+uniform vec3 uWarmPt;        // the one warm point, kept visible however far: screen uv and radius in px (x<-1: none)
+uniform float uGrey;         // 1: the grey print of the closing (36): a grey block under the key, the frozen and the ice printed in it
+uniform float uInk;          // 1: the living crowd (and the heroes) are cut like the frozen: ink, a white knife edge, light only on what faces the key
+uniform float uKey;          // how much of the print's own key light the figures keep (1; less where the scene is dark)
+uniform vec2 uStar;          // the Sun-star: x its size (1 = as carved everywhere), y the burst (0..1, shot 26)
+uniform float uFrostFig;     // a hero frozen among the five thousand: carved like them (-1: none)
+uniform vec3 uMirror;        // the convex visor on screen: centre (uv) and radius (px); radius 0 when there is none
 
 vec3 rayDir(vec2 uv){ vec2 n=uv*2.-1.; return normalize(uCamF + n.x*uTanH*uAspect*uCamR + n.y*uTanH*uCamU); }
 vec2 toUV(vec3 q){ vec3 v=q-uCamPos; float z=dot(v,uCamF); return vec2(dot(v,uCamR)/(z*uTanH*uAspect), dot(v,uCamU)/(z*uTanH))*.5+.5; }
@@ -41,7 +49,7 @@ float matAt(vec2 uv){ return floor(texelFetch(uG1, gTexel(uv), 0).a*256.+.5); }
 vec4 G0s(vec2 uv){ vec4 g=texture(uG0,uv); float dn=texelFetch(uG0, gTexel(uv), 0).a;
   if(abs(g.a-dn) > .06*dn) g.a = dn; return g; }
 bool isFig(float m){ return (m>0.5 && m<100.) || m>200.; }
-bool isWarm(float m){ float lm=m-floor(m/32.)*32.; return (m<100. && lm>5.5 && lm<6.5) || (m>204.5 && m<205.5); }
+bool isWarm(float m){ float lm=m-floor(m/16.)*16.; return (m<100. && ((lm>5.5 && lm<6.5) || (lm>10.5 && lm<11.5))) || (m>204.5 && m<205.5) || (m>212.5 && m<213.5); }
 
 vec3 bloom(){ return texture(uBloomA,vUv).rgb*.6 + texture(uBloomB,vUv).rgb*.8; }
 
@@ -52,6 +60,16 @@ vec3 godrays(vec2 uv, vec2 lp, float decay){
   return acc/56.;
 }
 
+// depth steps only: silhouettes, not creases (the living in 24 get their white knife edge from this)
+float edgeDepth(vec2 uv, float px){
+  vec2 e = px/uRes; float dc = min(G0(uv).a,300.), ed = 0.;
+  for(int i=0;i<4;i++){
+    vec2 o = i==0?vec2(e.x,0.):i==1?vec2(-e.x,0.):i==2?vec2(0.,e.y):vec2(0.,-e.y);
+    float dd = min(G0(uv+o).a,300.);
+    ed = max(ed, smoothstep(.03,.09,abs(dd-dc)/min(dd,dc)));
+  }
+  return ed;
+}
 float edgeAt(vec2 uv, float px){
   vec2 e = px/uRes;
   vec4 c=G0(uv), n=G1(uv);
@@ -186,6 +204,28 @@ float seam(float u, float period, float pxm, float wpx){
   return (1.-smoothstep(wpx*.5-.6, wpx*.5+.6, dpx))*smoothstep(3.,8.,period*pxm);
 }
 float seamAt(float x, float x0, float pxm, float wpx){ return 1.-smoothstep(wpx*.5-.6, wpx*.5+.6, abs(x-x0)*pxm); }
+// distance to the nearest edge of a jittered cell pattern (second-nearest minus nearest): the sea's cracks
+float crackNet(vec2 p){
+  vec2 i=floor(p), f=fract(p); float d1=8., d2=8.;
+  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){
+    vec2 o=vec2(x,y), r=o+hash22(i+o)*.9-f; float d=dot(r,r);
+    if(d<d1){ d2=d1; d1=d; } else if(d<d2) d2=d;
+  }
+  return sqrt(d2)-sqrt(d1);
+}
+// a hand-cut family of lines on a figure. Spacing comes from the true screen rate of u, so where a curved surface
+// turns away the lines drop to every other one instead of packing into moire; the knife wanders a little along
+// its cut (about five lines' length per wander) and each cut swells and tapers, so a close-up reads as cut wood,
+// not as a lathe-turned tube.
+float cutLevel(float u, float f, float width, vec3 P, float seed){
+  float n1 = vnoise3(P*f*.2 + seed), n2 = vnoise3(P*f*.45 + seed + 7.1);
+  return gouge(u*f + (n1-.5)*.38, clamp(width*(.62+.7*n2), 0., .97), 0.);
+}
+float cutFig(float u, float width, float px, vec3 P, float seed){
+  float du = max(length(vec2(dFdx(u), dFdy(u))), 1e-5);
+  float lv = log2(1./(px*du)); float f0 = exp2(floor(lv)); float fr = fract(lv);
+  return mix(cutLevel(u, f0, width, P, seed), cutLevel(u, f0*2., width, P, seed), fr);
+}
 vec3 woodcut(){
   vec4 g=G0s(vUv); vec4 n=G1(vUv);
   float m = matAt(vUv);
@@ -193,6 +233,7 @@ vec3 woodcut(){
   float grain = fbm(vec2(fc.x*.006, fc.y*.09)/sc);   // wood grain in the solid ink
   vec3 paperC = vec3(.91,.88,.81)*(.94+.08*paper(vUv));
   vec3 ink = vec3(.075,.07,.068)*(.85+.3*grain);
+  vec3 inkG = uGrey>.5 ? mix(ink, paperC, .46)*vec3(1.,.985,.965) : ink;   // the grey block (36)
   // paper bites through heavy black where the block was inked unevenly
   float bite = step(.8, vnoise(fc*.3/sc)*.55+grain*.6);
   vec3 spot = vec3(.85,.31,.1);
@@ -217,8 +258,19 @@ vec3 woodcut(){
     }
     cut = max(cut, step(.25,luma(g.rgb)));                                           // stars: nicks
     vec2 ds = (vUv-uSunUV)*vec2(uAspect,1.); float rs=length(ds)*uRes.y;
-    cut = max(cut, step(abs(rs-8.*sc),1.3*sc)+step(rs,3.*sc));                         // the Sun-star
-    vec3 c = mix(ink*(.96+.04*grain), paperC, cut);
+    float sk = uStar.x*sc, ang = atan(ds.y, ds.x);
+    cut = max(cut, step(abs(rs-8.*sk),1.3*sc*sqrt(uStar.x))+step(rs,3.*sk));          // the Sun-star
+    // as it is looked at it brightens: a crown of short knife strokes round the ring, longer the closer it gets
+    float crown = gouge(ang*72./6.2832 + .3*vnoise(vec2(ang*9., 1.)), .34*smoothstep(1.5,5.,uStar.x), 0.);
+    cut = max(cut, crown*step(10.5*sk, rs)*step(rs, (10.5+7.*smoothstep(1.,6.,uStar.x)*(.6+.4*vnoise(vec2(ang*30.,2.))))*sk));
+    vec3 skyInk = ink*(.96+.04*grain);
+    if(uGrey>.5){
+      // the grey print's night: a dark grey block, and fine level lines toward the horizon
+      vec3 d2 = rayDir(vUv); float el2 = asin(clamp(d2.y,-1.,1.));
+      skyInk = mix(ink, paperC, .2)*(.96+.04*grain);
+      cut = max(cut, carveD(el2*180./3.14159 + .4*(fbm(vec2(atan(d2.x,-d2.z)*30., el2*5.))-.5), .3*smoothstep(28., 0., el2*57.3), 5.5));
+    }
+    vec3 c = mix(skyInk, paperC, cut);
     return mix(c, paperC, bite*.06*(1.-cut));
   }
   vec3 P = uCamPos + rayDir(vUv)*g.a; vec3 N=n.xyz*2.-1.;
@@ -255,27 +307,72 @@ vec3 woodcut(){
     }
     float e = edgeAt(vUv,1.3*sc);
     cut *= 1.-step(.4,e);
-    vec3 c = mix(ink, paperC, cut);
+    vec3 c = mix(inkG, paperC, cut);
     return mix(c, paperC, bite*.08*(1.-cut));
   }
   bool ground = m>99.5 && m<101.5;
+  bool liv = uInk>.5 && ((m>200.5 && m<207.5) || (m<100. && !isWarm(m)));   // 24: the living, cut like the frozen
   float Lr = luma(aces(g.rgb*4.));
   float tone;
   float wob = (fbm3(P*2.3)-.5);
-  if(ground){
+  if(ground && m>100.5){
+    // the sea ice prints as bare paper: a pale field under the black sky, and anyone on it is a shape. The knife
+    // leaves only what is in the ice: pressure cracks, and toward the horizon the level lines of distance.
+    tone = .5;
+    float dh = length(P.xz-uCamPos.xz);
+    float far = smoothstep(18., 260., dh);
+    float lvl = carveD(dh + wob*.6, far*.62, 7.5);                 // ink lines, thickening into the distance
+    vec2 cq = P.xz*vec2(.105,.075) + (vec2(fbm(P.xz*.045), fbm(P.xz*.045+3.1))-.5)*1.3;
+    float ce = crackNet(cq);
+    float crack = (1.-smoothstep(0., fwidth(ce)*1.2, ce-min(.0022, fwidth(ce)*.6)*(.5+vnoise(P.xz*.9))))*step(.42, vnoise(P.xz*.07+2.))*smoothstep(140., 30., dh);
+    cut = 1.-max(lvl, crack);
+  } else if(m<100. && abs(m-floor(m/16.)*16.-10.5)<1.){
+    // the visor, a convex mirror, engraved as a picture of its own: fine lines bowed over the dome of the glass,
+    // each cut as wide as the picture is light there. No key light of the print's own: only what the mirror holds.
+    float Lm = luma(aces(g.rgb*3.2));
+    tone = smoothstep(.035,.62,Lm);
+    vec2 mc = uMirror.xy*uRes - vec2(0., uMirror.z*2.6);           // the arcs' centre: well below the visor
+    float u = (length(fc-mc) + 1.2*(vnoise(fc*.08/sc)-.5)*sc)/(3.6*sc);
+    cut = tone>.8 ? 1. : gouge(u, tone*.92, 0.);
+  } else if(ground){
     tone = clamp(pow(Lr,.8)*1.3,0.,1.);
-    bool ice = m>100.5;
+    bool ice = false;
     vec3 ax = normalize(vec3(ice ? .04 : .12, 0., 1.));
     float c1 = carveD(dot(P, ax) + wob*(ice ? .3 : .04), tone*.95, ice ? 9. : 7.);       // sea ice: sparser, wind-bent lines
     float dash = step(.35, vnoise(vec2(P.x*1.2, P.z*9.)));
     cut = tone>.08 ? c1 : c1*dash*step(.03,tone);
+  } else if(liv){
+    // 24: the living, cut the way the frozen were (ink and a white knife edge), but without frost. Only the planes
+    // turned up to the key (faces lifted to the Sun, the tops of shoulders) are engraved, line by line.
+    vec3 Lk = normalize(uKeyDir.xyz);
+    float lit = smoothstep(.8, .96, dot(N, Lk));
+    float px = mix(6.5, 9.5, smoothstep(350., 1800., pxm));
+    tone = .05;
+    cut = cutFig(P.y + wob*.08, lit*.75, px, P, 0.)*step(.05, lit);
+    float far = smoothstep(42., 22., pxm);
+    cut *= 1.-far*.7;
+  } else if((m>208.5 && m<213.5) || (m<100. && abs(floor(m/16.)-uFrostFig)<.5 && !isWarm(m))){
+    // the five thousand under frost: ink bodies, and the frost as white flecks, thickest where it settled
+    // (shoulders, the tops of helmets). The knife edge round each of them is white (below).
+    tone = .1;
+    float fr = .2+.8*smoothstep(-.15,.85,N.y);
+    float cs = exp2(floor(log2(2.8/pxm)));                 // a fleck is two or three pixels at any distance
+    vec3 qc = floor(P/cs), qf = fract(P/cs)-.5;
+    float lmf = m<100. ? m-floor(m/16.)*16. : 0.;
+    if(m>210.5 && m<211.5 || (m<100. && lmf>2.5 && lmf<3.5 && N.y<.5)) fr *= .25;   // a visor holds little frost: it stays black glass
+    cut = step(hash31(qc), fr*.34)*step(length(qf), .45);
+    cut = max(cut, step(.55, Lr)*step(.5, hash31(qc+3.)));  // what light there is catches the frost
+    cut *= smoothstep(14., 34., pxm);                       // far off, each of them is one grey dot: a halftone screen
   } else {
-    vec3 Lv = normalize(vec3(-.5,.75,.45));
-    tone = smoothstep(.1,.9, .6*sqrt(Lr) + .4*max(dot(N,Lv),0.));
+    vec3 Lv = normalize(uKeyDir.xyz);
+    tone = smoothstep(.1,.9, .6*sqrt(Lr) + .4*uKey*max(dot(N,Lv),0.));
     if(m>200.) tone *= .72;                       // the crowd recedes into the block; heroes keep the light
     // cross-contour rings around the body; a second, steeper family for the mid-tones
-    float c1 = carve(P+N*wob*.006, vec3(0.,1.,0.), g.a, pxm, tone*.9, 0., wob*.08);
-    float c2 = carve(P, normalize(vec3(.7,.45,.55)), g.a, pxm*.8, clamp(tone*1.3-.35,0.,1.)*.7, 0., .37);
+    // in a close-up the knife gets bolder: wider spacing, fewer and fuller cuts
+    float px = mix(6.5, 9.5, smoothstep(350., 1800., pxm));
+    vec3 a2 = normalize(vec3(.7,.45,.55));
+    float c1 = cutFig(P.y + wob*.08, tone*.9, px, P, 0.);
+    float c2 = cutFig(dot(P,a2) + .37, clamp(tone*1.3-.35,0.,1.)*.7, px*1.25, P, 3.3);
     cut = max(c1, c2*step(.3,tone));
     if(tone<.1) cut = c1*step(.62, vnoise(vec2((P.x+P.z)*4.5, P.y*30.)));   // dark: a few short knife strokes along the lines
     // distant figures are too small to carry lines: carve them as one black mass, keep only lit edges
@@ -283,12 +380,31 @@ vec3 woodcut(){
     cut = mix(cut, step(.6,tone)*step(.4,c1), far);
     // walking out of the lit hall: solid black shapes against it
     if(uCentre>.5 && P.z < uGateZ+10.) tone = 0., cut = 0.;
+    // every visor lifted to the small Sun holds it: one white point where the glass turns the Sun to the eye
+    float lmv = m<100. ? m-floor(m/16.)*16. : m;
+    if(uKeyDir.w>.5 && ((m<100. && abs(lmv-3.)<.5) || abs(m-203.)<.5)){
+      vec3 V = normalize(uCamPos-P);
+      float sp = dot(reflect(-V,N), Lv);
+      float gl = step(.9935, sp);
+      cut = max(cut*(1.-step(.95,sp)), gl);       // a black ring of glass round it, then the point
+      tone = max(tone*step(sp,.95), gl);
+    }
   }
-  if(tone>.78) cut = 1.;
+  if(tone>.78 || (Lr>.9 && !ground && !liv)) cut = 1.;   // what gives off light (a crack, a gouge, a raised sleeve) prints white, whatever the key
   float e = edgeAt(vUv,1.3*sc);
-  cut *= 1.-step(.4,e);                         // the key block keeps an inked contour
+  bool knife = (m>208.5 && m<213.5) || (m<100. && abs(floor(m/16.)-uFrostFig)<.5) || liv;
+  if(liv) e = edgeDepth(vUv,1.3*sc);
+  float kn = liv ? 1. : smoothstep(14., 34., pxm);
+  if(knife) cut = max(cut, step(.4,e)*step(hash21(floor(fc/(3.*sc))), .85)*kn);   // statues (and in 24 the living): a white knife edge
+  else cut *= 1.-step(.4,e);                    // the key block keeps an inked contour
   cut = max(cut, 0.);
-  vec3 c = mix(ink, paperC, cut);
+  vec3 inkC = ink;
+  if(uGrey>.5){
+    // the grey print: everything is printed from the grey block except the living, who stay in the black key
+    bool living = m<100. && !isWarm(m) && abs(floor(m/16.)-uFrostFig)>.5;
+    inkC = living ? ink : inkG;
+  }
+  vec3 c = mix(inkC, paperC, cut);
   c = mix(c, paperC, bite*.1*(1.-cut));
   // second block: the warmth. solid where something is warm, halftone where its glow falls
   vec2 mis = vec2(2.5,-2.)*sc/uRes;
@@ -297,8 +413,21 @@ vec3 woodcut(){
   float warm = clamp((wb.r-wb.b*1.4)*2.5,0.,1.);
   float dots = step(length(fract(fc/(5.*sc))-.5), sqrt(warm)*.62);
   float sp = max(hot, dots*step(.04,warm));
+  if(uWarmPt.x>-1.) sp = max(sp, step(length((vUv-uWarmPt.xy)*uRes), uWarmPt.z));   // too far to cover a pixel: still printed
   c = mix(c, c*spot*1.15, sp*.92);              // printed over: ink stays dark, paper turns orange
   return c;
+}
+// 26: the ring bursts. Radial cuts run out from it across the whole block and widen until no ink is left.
+vec3 burst(vec3 c){
+  if(uStar.y<=0.) return c;
+  vec2 fc=vUv*uRes; float sc = uRes.y/804.;
+  vec3 paperC = vec3(.91,.88,.81)*(.94+.08*paper(vUv));
+  vec2 ds = (vUv-uSunUV)*vec2(uAspect,1.); float rs = length(ds)*uRes.y, ang = atan(ds.y, ds.x);
+  float b = uStar.y;
+  float reach = uRes.y*2.4*b*b, core = uRes.y*1.6*pow(b,2.6);
+  float ray = gouge(ang*120./6.2832 + .5*vnoise(vec2(ang*7., rs*.002)), clamp(b*1.4-.15+.3*smoothstep(reach,0.,rs),0.,1.), 0.);
+  float cutB = max(step(rs, core), ray*step(rs, reach));
+  return mix(c, paperC, max(cutB, smoothstep(.85,1.,b)));
 }
 
 // ---------------- 4. ink wash ----------------
@@ -348,7 +477,7 @@ void main(){
   vec3 c;
   if(uStyle==1) c = pow(max(pointCloud(),0.), vec3(1./2.2));
   else if(uStyle==2) c = pow(max(silhouette(),0.), vec3(1./2.2));
-  else if(uStyle==3) c = woodcut();
+  else if(uStyle==3) c = burst(woodcut());
   else if(uStyle==4) c = inkwash();
   else { vec4 n=G1(vUv); vec3 N=n.xyz*2.-1.; float d=G0(vUv).a; c = d>500.? vec3(.1) : vec3(.15+.75*max(dot(N,normalize(vec3(.4,.7,.6))),0.)) * (isWarm(floor(n.a*256.+.5))?vec3(1.,.5,.2):vec3(1.)); }
   if(uStyle==2) c += (hash21(vUv*uRes+fract(uTime)*91.)-.5)*.022*(.4+luma(c));

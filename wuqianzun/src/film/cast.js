@@ -146,6 +146,22 @@ export function stand(person, { pos, yaw = 0, arms = true }) {
   return { pose: { root: { pos: [pos[0], w.bob * P.scale, pos[2]], yaw, scale: P.scale }, rot: w.rot, ik: w.ik }, opt: { ...P.opt }, pos };
 }
 
+// kneeling on both knees, upright, the head bowed: the hips come down 0.42 m, the shins lie on the ground behind
+export function kneel(person, { pos, yaw = 0, bow = 1 }) {
+  const P = PEOPLE[person], sc = P.scale, drop = 0.42 * sc;
+  const root = { pos: [pos[0], (pos[1] || 0) - drop, pos[2]], yaw, scale: sc };
+  const rot = {
+    pelvis: [0.06, 0, 0], spine: [0.08 + 0.1 * P.hunch, 0, 0], chest: [0.06 + 0.12 * P.hunch, 0, 0],
+    neck: [0.3 * bow, 0, 0], head: [0.28 * bow, 0, 0],
+    shoulderL: [0.05, 0, 0.08], elbowL: [-0.3, 0, 0], shoulderR: [0.05, 0, -0.08], elbowR: [-0.3, 0, 0],
+  };
+  const ik = {
+    legL: { target: [0.1, (0.1 / sc) + drop / sc, -0.37], pole: [0.1, 0.0, 1.2] },
+    legR: { target: [-0.1, (0.1 / sc) + drop / sc, -0.37], pole: [-0.1, 0.0, 1.2] },
+  };
+  return { pose: { root, rot, ik }, opt: { ...P.opt }, pos };
+}
+
 // the wrist target that puts the palm on `p` (world), reaching from `shoulder` (world): the hand is ~13 cm past the wrist
 export function palmOn(root, shoulder, p, back = 0.13) {
   const d = [p[0] - shoulder[0], p[1] - shoulder[1], p[2] - shoulder[2]], l = Math.hypot(...d) || 1;

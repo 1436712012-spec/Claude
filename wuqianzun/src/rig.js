@@ -103,6 +103,8 @@ export function figurePrims(S, opt = {}) {
   if (opt.held) box(heldPos(S, opt.held), [0.055, 0.075, 0.022], 0.012, Q['hand' + opt.held], MAT.battery);
   // the escort's chest pocket, front left: where the battery goes, and where his left hand stays
   if (opt.pocket) box(loc('chest', 0.085, 0.02, 0.118), [0.07, 0.08, 0.026], 0.014, cq, MAT.pack);
+  // a pocketed battery is a little too long for the pocket: its top edge shows, a line of orange between the fingers
+  if (opt.pocketed) box(loc('chest', 0.085, 0.104, 0.118), [0.05, 0.012, 0.017], 0.005, cq, MAT.battery);
   if (opt.ice) {
     const c = opt.ice.hand ? new THREE.Vector3(0, -0.02, 0.06).applyMatrix4(W['hand' + opt.ice.hand])
                            : P.handL.clone().add(P.handR).multiplyScalar(0.5).add(new THREE.Vector3(0, 0.08 * s, 0));
@@ -155,8 +157,8 @@ export function packFigures(figs) {
 }
 
 // a loose prop that belongs to nobody (the ice in flight): one rounded box, posed in world space
-export function propPrims({ pos, half, rot = [0, 0, 0], mat = MAT.ice, noise = 0.03 }) {
+export function propPrims({ pos, half, rot = [0, 0, 0], mat = MAT.ice, noise = -1 }) {   // noise < 0: a faceted chunk
   const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot));
-  return [[pos[0], pos[1], pos[2], 0, half[0], half[1], half[2], 0.025, 0, mat, 1, noise, q.x, q.y, q.z, q.w]];
+  return [[pos[0], pos[1], pos[2], 0, half[0], half[1], half[2], noise < 0 ? 0.008 : 0.025, 0, mat, 1, noise, q.x, q.y, q.z, q.w]];
 }
 

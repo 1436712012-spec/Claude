@@ -22,8 +22,17 @@ uniform vec4 uMask[6];      // xz of crowd cells replaced by heroes
 uniform vec3 uLampPos, uLampDir, uLampCol; uniform vec3 uSunDir;
 uniform float uTime, uColFront, uSkyY;
 uniform float uRaise;      // 13: seconds into the vote (<0: no vote)
+uniform float uConvex;     // 20 only: the visor is a convex mirror that holds the world (elsewhere it is black glass)
+uniform int uHide;         // a hero the camera stands inside (a point of view): left out of the primary rays, kept in mirrors
+bool gRefl = false;        // marching a reflection
 uniform vec4 uClear;       // xz rectangle (xmin,xmax,zmin,zmax) emptied of crowd: room for a camera inside it
-uniform vec4 uScene;       // x lining crowd, y condemned column, z control centre + complex + engines, w daylight
+uniform vec4 uScene;       // x lining crowd, y condemned column, z control centre + complex + engines, w the five thousand on the ice
+uniform vec4 uScene2;      // x the crowd on the shore
+uniform sampler2D uDeath;  // 100 x 50: when each of the five thousand goes cold, seconds from the start of shot 22 (hour.js)
+uniform float uHour;       // the clock of that hour (1e4: long after)
+uniform float uLookUp;     // the shore crowd's heads tipped back to the sky (0..1)
+uniform float uSeaLight;   // the pale sea ice lights whatever faces it (the shore crowd's faces, 24)
+uniform vec2 uFrost;       // a hero standing among the five thousand: x his slot (-1: none), y 1 while he is still warm
 uniform float uGateZ;      // face of the control centre's wall (see world.js); the crowd stops APRON short of it
 uniform float uShoreZ;     // where the land steps down onto the sea ice
 
@@ -49,13 +58,18 @@ vec2 simpleFig(vec3 p, float seed, float armUp, float ph, float walk){
   float pose = fract(seed*7.31);
   if(pose<.25 && walk<.01){ e=vec3(.26,1.1,.06); w=vec3(.12,1.14,.21); }            // arms folded / hands held in front
   else { e=vec3(.27,1.08,-.02-sw*.1); w=vec3(.26,.86,.06-sw*.14); }
+  float ku = 0.;
   if(up>0.){                                         // the hand goes up: out and forward, then straight overhead
-    float k = up*up*(3.-2.*up);
-    vec3 eu=vec3(.31,1.58,.07), wu=vec3(.26,1.84,.12), em=vec3(.4,1.34,.24), wm=vec3(.4,1.5,.48);
-    e = k<.5 ? mix(e,em,k*2.) : mix(em,eu,k*2.-1.); w = k<.5 ? mix(w,wm,k*2.) : mix(wm,wu,k*2.-1.);
+    ku = up*up*(3.-2.*up);
+    vec3 eu=vec3(.25,1.63,.03), wu=vec3(.245,1.93,.045), em=vec3(.4,1.34,.24), wm=vec3(.4,1.5,.48);
+    e = ku<.5 ? mix(e,em,ku*2.) : mix(em,eu,ku*2.-1.); w = ku<.5 ? mix(w,wm,ku*2.) : mix(wm,wu,ku*2.-1.);
   }
-  float arm = smin(sdRoundCone(m,s,e,.078,.064), sdRoundCone(m,e,w,.064,.053), .025);
-  arm = min(arm, sdRoundCone(m, w, w+normalize(w-e)*.1, .05, .043));
+  // a raised arm is drawn as a vote, not as a sleeve: thinned to a stroke, ending in an open hand
+  float rs = mix(1., .6, ku);
+  float arm = smin(sdRoundCone(m,s,e,.078*rs,.064*rs), sdRoundCone(m,e,w,.064*rs,.053*rs), .025*rs);
+  float hand = ku>.5 ? sdRBox(m-(w+vec3(0.,.085,.004)), vec3(.05,.075,.012), .012)
+                    : sdRoundCone(m, w, w+normalize(w-e)*.1, .05, .043);
+  arm = min(arm, hand);
   fab = smin(fab, arm, .035);
   fab += .0009*(.5+.5*cos(p.y*100.));   // quilting
   float ring = sdRoundCone(p, vec3(0.,1.43,-.005), vec3(0.,1.465,0.), .118, .11);
@@ -184,6 +198,83 @@ vec2 shoreLine(vec3 p){
   return fr.x<res.x ? fr : res;
 }
 
+// ---------------- the five thousand, frozen where they stood on the sea ice ----------------
+// 100 x 50, as the thermal record had them (hour.js), 1.3 m apart, facing the shore. Each holds the posture the
+// cold found it in: standing, hunched, head bowed, head back to the sky, kneeling. Frost roughens every surface.
+// While a person is still warm (uHour < death), the crown of the helmet is warm: the second block prints it.
+const float ST_SP = 1.3, ST_Z0 = 6.;
+vec3 bendX(vec3 p, float y0, float a){               // the body above y0 bent forward by a (into the figure's rest frame)
+  float k = smoothstep(y0-.06, y0+.18, p.y);
+  float c = cos(a*k), s = sin(a*k);
+  vec2 yz = mat2(c,-s,s,c)*vec2(p.y-y0, p.z);
+  return vec3(p.x, yz.x+y0, yz.y);
+}
+vec2 statueAt(vec2 cell){ return vec2((cell.x-49.5)*ST_SP, uShoreZ+ST_Z0+(cell.y+.5)*ST_SP); }
+vec2 statues(vec3 p){
+  vec2 q = vec2(p.x+50.*ST_SP, p.z-(uShoreZ+ST_Z0));
+  vec2 dd = max(-q, q-vec2(100.,50.)*ST_SP);
+  float dout = max(dd.x, dd.y);
+  if(dout > .2) return vec2(dout-.1, 0.);
+  if(p.y > 0.6) return vec2(p.y-.55, 0.);             // nobody on the sea stands taller than this (the ice is 1.4 m down)
+  vec2 cell = clamp(floor(q/ST_SP), vec2(0.), vec2(99.,49.));
+  vec2 ctr = (cell+.5)*ST_SP;
+  vec2 b = ST_SP*.5-abs(q-ctr);
+  vec2 res = vec2(max(min(b.x,b.y),0.)+.03, 0.);
+  vec2 wc = statueAt(cell);
+  if(masked(wc) || (wc.x>uClear.x && wc.x<uClear.y && wc.y>uClear.z && wc.y<uClear.w)) return res;
+  vec2 h = hash22(cell*1.37+.5);
+  vec2 lq = q-ctr-(h-.5)*.24;
+  float yaw = PI + (hash21(cell+2.2)-.5)*.8;          // facing the shore, give or take
+  vec3 f = vec3(sin(yaw),0.,cos(yaw)), rgt = vec3(cos(yaw),0.,-sin(yaw));
+  vec3 lp = vec3(lq.x, p.y-groundH(wc), lq.y);
+  vec3 fp = vec3(dot(lp,rgt), lp.y, dot(lp,f));
+  float ps = hash21(cell+7.7);
+  if(ps<.12) fp.y += .47;                              // kneeling: sunk to the knees
+  fp = bendX(fp, .95, ps<.12 ? .3 : ps<.42 ? .42 : .05);                    // hunched at the hips
+  fp = bendX(fp, 1.42, ps>.82 ? -.62 : (ps>.42 && ps<.64) ? .5 : .12);       // the head: back to the sky / bowed
+  float sc = .9+.16*h.x;
+  vec2 fr = simpleFig(fp/sc, h.y, 0., 0., 0.);
+  fr.x *= sc*.8;
+  if(fr.x < .04) fr.x += .007*(vnoise3(p*38.)-.5);   // frost: every surface roughened
+  float id = fr.y-200.;
+  fr.y = id<1.5 ? 209. : id<2.5 ? 210. : id<3.5 ? 211. : id<5.5 ? 212. : 209.;
+  if(fr.y>209.5 && fr.y<210.5){                       // the crown of a helmet that is still warm
+    vec3 hd = normalize(fp/sc-vec3(0.,1.575,.02));
+    if(hd.y>.5 && texelFetch(uDeath, ivec2(cell), 0).r > uHour) fr.y = 213.;
+  }
+  return fr.x<res.x ? fr : res;
+}
+
+// ---------------- the crowd on the shore, watching the sea and then the sky ----------------
+vec2 shoreCrowd(vec3 p){
+  const float CS=.95;
+  vec2 q = vec2(p.x+48., p.z-(uShoreZ-34.));
+  vec2 dd = max(-q, q-vec2(96., 32.6));
+  float dout = max(dd.x, dd.y);
+  if(dout > .2) return vec2(dout-.1, 0.);
+  if(p.y > 2.3) return vec2(p.y-2.25, 0.);
+  vec2 cell = floor(q/CS);
+  vec2 ctr = (cell+.5)*CS;
+  vec2 b = CS*.5-abs(q-ctr);
+  vec2 res = vec2(max(min(b.x,b.y),0.)+.03, 0.);
+  vec2 wc = vec2(ctr.x-48., ctr.y+uShoreZ-34.);
+  if(cell.y>33. || hash21(cell*1.3+.7)<.07 || masked(wc)) return res;   // the front row stands at the edge
+  if(wc.x>uClear.x && wc.x<uClear.y && wc.y>uClear.z && wc.y<uClear.w) return res;
+  vec2 h = hash22(cell+19.1);
+  vec2 lq = q-ctr-(h-.5)*.26;
+  float yaw = atan(uSunDir.x, uSunDir.z) + (hash21(cell+3.3)-.5)*.6;   // turned to the Sun, their backs to the sea
+  vec3 f = vec3(sin(yaw),0.,cos(yaw)), rgt = vec3(cos(yaw),0.,-sin(yaw));
+  vec3 lp = vec3(lq.x, p.y-groundH(wc), lq.y);
+  vec3 fp = vec3(dot(lp,rgt), lp.y, dot(lp,f));
+  float sc = hash21(cell+9.1)<.1 ? .74 : .92+.16*h.x;
+  fp = bendX(fp, 1.0, -.06*uLookUp);                  // leaning back a little
+  fp = bendX(fp, 1.42, -(.26+.2*hash21(cell+4.4))*uLookUp);    // heads up, to the low Sun
+  vec2 fr = simpleFig(fp/sc, h.x, 0., 0., 0.);          // no hands now: only the heads go up
+  fr.x *= sc*.85;
+  if(fr.y>204.5 && fr.y<205.5) fr.y = 204.;           // no orange for them
+  return fr.x<res.x ? fr : res;
+}
+
 // ---------------- the Earth Engine control centre ----------------
 // the facade with its sealed door rolled open, and the hall the column is walking out of.
 // 140 wall, 141 steel (door leaves, rail), 142 the hall's lit far wall, 145 inside the hall
@@ -240,6 +331,7 @@ vec2 heroes(vec3 p){
   vec2 res = vec2(1e5,0.);
   for(int f=0; f<4; f++){
     if(f>=uNumFig) break;
+    if(f==uHide && !gRefl) continue;
     float db = length(p-uFigB[f].xyz)-uFigB[f].w;
     if(db>.12){ if(db<res.x) res=vec2(db,0.); continue; }
     int s=int(uFigR[f].x), n=int(uFigR[f].y);
@@ -259,11 +351,15 @@ vec2 heroes(vec3 p){
         vec3 lp = qrot(vec4(-Q.xyz,Q.w), p-A.xyz);
         di = sdRBox(lp,B.xyz,B.w);
         if(C.w>0.) di += C.w*(fbm3(lp*16.)-.5);
+        else if(C.w<0.){                                 // a chunk of ice: a box with its corners struck off, so it has facets
+          float rb = length(B.xyz);
+          for(int k=0;k<5;k++){ vec3 nk = normalize(hash33(vec3(float(k)*3.1+1.,7.,2.))-.5); di = max(di, dot(lp,nk) - rb*(.58+.07*float(k-2*(k/2)))); }
+        }
       }
       if(di<best){best=di; mat=C.y;}
       d = C.x>0. ? smin(d,di,C.x) : min(d,di);
     }
-    if(d<res.x) res=vec2(d, mat+float(f)*32.);
+    if(d<res.x) res=vec2(d, mat+float(f)*16.);
   }
   return res;
 }
@@ -300,13 +396,14 @@ float gouge(vec3 hd, vec3 hf){
 }
 // heroes only, for what the visor reflects: the man in front of it and whatever he holds
 vec2 traceHeroes(vec3 ro, vec3 rd){
-  float t=.02;
+  float t=.02; gRefl = true;
   for(int i=0;i<80;i++){
     vec2 h = heroes(ro+rd*t);
-    if(h.x<.002) return vec2(t,h.y);
+    if(h.x<.002){ gRefl = false; return vec2(t,h.y); }
     t += h.x;
     if(t>4.) break;
   }
+  gRefl = false;
   return vec2(-1.,0.);
 }
 
@@ -325,6 +422,8 @@ vec2 map(vec3 p){
     } else r.x = min(r.x, slab);
   }
   if(uScene.z>.5){ vec2 c = centre(p); if(c.x<r.x) r=c; c = city(p); if(c.x<r.x) r=c; }
+  if(uScene.w>.5){ vec2 c = statues(p); if(c.x<r.x) r=c; }
+  if(uScene2.x>.5){ vec2 c = shoreCrowd(p); if(c.x<r.x) r=c; }
   vec2 hh = heroes(p); if(hh.x<r.x) r=hh;
   return r;
 }
@@ -377,6 +476,36 @@ vec3 sky(vec3 d){
   return c;
 }
 
+// What the convex visor holds beyond the man in front of it: the land, the line of escorts, the road back to the
+// lit door, the engines over the complex, the sky and its small Sun. Shaded flat, by what each thing is:
+// a mirror's picture of the world, not the world lit again.
+vec3 mirrorWorld(vec3 ro, vec3 rd){
+  float t=.05; vec2 h=vec2(0.); bool hit=false;
+  for(int i=0;i<200;i++){
+    h = map(ro+rd*t);
+    if(abs(h.x)<.001*t+.0005){ hit=true; break; }
+    t += h.x*(t>25.?.97:.9);
+    if(t>420.) break;
+    if(rd.y>0. && ro.y+rd.y*t>uSkyY) break;
+  }
+  if(!hit && rd.y<-.0005){ t=(-ro.y)/rd.y; if(t<1500.){ hit=true; h=vec2(0.,100.); } }
+  if(!hit){
+    // the sky in the mirror: dark, the engines' glow on the horizon and their beams, the Sun-star as a bright bead
+    float sa = acos(clamp(dot(rd,uSunDir),-1.,1.));
+    vec3 c = vec3(.004,.006,.012) + vec3(.35,.45,.62)*horizonGlow(rd)*.3 + vec3(.75,.85,1.)*engineBeams(rd)*.3;
+    return c + vec3(1.,.97,.9)*smoothstep(.03,.018,sa)*2.;
+  }
+  vec3 P = ro+rd*t; float m = h.y;
+  vec3 c = vec3(.03);
+  if(m>=100. && m<101.) c = vec3(.07);                     // trodden snow at night
+  else if(m>=101. && m<102.) c = vec3(.15);                // the sea ice: grey in the glass, so the one white in it is him
+  else if(m>141.5 && m<142.5) c = vec3(3.);                // the hall's far wall: the door they came out of, lit
+  else if(m>139.5 && m<146.) c = vec3(.025);               // the wall, the complex: black
+  else if(m>200.) c = vec3(.022);                          // people: shapes
+  float fogAmt = 1.-exp(-t*.0065*exp(-max(P.y,0.)*.15));
+  return mix(c, vec3(.03,.04,.06), fogAmt);
+}
+
 void main(){
   vec2 ndc = vUv*2.-1.;
   vec3 rd = normalize(uCamF + ndc.x*uTanH*uAspect*uCamR + ndc.y*uTanH*uCamU);
@@ -384,21 +513,24 @@ void main(){
   float t=.05; vec2 h=vec2(0.); bool hit=false, open=false;
   for(int i=0;i<420;i++){
     h = map(ro+rd*t);
-    if(abs(h.x)<.0004*t+.0002){ hit=true; break; }
-    t += h.x*(t>25.?.97:.92);
+    float eps = .0004*t+.0002;
+    // material 0 is empty space (a cell's own boundary, a crowd's bounding box): never a surface, only a step.
+    // Far off the hit tolerance outgrows the 3 cm a cell boundary returns, and rays used to stop on nothing there.
+    if(abs(h.x)<eps && h.y>.5){ hit=true; break; }
+    t += max(h.x, h.y>.5 ? 0. : eps)*(t>25.?.97:.92);
     if(t>420.){ open=true; break; }
     if(rd.y>0. && ro.y+rd.y*t>uSkyY){ open=true; break; }   // above everything and still climbing: sky
   }
   // out of steps while still among things (a ray grazing a hundred metres of crowd): take where it stopped,
   // which is next to a surface, rather than inventing ground behind everything
-  if(!hit && !open && h.x<.5) hit=true;
+  if(!hit && !open && h.x<.5 && h.y>.5) hit=true;
   if(!hit && rd.y<-.0005){ t = (groundH(vec2(0.))-ro.y)/rd.y; if(t<1500.){ hit=true; h=vec2(0.,100.); } }
   if(!hit){ o0 = vec4(sky(rd), 1000.); o1 = vec4(.5,.5,.5,0.); return; }
   vec3 P = ro+rd*t; vec3 N = calcN(P,t); vec3 V = -rd;
-  float m = h.y; float fig = floor(m/32.); float lm = m - fig*32.;
+  float m = h.y; float fig = floor(m/16.); float lm = m - fig*16.;
   bool hero = m<100.;
   vec3 alb = vec3(.3); float rough=.8; float spec=.04; vec3 emis=vec3(0.);
-  float visor = 0.;
+  float visor = 0.; float warmMat = 0.;
   if(m>=100. && m<101.){ // frosted ground
     float g = fbm(P.xz*3.);
     alb = vec3(.36,.39,.44)*(.75+.5*g);
@@ -425,6 +557,11 @@ void main(){
     if(id>4.5&&id<5.5){ alb=vec3(.05); emis=vec3(1.,.42,.1)*3.2; }
     if(id>5.5&&id<6.5){ alb=vec3(.07); }
     if(id>6.5&&id<7.5){ alb=vec3(.5); emis=vec3(1.4); }   // a raised sleeve: white, whatever the light (13)
+    if(id>8.5&&id<9.5){ alb=vec3(.2,.21,.23); rough=.95; }              // the five thousand: frosted suit
+    if(id>9.5&&id<10.5){ alb=vec3(.26,.27,.29); rough=.9; }             // frosted helmet
+    if(id>10.5&&id<11.5){ alb=vec3(.05,.055,.065); spec=.15; rough=.5; } // a visor under frost
+    if(id>11.5&&id<12.5){ alb=vec3(.12); rough=.9; }                    // pack, its slot empty
+    if(id>12.5&&id<13.5){ alb=vec3(.05); emis=vec3(1.,.42,.1)*2.2; }    // the crown of a helmet still warm
   } else if(hero){
     if(lm<1.5){ alb=vec3(.4,.41,.43); }                  // suit fabric (lighter, readable)
     else if(lm<2.5){ alb=vec3(.09,.09,.1); }
@@ -434,6 +571,8 @@ void main(){
       vec3 lf = normalize(cross(up,hf)), uv3 = normalize(cross(hf,lf));          // his left, the helmet's up
       float v = smoothstep(.6,.7,dot(hd,hf));
       visor=v; alb = mix(vec3(.5,.51,.52), vec3(.008), v); spec=mix(.15,.6,v); rough=mix(.3,.05,v);
+      // the old man among the five thousand: his crown is warm until the last
+      if(int(fig)==int(uFrost.x) && uFrost.y>.5 && v<.5 && hd.y>.5){ emis = vec3(1.,.42,.1)*2.2; warmMat = 6.; }
       // the escort's gouge: one short white cut, high on the left of the shell
       if(uHead[int(fig)].w>.5 && v<.5) emis = vec3(1.25)*gouge(hd,hf);
       // the old man's visor after the ice: the fracture catches the light and prints white
@@ -446,12 +585,15 @@ void main(){
     }
     else if(lm<5.5){ alb=vec3(.14,.145,.15); rough=.6; }
     else if(lm<6.5){ alb=vec3(.05); emis=vec3(1.,.42,.1)*3.6; }
-    else if(lm<7.5){ alb=vec3(.55,.68,.78); spec=.3; rough=.15; }  // ice block
+    else if(lm<7.5){ alb=vec3(.55,.68,.78); spec=.3; rough=.15; emis=vec3(.3); }    // ice block: it catches every light there is
+    else if(lm>11.5 && lm<14.5){ alb=vec3(.2); emis=vec3(lm<12.5 ? .3 : lm<13.5 ? .16 : .07); }   // where the ice was a moment ago, and before that
     else { alb=vec3(.5); spec=.3; rough=.3; }
   }
   // ---- lighting ----
   vec3 L = uLampPos-P; float dl=length(L); L/=dl;
-  float cone = smoothstep(.86,.97,dot(-L,uLampDir));
+  // the hall's light carries the length of the road and then gives out: at the shore, 150 m on, it is a glow at
+  // people's backs, and they stand as shapes against the ice
+  float cone = smoothstep(.86,.97,dot(-L,uLampDir))/(1.+pow(max(dl-80.,0.)/40.,2.));
   float sh = cone>0.? shadow(P+N*.035, L, 40.) : 0.;
   float dif = max(dot(N,L),0.);
   float ao = calcAO(P,N);
@@ -475,6 +617,8 @@ void main(){
     float rimE = pow(1.-max(dot(N,V),0.),3.)*max(-N.z*.8+.2,0.);
     col += vec3(.5,.6,.8)*rimE*.04*(hero?1.5:1.);
   }
+  // the sea ice, pale under the stars, lights what faces it from low on the +z horizon
+  if(uSeaLight>0.) col += alb*vec3(.55,.6,.68)*uSeaLight*max(dot(N,normalize(vec3(0.,.3,1.))),0.)*ao;
   // hero batteries as point lights (the warmth the film is about)
   for(int i=0;i<4;i++){
     if(uBatt[i].w<=0.) continue;
@@ -483,27 +627,42 @@ void main(){
     col += alb*vec3(1.,.45,.12)*min(uBatt[i].w*max(dot(N,bl)*.7+.3,0.)/(1.+bd*bd*30.), .3);
   }
   // visor / glossy reflection
+  float mirrorMat = 0.;
   if(visor>0. || spec>.2){
-    vec3 R = reflect(-V,N);
+    vec3 Nm = N;
+    if(hero && visor>.5 && uConvex>.5){
+      // the visor is a convex mirror, like the one on the wall behind the Arnolfini couple: its picture is bent
+      // round, so the whole world behind the viewer fits in it, and the viewer stands small in the middle
+      int fi = int(fig); vec3 hf = uHeadF[fi].xyz;
+      vec3 vc = uHead[fi].xyz + hf*dot(P-uHead[fi].xyz, hf);
+      Nm = normalize(hf + (P-vc)/.056);
+      mirrorMat = 10.;
+    }
+    vec3 R = reflect(-V,Nm);
     float fr = .04+.96*pow(1.-max(dot(N,V),0.),5.);
     vec3 refl = sky(R);
-    // a visor shows who is standing in front of it: march the reflected ray against the heroes
+    // a visor shows who is standing in front of it: march the reflected ray against the heroes, then the world
     if(hero && visor>.5){
       vec2 rh = traceHeroes(P+N*.01, R);
+      if(rh.x<0. && uConvex>.5) refl = mirrorWorld(P+N*.01, R);
       if(rh.x>0.){
-        vec3 Q = P+N*.01+R*rh.x; float rm = rh.y-floor(rh.y/32.)*32.;
+        gRefl = true;
+        vec3 Q = P+N*.01+R*rh.x; float rm = rh.y-floor(rh.y/16.)*16.;
         vec3 rn = normalize(vec3(heroes(Q+vec3(.002,0,0)).x-heroes(Q-vec3(.002,0,0)).x, heroes(Q+vec3(0,.002,0)).x-heroes(Q-vec3(0,.002,0)).x, heroes(Q+vec3(0,0,.002)).x-heroes(Q-vec3(0,0,.002)).x));
-        float lit = .35+.65*max(dot(rn,normalize(uLampPos-Q)),0.)+.25*max(rn.y,0.);
+        // in the mirror he is lit from in front, by the pale sea ice he faces; the land behind him is dark
+        float lit = .2+.8*max(dot(rn,normalize(vec3(0.,.2,1.))),0.)+.15*max(rn.y,0.);
         // what the visor holds, by material: light suit, dark gloves and pack, a black visor with a pale shell, the battery
         float ra = rm<1.5 ? .46 : rm<2.5 ? .08 : rm<3.5 ? .3 : rm<5.5 ? .1 : .5;
         vec3 rx = vec3(0.);
         if(rm>2.5&&rm<3.5){                             // a helmet in the visor: its own black visor, and the escort's gouge
-          int rf=int(floor(rh.y/32.)); vec3 rd2=normalize(Q-uHead[rf].xyz), rf3=uHeadF[rf].xyz;
+          int rf=int(floor(rh.y/16.)); vec3 rd2=normalize(Q-uHead[rf].xyz), rf3=uHeadF[rf].xyz;
           if(dot(rd2,rf3)>.65) ra=.02;
           else if(uHead[rf].w>.5) rx = vec3(1.4)*gouge(rd2,rf3);
         }
         refl = rm>5.5&&rm<6.5 ? vec3(1.,.42,.1)*1.8 : vec3(ra)*lit*1.7+rx;
+        if(rm>5.5&&rm<6.5 && uConvex>.5) mirrorMat = 11.;            // the warmth, held, seen in his visor: the second block prints it
         for(int i=0;i<4;i++){ if(uBatt[i].w<=0.) continue; vec3 bl=uBatt[i].xyz-Q; float bd=length(bl); refl += vec3(.42)*vec3(1.,.45,.12)*min(uBatt[i].w*max(dot(rn,bl/bd)*.7+.3,0.)/(1.+bd*bd*30.), .3); }
+        gRefl = false;
       }
     }
     col += refl*(visor>.5 ? mix(.75,1.,fr) : mix(.4,1.,fr)*.35*spec);
@@ -526,5 +685,7 @@ void main(){
   vec3 fogC = vec3(.008,.012,.022) + uLampCol*.009*ph;
   col = mix(col, fogC, fogAmt);
   o0 = vec4(col, t);
+  if(warmMat>0.) m = fig*16.+warmMat;
+  if(mirrorMat>0.) m = fig*16.+mirrorMat;          // the print engraves a mirror as a picture of its own
   o1 = vec4(N*.5+.5, m/256.);
 }`;

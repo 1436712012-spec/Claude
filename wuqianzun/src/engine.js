@@ -32,7 +32,8 @@ export function createEngine({ canvas, W, H, gs = 0.5 }) {
     uMask: { value: [far4(), far4(), far4(), far4(), far4(), far4()] }, uClear: { value: new THREE.Vector4(0, -1, 0, -1) },
     uLampPos: { value: V3() }, uLampDir: { value: V3() }, uLampCol: { value: V3() },
     uSunDir: { value: V3() }, uTime: { value: 0 }, uColFront: { value: 0 }, uSkyY: { value: 2.6 },
-    uScene: { value: new THREE.Vector4(1, 1, 0, 0) }, uGateZ: { value: -1e4 }, uShoreZ: { value: 1e4 }, uRaise: { value: -1 },
+    uScene: { value: new THREE.Vector4(1, 1, 0, 0) }, uGateZ: { value: -1e4 }, uShoreZ: { value: 1e4 }, uRaise: { value: -1 }, uHide: { value: -1 }, uConvex: { value: 0 },
+    uScene2: { value: new THREE.Vector4() }, uDeath: { value: null }, uHour: { value: 1e4 }, uLookUp: { value: 0 }, uSeaLight: { value: 0 }, uFrost: { value: new THREE.Vector2(-1, 0) },
   });
   const rtG = new THREE.WebGLRenderTarget(GW, GH, { count: 2, type: THREE.FloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
   const q = (d) => new THREE.WebGLRenderTarget(Math.round(W / d), Math.round(H / d), { type: THREE.HalfFloatType, depthBuffer: false });
@@ -44,9 +45,10 @@ export function createEngine({ canvas, W, H, gs = 0.5 }) {
     uRes: { value: new THREE.Vector2(W, H) }, uStyle: { value: 3 }, uTime: { value: 0 },
     uLampUV: { value: new THREE.Vector2() }, uSunUV: { value: new THREE.Vector2() },
     uFocus: { value: 10 }, uAperture: { value: 0.026 }, uDense: { value: 0.04 },
-    uCentre: { value: 0 }, uGateZ: { value: -1e4 }, uDoorUV: { value: new THREE.Vector2(-9, -9) },
+    uCentre: { value: 0 }, uGateZ: { value: -1e4 }, uDoorUV: { value: new THREE.Vector2(-9, -9) }, uKey: { value: 1 }, uMirror: { value: new THREE.Vector3() }, uFrostFig: { value: -1 }, uWarmPt: { value: new THREE.Vector3(-9, -9, 0) }, uGrey: { value: 0 }, uInk: { value: 0 }, uKeyDir: { value: new THREE.Vector4(-0.5, 0.75, 0.45, 0) }, uStar: { value: new THREE.Vector2(1, 0) },
   });
 
+  let deathArr = null, deathTex = null;
   const sync = () => { const px = new Uint8Array(4); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
   const tick = () => new Promise((r) => setTimeout(r, 0));
   async function tiled(p, target, tilesX, tilesY) {
@@ -69,7 +71,7 @@ export function createEngine({ canvas, W, H, gs = 0.5 }) {
   function setState(st) {
     const c = st.cam;
     camObj.fov = c.mm ? lens(c.mm) : c.fov; camObj.position.set(...c.pos);
-    camObj.up.set(0, 1, 0); camObj.lookAt(...c.look);
+    camObj.up.set(...(c.up || [0, 1, 0])); camObj.lookAt(...c.look);
     if (c.roll) camObj.rotateZ(c.roll);
     camObj.updateProjectionMatrix(); camObj.updateMatrixWorld();
     const F = cam.uCamF.value, R = cam.uCamR.value, U = cam.uCamU.value;
@@ -81,7 +83,7 @@ export function createEngine({ canvas, W, H, gs = 0.5 }) {
 
     // figures
     const figs = (st.figs || []).slice(0, 4).map((f) => { const S = solve(f.pose); return { S, prims: figurePrims(S, f.opt || {}), opt: f.opt || {} }; });
-    for (const pr of st.props || []) if (figs.length < 4) figs.push({ S: null, prims: propPrims(pr), opt: {} });   // loose props take a free slot
+    for (const pr of st.props || []) if (figs.length < 4) figs.push({ S: null, prims: pr.parts ? pr.parts.flatMap((q) => propPrims(q)) : propPrims(pr), opt: {} });   // loose props take a free slot (parts: several pieces in one)
     const mu = march.u;
     if (figs.length) {
       const pk = packFigures(figs);
@@ -104,13 +106,34 @@ export function createEngine({ canvas, W, H, gs = 0.5 }) {
     mu.uSunDir.value.set(...st.sunDir).normalize();
     mu.uTime.value = st.time || 0; mu.uColFront.value = st.colFront ?? 10.8; mu.uSkyY.value = st.skyY ?? 2.6;
     mu.uScene.value.set(...(st.scene || [1, 1, 0, 0])); mu.uGateZ.value = st.gateZ ?? -1e4; mu.uShoreZ.value = st.shoreZ ?? 1e4; mu.uRaise.value = st.raise ?? -1;
+    mu.uConvex.value = st.mirror ? 1 : 0;
+    mu.uScene2.value.set(...(st.scene2 || [0, 0, 0, 0])); mu.uHour.value = st.hour ?? 1e4; mu.uLookUp.value = st.lookUp ?? 0; mu.uSeaLight.value = st.seaLight ?? 0;
+    mu.uFrost.value.set(st.frost ? st.frost.fig : -1, st.frost && st.frost.warm ? 1 : 0); style.u.uFrostFig.value = st.frost ? st.frost.fig : -1;
+    if (st.death && st.death !== deathArr) {                             // when each of the five thousand goes cold (hour.js)
+      deathArr = st.death; if (deathTex) deathTex.dispose();
+      deathTex = new THREE.DataTexture(st.death, 100, 50, THREE.RedFormat, THREE.FloatType);
+      deathTex.minFilter = deathTex.magFilter = THREE.NearestFilter; deathTex.needsUpdate = true;
+    }
+    if (!deathTex) { deathTex = new THREE.DataTexture(new Float32Array(5000).fill(-1), 100, 50, THREE.RedFormat, THREE.FloatType); deathTex.needsUpdate = true; }
+    mu.uDeath.value = deathTex;
+    mu.uHide.value = st.hide ?? -1;                                        // a hero the camera stands in: seen only in mirrors
 
     const su = style.u;
-    su.uStyle.value = st.style ?? 3; su.uTime.value = st.time || 0;
+    su.uStyle.value = st.style ?? 3; su.uTime.value = st.time || 0; su.uKey.value = st.key ?? 1; su.uGrey.value = st.grey ? 1 : 0; su.uInk.value = st.ink ? 1 : 0; su.uKeyDir.value.set(...(st.keyDir || [-0.5, 0.75, 0.45]), st.glint ? 1 : 0); su.uStar.value.set(...(st.star || [1, 0]));
+    if (st.mirror) {                                                       // the convex visor: where it is on screen, how big
+      const c = new THREE.Vector3(...st.mirror.c), uv = toUV(c);
+      const e = toUV(c.clone().add(new THREE.Vector3().copy(cam.uCamU.value).multiplyScalar(st.mirror.r)));
+      su.uMirror.value.set(uv.x, uv.y, Math.abs(e.y - uv.y) * H);
+    } else su.uMirror.value.set(0, 0, 0);
     su.uLampUV.value.copy(toUV(mu.uLampPos.value));
     su.uCentre.value = mu.uScene.value.z; su.uGateZ.value = mu.uGateZ.value;
     su.uDoorUV.value.copy(toUV(new THREE.Vector3(0, CENTRE.doorH * 0.5, mu.uGateZ.value)));
     su.uSunUV.value.copy(toUV(camObj.position.clone().add(mu.uSunDir.value.clone().multiplyScalar(500))));
+    if (st.warmPoint) {                     // the one warm point: never smaller than a few pixels, however far
+      const wp = new THREE.Vector3(...st.warmPoint), uv = toUV(wp), z = wp.clone().sub(camObj.position).length();
+      const rpx = Math.max(0.05 / (z * cam.uTanH.value) * H * 0.5, 2.4 * H / 804);
+      su.uWarmPt.value.set(uv.x, uv.y, rpx < 6 * H / 804 ? rpx : 0);
+    } else su.uWarmPt.value.set(-9, -9, 0);
     const fp = st.focus ?? (figs[0] && figs[0].S ? camObj.position.distanceTo(figs[0].S.P.chest) : 10);
     su.uFocus.value = fp; su.uAperture.value = st.aperture ?? 0.026; su.uDense.value = st.dense ?? 0.04;
     return { figs };
