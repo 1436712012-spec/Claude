@@ -143,8 +143,8 @@ export class Hud {
       if (p.x > 0 && p.x < W) continue;
       const left = p.x <= 0;
       const x = left ? 14 : W - 14, y = Math.max(80, Math.min(H * 0.6, p.y));
-      const col = e.kind === 'bomber' ? '#ff4a5a' : e.kind === 'diver' ? AM : CY;
-      const s = e.kind === 'bomber' ? 11 : 8;
+      const col = e.kind === 'bomber' ? '#ff4a5a' : e.kind === 'etank' ? '#ff8a3a' : e.kind === 'diver' ? AM : CY;
+      const s = e.kind === 'bomber' || e.kind === 'etank' ? 11 : 8;
       ctx.fillStyle = col; ctx.shadowColor = col; ctx.shadowBlur = 10;
       ctx.globalAlpha = 0.6 + 0.4 * Math.sin(g.time * 8 + e.id);
       ctx.beginPath();
@@ -232,7 +232,7 @@ export class Hud {
     if (od) this.glowText('OVERDRIVE', W / 2, oy - 18, 15, '#7af0ff', 'center', 800, 14, 6);
     else if (c.meter >= 100) { ctx.globalAlpha = 0.6 + 0.4 * Math.sin(g.time * 9); this.glowText('按 E 释放过载', W / 2, oy - 18, 15, '#fff', 'center', 800, 14, 4); ctx.globalAlpha = 1; }
     else this.glowText('过载', W / 2, oy - 16, 11, 'rgba(160,200,255,0.8)', 'center', 600, 4, 3);
-    if (!this.touch) this.drawSkillBadge(g, ox - 46, oy + 2);
+    this.drawSkillBadge(g, ox - 46, oy + 2);
 
     // combo
     if (c.n >= 2) {
@@ -314,6 +314,26 @@ export class Hud {
     }
   }
 
+  /** one-off rules card for a new kind of enemy */
+  drawTip(g) {
+    const tp = g.tip;
+    if (!tp || g.state !== 'play') return;
+    const ctx = this.ctx, W = this.w, H = this.h;
+    const a = Math.max(0, Math.min(1, tp.t / 0.4, (tp.life - tp.t) / 0.8));
+    const narr = g.narr && g.narr.t < 7;
+    const y0 = H * 0.3 + (narr ? 112 : 64);
+    ctx.globalAlpha = a;
+    ctx.font = `500 14px ${FONT}`;
+    let tw = 0; for (const ln of tp.lines) tw = Math.max(tw, ctx.measureText(ln).width);
+    tw = Math.min(W - 40, tw + 48);
+    const hh = 40 + tp.lines.length * 21;
+    ctx.fillStyle = 'rgba(16,4,10,0.62)'; this.rrect(W / 2 - tw / 2, y0, tw, hh, 14); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,120,70,0.55)'; ctx.lineWidth = 1.2; this.rrect(W / 2 - tw / 2, y0, tw, hh, 14); ctx.stroke();
+    this.glowText(tp.title, W / 2, y0 + 22, 16, '#ff9a5a', 'center', 800, 10, 3);
+    tp.lines.forEach((ln, i) => this.glowText(ln, W / 2, y0 + 46 + i * 21, 14, 'rgba(250,232,225,0.95)', 'center', 500, 5, 1));
+    ctx.globalAlpha = 1;
+  }
+
   drawNarr(g) {
     const n = g.narr;
     if (!n || g.state !== 'play') return;
@@ -331,6 +351,7 @@ export class Hud {
 
   drawBanner(g) {
     this.drawNarr(g);
+    this.drawTip(g);
     const b = g.banner;
     if (!b || g.state === 'over' || g.state === 'win') return;
     const ctx = this.ctx, W = this.w, H = this.h;
@@ -556,16 +577,6 @@ export class Hud {
     const bo = B.od, u = bo.r * 0.5;
     ctx.beginPath(); ctx.moveTo(bo.x + u * 0.15, bo.y - u); ctx.lineTo(bo.x - u * 0.55, bo.y + u * 0.1); ctx.lineTo(bo.x - u * 0.02, bo.y + u * 0.1); ctx.lineTo(bo.x - u * 0.15, bo.y + u); ctx.lineTo(bo.x + u * 0.55, bo.y - u * 0.15); ctx.lineTo(bo.x + u * 0.02, bo.y - u * 0.15); ctx.closePath(); ctx.fill();
     ctx.shadowBlur = 0;
-    // signature skill
-    const sk = g.tank.sk;
-    if (sk && B.skill) {
-      const def = SKILLS[sk.id], bs = B.skill, ready = sk.cd <= 0 && sk.t <= 0 && !sk.shell;
-      circle(bs, T.btn.skill >= 0, ready ? def.col : 'rgba(200,200,220,0.35)');
-      if (!ready) { ctx.strokeStyle = def.col; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(bs.x, bs.y, bs.r + 5, -Math.PI / 2, -Math.PI / 2 + (1 - sk.cd / sk.max) * 6.283); ctx.stroke(); }
-      ctx.font = `900 ${Math.round(bs.r * 0.9)}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = ready ? '#fff' : 'rgba(230,230,240,0.5)'; ctx.shadowColor = def.col; ctx.shadowBlur = ready ? 12 + 6 * Math.sin(g.time * 7) : 0;
-      ctx.fillText(def.glyph, bs.x, bs.y + 1); ctx.shadowBlur = 0;
-    }
     // pause
     const bp = B.pause;
     ctx.fillStyle = 'rgba(14,20,50,0.4)'; ctx.strokeStyle = 'rgba(190,210,255,0.6)'; ctx.lineWidth = 2;
@@ -648,7 +659,7 @@ export class Hud {
     ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.stroke(); ctx.shadowBlur = 0;
     if (!ready) { ctx.strokeStyle = def.col; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, r + 4, -Math.PI / 2, -Math.PI / 2 + (1 - s.cd / s.max) * 6.283); ctx.stroke(); }
     this.glowText(def.glyph, x, y + 1, 19, ready ? '#fff' : 'rgba(220,220,235,0.5)', 'center', 900, ready ? 10 : 0);
-    this.glowText(def.name + ' [R]', x, y - r - 10, 11, ready ? def.col : 'rgba(200,205,225,0.6)', 'center', 700, 4, 1);
+    this.glowText(def.name + (this.touch ? ' · 自动' : ' [R]'), x, y - r - 10, 11, ready ? def.col : 'rgba(200,205,225,0.6)', 'center', 700, 4, 1);
   }
 
   /** the hangar: chassis / opening weapon / paint, previewed on the live tank in the middle */

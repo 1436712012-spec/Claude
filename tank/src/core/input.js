@@ -19,7 +19,7 @@ export class Input {
       enabled: (window.matchMedia && matchMedia('(pointer: coarse)').matches) || 'ontouchstart' in window,
       stick: { id: -1, bx: 0, by: 0, x: 0, y: 0, axis: 0, up: false, ay: 0 },
       aim: { id: -1, x: 0, y: 0, active: false, off: 70 },
-      btn: { jump: -1, od: -1, pause: -1, skill: -1 },
+      btn: { jump: -1, od: -1, pause: -1 },
     };
     this.W = innerWidth; this.H = innerHeight; this.layout();
     const kd = (e) => {
@@ -57,7 +57,6 @@ export class Input {
     this.btns = {
       jump: { x: W - r * 1.7, y: H - r * 1.8, r },
       od: { x: W - r * 3.9, y: H - r * 1.35, r: r * 0.86 },
-      skill: { x: W - r * 2.95, y: H - r * 3.55, r: r * 0.8 },
       pause: { x: W - r * 0.95, y: r * 0.95, r: r * 0.58 },
     };
     this.stickR = clamp(Math.min(W, H) * 0.16, 46, 84);
@@ -83,7 +82,6 @@ export class Input {
       T.btn[b] = e.pointerId;
       if (b === 'jump') this.edge.add('Space');
       else if (b === 'od') this.edge.add('KeyE');
-      else if (b === 'skill') this.edge.add('KeyR');
       else if (b === 'pause' && this.onPause) this.onPause();
       return;
     }

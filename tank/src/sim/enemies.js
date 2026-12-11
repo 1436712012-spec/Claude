@@ -3,6 +3,7 @@ import { SH } from '../gfx/shapes.js';
 import { damageEnemy, hurtTank } from './combat.js';
 import { clamp, damp } from '../core/math.js';
 import { initTransport, updateTransport, drawTransport, updatePara, drawPara, updateTurret, drawTurret } from './ground.js';
+import { spawnETank, updateETank, drawETank, updateHeavy, drawHeavy, updateWrecks, drawWrecks } from './armor.js';
 
 const rr = (a, b) => a + (b - a) * Math.random();
 const BOMB_G = 520;
@@ -15,6 +16,7 @@ export const KINDS = {
 };
 
 export function spawnEnemy(w, kind, side, o = {}) {
+  if (kind === 'etank') return spawnETank(w, side, o);
   const K = KINDS[kind], cam = w.camera, T = w.terrain;
   const dir = o.dir ?? (side > 0 ? -1 : 1); // spawn on the right => fly left
   const x = o.x ?? clamp(cam.x + side * (cam.halfW + 160 + (o.off || 0)), -300, T.W + 300);
@@ -83,6 +85,7 @@ export function updateEnemies(w, dt) {
     // ---- behaviours ----
     if (e.kind === 'para') { updatePara(w, e, edt); continue; }
     if (e.kind === 'turret') { updateTurret(w, e, edt); continue; }
+    if (e.kind === 'etank') { updateETank(w, e, edt); continue; }
     if (e.kind === 'bomber') {
       e.x += e.vx * edt;
       e.y = e.y0 + Math.sin(e.t * 0.9 + e.phase) * 9;
@@ -282,8 +285,10 @@ export function updateEnemyShots(w, dt) {
       w.bombs.splice(i, 1);
     }
   }
+  updateWrecks(w, dt);
   for (let i = w.ebullets.length - 1; i >= 0; i--) {
     const b = w.ebullets[i];
+    if (b.heavy) { if (updateHeavy(w, b, dt)) w.ebullets.splice(i, 1); continue; }
     b.life -= dt; b.x += b.vx * dt; b.y += b.vy * dt;
     let dead = b.life <= 0;
     if (Math.hypot(b.x - tank.x, b.y - (tank.y + 30)) < 50 && !tank.dead) {
@@ -301,6 +306,7 @@ export function updateEnemyShots(w, dt) {
 // ----------------------------------------------------------------------------------------------
 export function drawEnemies(w, L0, LA) {
   const cam = w.camera;
+  drawWrecks(w, L0, LA);
   for (const e of w.enemies) {
     if (e.kind === 'part' || Math.abs(e.x - cam.x) > cam.halfW + 200) continue;
     const n0 = L0.n, nA = LA.n;
@@ -308,6 +314,7 @@ export function drawEnemies(w, L0, LA) {
     else if (e.kind === 'transport') drawTransport(w, e, L0, LA);
     else if (e.kind === 'para') drawPara(w, e, L0, LA);
     else if (e.kind === 'turret') drawTurret(w, e, L0, LA);
+    else if (e.kind === 'etank') drawETank(w, e, L0, LA);
     else if (e.kind === 'scout') drawScout(w, e, L0, LA);
     else drawDiver(w, e, L0, LA);
     if (w.night) w.night.shade(e, L0, n0, LA, nA);
@@ -321,6 +328,7 @@ export function drawEnemies(w, L0, LA) {
     LA.glowDot(b.x - Math.cos(b.rot) * 12, b.y - Math.sin(b.rot) * 12, 4, 9, [1, 0.25, 0.2, 1], 1.6);
   }
   for (const b of w.ebullets) {
+    if (b.heavy) { drawHeavy(w, b, L0, LA); continue; }
     const a = Math.atan2(b.vy, b.vx);
     if (b.big) {
       LA.glowDot(b.x, b.y, 5, 6, [1, 0.15, 0.4, 1], 1.8);

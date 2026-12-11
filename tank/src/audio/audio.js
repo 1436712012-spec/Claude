@@ -265,6 +265,22 @@ export class AudioEngine {
         this.noise(t, 0.5, { type: 'bandpass', f0: 400, f1: 4000, q: 1.2, gain: 0.14 });
         break;
       }
+      case 'lock': if (this._gate('lock', 70)) this.tone(t, 0.05, { f0: a.hi ? 1760 : 1320, type: 'square', gain: 0.035, pan }); break;
+      case 'eCannon': {
+        // enemy armour: deeper and dirtier than the player's gun, with a metallic clank
+        this.tone(t, 0.45, { f0: 95, f1: 28, gain: 0.5, pan, rev: 0.3 });
+        this.noise(t, 0.4, { type: 'lowpass', f0: 1800, f1: 120, gain: 0.6, pan, rev: 0.4 });
+        this.tone(t + 0.02, 0.12, { f0: 380, f1: 300, type: 'square', gain: 0.06, pan });
+        this.tone(t + 0.4, 0.5, { f0: 900, f1: 1400, type: 'sine', gain: 0.025, pan }); // the shell whistling up
+        break;
+      }
+      case 'retro': this.noise(t, 1.0, { type: 'bandpass', f0: 600, f1: 1400, q: 0.8, gain: 0.3, pan }); this.tone(t, 1.0, { f0: 60, f1: 90, type: 'sawtooth', gain: 0.1, pan }); break;
+      case 'stomp':
+        this.tone(t, 0.3, { f0: 120, f1: 30, gain: 0.6, pan, rev: 0.3 });
+        this.noise(t, 0.25, { type: 'lowpass', f0: 1400, f1: 150, gain: 0.5, pan });
+        this.tone(t, 0.12, { f0: 700, f1: 300, type: 'square', gain: 0.08, pan });
+        [72, 76, 79].forEach((n, i) => this.tone(t + 0.04 + i * 0.04, 0.2, { f0: NOTE(n), type: 'triangle', gain: 0.07, pan: 0 }));
+        break;
       case 'cardOpen': [523, 659, 784].forEach((f, i) => this.tone(t + i * 0.07, 0.25, { f0: f, type: 'triangle', gain: 0.09, pan: 0, rev: 0.3 })); break;
       case 'cardPick': [523, 659, 784, 1047].forEach((f, i) => this.tone(t + i * 0.05, 0.5, { f0: f, type: 'triangle', gain: 0.11, pan: 0, rev: 0.4 })); this.noise(t, 0.3, { type: 'highpass', f0: 4000, f1: 9000, gain: 0.08 }); break;
       default: break;

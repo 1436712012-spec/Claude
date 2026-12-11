@@ -1,4 +1,5 @@
 import { C } from '../data/palette.js';
+import { killETank } from './armor.js';
 
 /** Central damage / kill / combo logic shared by every weapon. */
 export function damageEnemy(w, e, dmg, hx, hy, o = {}) {
@@ -7,6 +8,11 @@ export function damageEnemy(w, e, dmg, hx, hy, o = {}) {
   dmg *= o.noOD ? 1 : od;
   if (e.spot > 0) dmg *= 1.25; // caught in the searchlight / under a flare
   if (e.armor) dmg *= e.armor;  // boss core is armoured until outer parts fall
+  if (e.topArmor && hy > e.y + 14) {
+    // enemy tanks: thin roof armour, so air-bursts, stomps and strikes from above hit harder
+    dmg *= 1.5;
+    if (dmg >= 15 && w.time - (e.topT ?? -9) > 0.7) { e.topT = w.time; w.fx.text(hx, hy + 36, '顶甲击穿', '#ffb347', 18, 0.9); }
+  }
   e.hp -= dmg;
   e.flash = 1;
   const fx = w.fx;
@@ -28,6 +34,7 @@ export function killEnemy(w, e, chain = false, hx = e.x, hy = e.y) {
     w.sfx('explosion', e.x, { size: e.kind === 'turret' ? 0.9 : 0.3 });
     registerKill(w, e, chain); return;
   }
+  if (e.kind === 'etank') { killETank(w, e); registerKill(w, e, chain); return; }
   if (e.kind === 'part') { e.state = 'dying'; fx.stop(6); w.sfx('explosion', e.x, { size: 1.6 }); registerKill(w, e, chain); return; }
   e.state = 'dying'; e.t = 0;
   e.spin = (Math.random() < 0.5 ? -1 : 1) * (1.6 + Math.random() * 2.4) * (e.kind === 'bomber' ? 0.6 : 1.3);

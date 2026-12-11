@@ -12,7 +12,7 @@ import { Gunner } from './gunner.js';
 import { Night } from './night.js';
 import { Airship } from './boss.js';
 import { Weather } from './weather.js';
-import { drawSkill, skillLights } from './skills.js';
+import { drawSkill, skillLights, skillReady, useSkill } from './skills.js';
 import { Meta } from '../meta.js';
 import { TANKS, SKINS, TANK_ORDER, SKIN_ORDER, START_ORDER } from '../data/tanks.js';
 import { PT } from '../gfx/particles.js';
@@ -22,6 +22,7 @@ import { SH } from '../gfx/shapes.js';
 import { WORLD_W, TOWN_X, WAVES } from '../data/consts.js';
 export { WORLD_W, TOWN_X, WAVES };
 const TR = [0, 0, 1, 1, 1, 2, 1, 2];
+const ET = [0, 1, 1, 2, 2, 2, 1, 3]; // enemy tanks per wave
 const B = [2, 3, 3, 4, 5, 5, 6, 7], S = [3, 4, 5, 6, 7, 8, 9, 10], D = [0, 1, 2, 3, 3, 4, 5, 6];
 const NAMES = ['黄昏', '暮色', '入夜', '深夜', '午夜', '夜半', '拂晓前', '黎明'];
 export const DIFF = {
@@ -76,7 +77,8 @@ export class Game {
     this.r.initTerrain(this.terrain);
     this.town = new Town(this.terrain, TOWN_X, this.rng);
     this.props = new Props(this.terrain, TOWN_X, this.rng);
-    this.enemies = []; this.shells = []; this.tracers = []; this.ebullets = []; this.bombs = []; this.missiles = []; this.clouds = [];
+    this.enemies = []; this.shells = []; this.tracers = []; this.ebullets = []; this.bombs = []; this.missiles = []; this.clouds = []; this.wrecks = [];
+    this.tip = null; this.tipsSeen = {};
     this.combo = { n: 0, t: 0, meter: 0, odT: 0, kills: [], lastSlow: -10, odBlend: 0 };
     this.wind = { v: 0, target: 0, t: 4 };
     this.score = 0; this.kills = 0; this.chains = 0; this.escaped = 0; this.lightsLost = 0;
@@ -172,6 +174,8 @@ export class Game {
     const nt = Math.round((n <= WAVES ? TR[n - 1] : 2 + x * 0.3) * c);
     for (let i = 0; i < nt; i++) ev.push({ t: 5 + i * (span / Math.max(1, nt)) + r.range(0, 3), kind: 'transport', side: r.sign() });
     for (let i = 0; i < nd; i++) ev.push({ t: 7 + i * (span / Math.max(1, nd)) + r.range(0, 2), kind: 'diver', side: r.sign() });
+    const ne = Math.round((n <= WAVES ? ET[n - 1] : 2 + x * 0.4) * c);
+    for (let i = 0; i < ne; i++) ev.push({ t: 6 + i * (span / Math.max(1, ne)) + r.range(0, 3), kind: 'etank', side: r.sign() });
     ev.sort((a, b) => a.t - b.t);
     W.events = ev;
     const name = n <= WAVES ? NAMES[n - 1] : '无尽 · 第 ' + (n - WAVES) + ' 夜';
@@ -185,6 +189,7 @@ export class Game {
 
   /** test helper: spawn an aircraft at an exact position */
   spawnDirect(kind, x, y, dir) {
+    if (kind === 'etank') { const e = spawnEnemy(this, 'etank', dir > 0 ? -1 : 1, { x }); e.dir = dir; return e; }
     const e = spawnEnemy(this, kind, dir > 0 ? -1 : 1, { x, y, dir });
     e.x = x; e.y = y; e.y0 = y; e.dir = dir; e.vx = dir * e.speed; if (e.tgtY !== undefined) e.tgtY = y;
     return e;
@@ -198,8 +203,20 @@ export class Game {
       spawnEnemy(this, 'bomber', ev.side, { x, dir: -ev.side, hpMul: (1 + (this.wave.n - 1) * 0.06) * this.hpK() });
     } else if (ev.kind === 'scout') spawnEnemy(this, 'scout', ev.side, { hpMul: (1 + (this.wave.n - 1) * 0.04) * this.hpK() });
     else if (ev.kind === 'transport') spawnEnemy(this, 'transport', ev.side, { hpMul: this.hpK() });
+    else if (ev.kind === 'etank') {
+      // from the storm wave on, half of them come down under canopies
+      const e = spawnEnemy(this, 'etank', ev.side, { hpMul: (1 + (this.wave.n - 1) * 0.06) * this.hpK(), drop: this.wave.n >= 6 && this.rng.range(0, 1) < 0.5 });
+      this.showTip('etank', '新敌人 · 铁蝎坦克', [e.mode === 'drop' ? '从天而降，落地后对你抛射炮击' : '在地面与你保持距离，抛射炮击', '红色激光锁定你 · 地上红圈是炮弹落点，快躲开', '从上方空爆打顶甲伤害 ×1.5 · 跳到它头上能踩扁 · 烟云和机枪能拦截炮弹']);
+    }
     else spawnEnemy(this, 'diver', ev.side, { hpMul: this.hpK() });
     this.sfx('incoming', this.camera.x + ev.side * this.camera.halfW, {});
+  }
+
+  /** a one-off rules card for something new, shown once per run */
+  showTip(id, title, lines) {
+    if (this.tipsSeen[id] || this.state !== 'play') return;
+    this.tipsSeen[id] = true;
+    this.tip = { title, lines, t: 0, life: 7.5 };
   }
 
   hpK() { return this.diff.hp * (1 + 0.12 * Math.max(0, this.wave.n - WAVES)); }
@@ -308,6 +325,11 @@ export class Game {
       this.time += dtW;
       const tinp = this.state === 'over' ? NO_INPUT : this.state === 'hangar' ? this._hangarInput() : inp;
       this.weather.update(this, dtW);
+      // touch has no skill button (it sat where the aiming thumb drags): the skill casts itself when a fight builds up
+      if (this.state === 'play' && inp.touch && inp.touch.enabled && !this.bot && skillReady(this.tank)) {
+        const t = this.tank, near = this.enemies.filter((e) => e.state !== 'dying' && Math.abs(e.x - t.x) < 700).length;
+        if (near >= 3 || this.boss || (this.bombs.length >= 2 && near >= 1)) useSkill(this);
+      }
       this.tank.update(this, dtW, tinp);
       this.night.update(this, dtS);
       if (this.state !== 'over' && this.state !== 'hangar') this.arms.update(dtS);
@@ -319,6 +341,7 @@ export class Game {
       this.fxDt += dtS;
       if (this.state !== 'over' && this.state !== 'hangar') this._updateWave(dtW);
       // combo
+      if (this.tip) { this.tip.t += dtW; if (this.tip.t > this.tip.life) this.tip = null; }
       const c = this.combo;
       c.t -= dtW; if (c.t <= 0 && c.n > 0) c.n = 0;
       c.odBlend = damp(c.odBlend, c.odT > 0 ? 1 : 0, 6, dt);
