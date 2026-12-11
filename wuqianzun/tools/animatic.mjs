@@ -29,22 +29,33 @@ const E = { shots, text, duration };
 const shot = (id) => shots.find((s) => s.id === id);
 log(`script: ${shots.length} shots, ${text.length} lines of text, ${duration} s`);
 
-// ---------- footage that already exists (checkpoint ①b: old 08, 09, 10 -> new 11, 14, 15) ----------
-const SRC = 'out/cut1b/video.mp4';
-const FOOT = { '11': [0, 144], '14': [180, 276], '15': [312, 456] };   // source frame ranges (old 08 whole, 4 s of old 09, old 10 whole)
-for (const [id, [f0, f1]] of Object.entries(FOOT)) {
-  const dir = path.join('dist/anim_foot', id), s = shot(id), want = Math.round((s.b - s.a) * 24);
-  if (fs.existsSync(dir) && fs.readdirSync(dir).length >= want) continue;
-  fs.mkdirSync(dir, { recursive: true });
-  const k = want / (f1 - f0);                                            // stretch or squeeze to the new length
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', SRC, '-vf', `trim=start_frame=${f0}:end_frame=${f1},setpts=(PTS-STARTPTS)*${k},fps=24`, '-frames:v', String(want), '-q:v', '3', path.join(dir, '%04d.jpg')]);
-  log(`footage ${id}: ${f1 - f0} -> ${want} frames`);
+// ---------- footage that already exists: the ray-marched woodcut renders, each source covering a stretch of the screen clock ----------
+// 11–20 (checkpoint ②′, with the 18–20 re-render spliced in), 23–26 and 36 (checkpoint ③). 12 is a card and stays 2D.
+const SOURCES = [
+  { file: 'out/cut2b/video_rev.mp4', from: 47, ids: ['11', '13', '14', '15', '16', '17', '18', '19', '20'] },
+  { file: 'out/cut3a/video.mp4', from: 96, ids: ['23', '24', '25', '26'] },
+  { file: 'out/cut3b/video.mp4', from: 146, ids: ['36'] },
+];
+const FOOTAGE = [];
+for (const src of SOURCES) {
+  if (!fs.existsSync(src.file)) { log(`footage source missing: ${src.file}`); continue; }
+  const mtime = Math.round(fs.statSync(src.file).mtimeMs);
+  for (const id of src.ids) {
+    const s = shot(id), f0 = Math.round((s.a - src.from) * 24), f1 = Math.round((s.b - src.from) * 24);
+    const dir = path.join('dist/anim_foot', id), stamp = path.join(dir, 'source.json'), want = JSON.stringify({ file: src.file, mtime, f0, f1 });
+    FOOTAGE.push(id);
+    if (fs.existsSync(stamp) && fs.readFileSync(stamp, 'utf8') === want) continue;
+    fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
+    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', src.file, '-vf', `trim=start_frame=${f0}:end_frame=${f1},setpts=PTS-STARTPTS`, '-q:v', '2', path.join(dir, '%04d.jpg')]);
+    fs.writeFileSync(stamp, want);
+    log(`footage ${id}: frames ${f0}–${f1} of ${src.file}`);
+  }
 }
 
 // ---------- picture ----------
 let credit = '';
 try { credit = JSON.parse(fs.readFileSync('credits.local.json', 'utf8')).credit || ''; } catch { /* no credit file: the seal reads only 重建 */ }
-await build({ entryPoints: ['src/film/animatic.js'], bundle: true, format: 'iife', outfile: 'dist/animatic.js', logLevel: 'error', define: { __EDIT__: JSON.stringify(E), __CREDIT__: JSON.stringify(credit) } });
+await build({ entryPoints: ['src/film/animatic.js'], bundle: true, format: 'iife', outfile: 'dist/animatic.js', logLevel: 'error', define: { __EDIT__: JSON.stringify(E), __CREDIT__: JSON.stringify(credit), __FOOTAGE__: JSON.stringify(FOOTAGE) } });
 const fontCss = [400, 600, 700, 900].map((w) => `<link rel="stylesheet" href="/node_modules/@fontsource/noto-serif-sc/${w}.css">`).join('');
 fs.writeFileSync('dist/animatic.html', `<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">${fontCss}<style>html,body{margin:0;background:#000}canvas{display:block}</style></head><body><canvas id="c"></canvas><script src="/dist/animatic.js"></script></body></html>`);
 const srv = await serve('.');

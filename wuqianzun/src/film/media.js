@@ -716,5 +716,5 @@ export function makeMedia(E) {
   }
 
   function init() { HEX = hexTex(); NEWS = newsTex(); LEAF_ST = [1, 2, 3].map(buildLeaf2); LEAF2 = LEAF_ST[2]; PRINTOUT = buildPrintout(); FACES = buildFaces(); [DOT, DOTOFF] = dotSprites(); NOISE = noiseTex(); FROST = frostTex(); MASK = mk(W, H); }
-  return { init, bauhaus, flat, diptych, push, collageRun, collageCrowd, hudThermal, morphToInk, auroraField, auroraShore, auroraCracks, lineArt, lineField, hourInk, verdict, ransomLine, copyLine };
+  return { init, bauhaus, flat, diptych, push, collageRun, collageCrowd, hudThermal, morphToInk, auroraField, auroraShore, auroraCracks, lineArt, lineField, hourInk, verdict, tally, ransomLine, copyLine };
 }

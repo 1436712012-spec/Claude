@@ -203,12 +203,13 @@ function burst(u) {                                                 // 26: the r
   if (k >= 1) ctx.drawImage(PAPER, 0, 0);
 }
 
-let FOOT = {};
-async function footage(id, u) {
-  const i = Math.floor(u * 24) + 1, src = `anim_foot/${id}/${String(i).padStart(4, '0')}.jpg`;
-  const img = new Image(); img.src = src;
-  try { await img.decode(); ctx.drawImage(img, 0, 0, W, H); return true; } catch { return false; }
+const FOOTAGE = new Set(__FOOTAGE__);       // shots with a ray-marched render: their frames replace the placeholder
+async function footImg(id, u) {
+  const i = Math.floor(u * 24 + 1e-3) + 1, img = new Image();
+  img.src = `anim_foot/${id}/${String(i).padStart(4, '0')}.jpg`;
+  try { await img.decode(); return img; } catch { return null; }
 }
+const drawImg = (img) => ctx.drawImage(img, 0, 0, W, H);
 
 
 // ---------- 36: chips off the knife ----------
@@ -284,6 +285,7 @@ function titleRise(u, dur) {
 const shotAt = (t) => D.shots.find((s) => t >= s.a && t < s.b) || D.shots[D.shots.length - 1];
 const active = (t, kind) => D.text.filter((x) => x.kind === kind && t >= x.a && t < x.b);
 const LIGHT = new Set(['纸', '白', '卡', '灰']);
+const LINE_SHOTS = new Set(['32', '33', '34', '35']), LINE_BG = '#0B1320';   // the escort's sketch: its night ground (media.js LN.bg)
 
 let M = null;
 async function frame(t, d) {
@@ -291,6 +293,7 @@ async function frame(t, d) {
   let light = LIGHT.has(st), subsMid = false, drawCarved = false;
   ctx.globalAlpha = 1; ctx.letterSpacing = '0px';
   const subsIn = () => D.text.filter((x) => x.kind === '印' && x.a >= s.a && x.a < s.b).sort((a, b) => a.a - b.a);
+  const img = FOOTAGE.has(s.id) ? await footImg(s.id, u) : null;
   if (s.id === '01') { opening(t); }
   else if (s.ink === '卡') { const c = active(t, '卡')[0]; const k = parseCard(c ? c.text : ''); card(k.n, k.title, u, k.source); }
   else if (s.id === '03') { M.bauhaus(u); light = true; }
@@ -299,11 +302,11 @@ async function frame(t, d) {
   else if (s.id === '07') { M.push(u); light = false; }
   else if (s.id === '08') { M.collageRun(u); light = true; }
   else if (s.id === '09') { M.collageCrowd(u, dur); light = true; }
-  else if (s.id === '13') { M.verdict(u); light = false; }
+  else if (s.id === '13') { if (img) { drawImg(img); M.tally(u); } else M.verdict(u); light = false; }   // the vote, tallied in 正 round the block's edge
   else if (s.id === '22') { M.hudThermal(u, dur); light = false; }
-  else if (s.id === '23') { const d22 = D.shots.find((x) => x.id === '22'); M.morphToInk(u, () => M.hourInk(u, d22.b - d22.a, dur), d22.b - d22.a); light = false; }
-  else if (s.id === '25') { sunPush(u, dur); }
-  else if (s.id === '26') { burst(u); }
+  else if (s.id === '23') { const d22 = D.shots.find((x) => x.id === '22'); M.morphToInk(u, img ? () => drawImg(img) : () => M.hourInk(u, d22.b - d22.a, dur), d22.b - d22.a); light = false; }
+  else if (s.id === '25') { img ? drawImg(img) : sunPush(u, dur); }
+  else if (s.id === '26') { img ? drawImg(img) : burst(u); }
   else if (s.id === '27') {
     ctx.drawImage(PAPER, 0, 0); subsMid = true;
     const c = active(t, '卡')[0];
@@ -321,17 +324,19 @@ async function frame(t, d) {
   else if (s.id === '36') {                                            // the knife re-cuts the escort's line drawing into a grey print
     const k = clamp(u / 3), x = k * W, tilt = ease(clamp((u - (dur - 4.5)) / 3.5)), sky = H * tilt;
     if (k < 1) M.lineField(d);
-    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, x, H); ctx.clip(); ground('灰', 36); slate(s, false); ctx.restore();
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, x, H); ctx.clip(); if (img) drawImg(img); else { ground('灰', 36); slate(s, false); } ctx.restore();
     if (k > 0 && k < 1) { ctx.fillStyle = COL.paper; ctx.fillRect(x - 2 * S, 0, 3 * S, H); knifeChips(u, x); }
-    if (k >= 0.5) { ctx.fillStyle = COL.spot; ctx.beginPath(); ctx.arc(W * 0.5, H * 0.62 + sky, 7 * S, 0, Math.PI * 2); ctx.fill(); }
-    if (tilt > 0) {                                                    // the last question: the camera tilts up off the formation into the night, to the small star
-      ctx.save(); blockPath(-20 * S, -H, W + 40 * S, sky + H, 361, 5); ctx.clip(); ctx.drawImage(INK, 0, 0); ctx.restore();
-      ctx.fillStyle = COL.paper; ctx.beginPath(); ctx.arc(W / 2, sky - H + STAR_Y(), 3.5 * S, 0, Math.PI * 2); ctx.fill();
+    if (!img) {                                                        // placeholder only: the render carries its own orange point and the tilt to the star
+      if (k >= 0.5) { ctx.fillStyle = COL.spot; ctx.beginPath(); ctx.arc(W * 0.5, H * 0.62 + sky, 7 * S, 0, Math.PI * 2); ctx.fill(); }
+      if (tilt > 0) {
+        ctx.save(); blockPath(-20 * S, -H, W + 40 * S, sky + H, 361, 5); ctx.clip(); ctx.drawImage(INK, 0, 0); ctx.restore();
+        ctx.fillStyle = COL.paper; ctx.beginPath(); ctx.arc(W / 2, sky - H + STAR_Y(), 3.5 * S, 0, Math.PI * 2); ctx.fill();
+      }
     }
     drawCarved = true; light = tilt < 0.5;
   }
   else if (s.id === '37') { titleRise(u, dur); }
-  else if (['11', '14', '15'].includes(s.id) && await footage(s.id, u)) { light = false; }
+  else if (img) { drawImg(img); light = false; }
   else { ground(st, hashStr(s.id)); slate(s, !light); }
   ctx.globalAlpha = 1; ctx.shadowBlur = 0; ctx.shadowColor = 'transparent'; ctx.setLineDash([]);
 
@@ -339,12 +344,22 @@ async function frame(t, d) {
   for (const x of active(t, '印')) {
     if (s.id === '08') { M.ransomLine(x.text, t - x.a); continue; }   // the rumour cuts the archive's caption up into a ransom note
     if (s.id === '09') { M.copyLine(x.text, t - x.a); continue; }     // and photocopies it until it is all there is
-    const fill = light ? COL.ink : COL.paper, outline = light ? COL.paper : COL.ink;
-    text(x.text, W / 2, subsMid ? H * 0.64 : H - 64 * S, (subsMid ? 46 : 40) * S, 700, fill, { outline });
+    const fill = light ? COL.ink : COL.paper, outline = light ? COL.paper : COL.ink, px = (subsMid ? 46 : 40) * S;
+    let cy = subsMid ? H * 0.64 : H - 64 * S;
+    if (s.id === '13') cy -= 34 * S;                                   // clear the bottom row of the 正 tally
+    if (LINE_SHOTS.has(s.id)) {                                        // the escort's pen runs under the archive's caption, not through it
+      const g = glyphs(x.text, px, 700, fill, outline);
+      ctx.save(); ctx.beginPath(); ctx.rect(W / 2 - g.width / 2, cy - g.height * 0.34, g.width, g.height * 0.68); ctx.clip();
+      ctx.fillStyle = LINE_BG; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 0.06; ctx.drawImage(PAPER, 0, 0); ctx.restore();   // the same night ground, so the band is invisible
+    }
+    text(x.text, W / 2, cy, px, 700, fill, { outline });
   }
-  // carved lines of the coda
+  // carved lines of the coda: the archive's own voice, so they are cut into a block of its own, pressed and then carved
   if (drawCarved) for (const x of active(t, '刻')) {
-    text(x.text, W / 2, H * 0.5, 46 * S, 900, COL.ink, { outline: COL.paper, reveal: (t - x.a) / carveDur(x.text) });
+    // lower third: the first line lands while the old man still kneels at the centre, the last while the star sits above it
+    const g = glyphs(x.text, 46 * S, 900, COL.paper, null, 0.08), bw = g.width + 64 * S, bh = 46 * S * 2.2, cy = H * 0.8;
+    inkBlock((W - bw) / 2, cy - bh / 2, bw, bh, hashStr(x.text), t - x.a < 1 / DRAW_FPS + 1e-3 ? 0.72 : 1);
+    text(x.text, W / 2, cy, 46 * S, 900, COL.paper, { reveal: (t - x.a) / carveDur(x.text) });
   }
 }
 
