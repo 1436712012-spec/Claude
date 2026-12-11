@@ -1,5 +1,4 @@
 import { C } from '../data/palette.js';
-import { killETank } from './armor.js';
 
 /** Central damage / kill / combo logic shared by every weapon. */
 export function damageEnemy(w, e, dmg, hx, hy, o = {}) {
@@ -34,7 +33,7 @@ export function killEnemy(w, e, chain = false, hx = e.x, hy = e.y) {
     w.sfx('explosion', e.x, { size: e.kind === 'turret' ? 0.9 : 0.3 });
     registerKill(w, e, chain); return;
   }
-  if (e.kind === 'etank') { killETank(w, e); registerKill(w, e, chain); return; }
+  if (e.onKill) { e.onKill(w, e); registerKill(w, e, chain); return; } // enemy armour supplies its own death (no import cycle)
   if (e.kind === 'part') { e.state = 'dying'; fx.stop(6); w.sfx('explosion', e.x, { size: 1.6 }); registerKill(w, e, chain); return; }
   e.state = 'dying'; e.t = 0;
   e.spin = (Math.random() < 0.5 ? -1 : 1) * (1.6 + Math.random() * 2.4) * (e.kind === 'bomber' ? 0.6 : 1.3);

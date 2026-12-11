@@ -35,7 +35,7 @@ export function spawnETank(w, side, o = {}) {
     kind: 'etank', x, y: gy + HB, gy, vx: 0, vy: 0, dir: -s, hp, maxHp: hp, r: ETANK.r, score: ETANK.score,
     flash: 0, state: 'fly', t: 0, rot: 0, spin: 0, inCloud: 0, id: ++w.uid, chained: new Set(), phase: Math.random() * TAU,
     speed: 105 + Math.min(60, n * 6), v0: 610 + Math.min(120, n * 12),
-    topArmor: true, alwaysSeen: true, ground: true,
+    topArmor: true, alwaysSeen: true, ground: true, onKill: killETank,
     mode: o.drop ? 'drop' : 'move', range: rr(440, 700), reload: rr(1.4, 2.4), aimT: 0, aimMax: Math.max(0.85, 1.3 - n * 0.04),
     el: 0.35, recoil: 0, odo: 0, squash: 0, ramCd: 0, stompCd: 0, turnT: 0, lockX: x, lockY: gy, beep: 0, canT: 0, retro: false,
   };

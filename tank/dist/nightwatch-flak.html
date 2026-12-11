@@ -1737,8 +1737,1734 @@ const C = {
 return { C };
 })();
 
-// ---- sim/armor.js
+// ---- sim/combat.js
+__M[14] = (() => {
+const { C } = __M[12];
+
+/** Central damage / kill / combo logic shared by every weapon. */
+function damageEnemy(w, e, dmg, hx, hy, o = {}) {
+  if (e.state === 'dying' || e.hp <= 0) return false;
+  const od = w.combo.odT > 0 ? 1.6 : 1;
+  dmg *= o.noOD ? 1 : od;
+  if (e.spot > 0) dmg *= 1.25; // caught in the searchlight / under a flare
+  if (e.armor) dmg *= e.armor;  // boss core is armoured until outer parts fall
+  if (e.topArmor && hy > e.y + 14) {
+    // enemy tanks: thin roof armour, so air-bursts, stomps and strikes from above hit harder
+    dmg *= 1.5;
+    if (dmg >= 15 && w.time - (e.topT ?? -9) > 0.7) { e.topT = w.time; w.fx.text(hx, hy + 36, '顶甲击穿', '#ffb347', 18, 0.9); }
+  }
+  e.hp -= dmg;
+  e.flash = 1;
+  const fx = w.fx;
+  fx.sparks(hx, hy, hx - e.x, hy - e.y + 20, o.sparks ?? Math.min(26, 5 + dmg * 0.3), 380, o.color || [1, 0.7, 0.3]);
+  if (dmg >= 8) fx.text(e.x, e.y + 28, String(Math.round(dmg)), dmg >= 60 ? '#ffd27a' : '#e8f4ff', dmg >= 60 ? 24 : 17);
+  if (o.stop !== 0) fx.stop(o.stop ?? (dmg >= 70 ? 4 : dmg >= 30 ? 3 : dmg >= 10 ? 2 : 0));
+  if (!w.combo.odT) w.combo.meter = Math.min(100, w.combo.meter + dmg * 0.035);
+  if (e.hp <= 0) { killEnemy(w, e, o.chain, hx, hy); return true; }
+  w.sfx('hit', e.x, { gain: Math.min(1, dmg / 60) });
+  return false;
+}
+
+function killEnemy(w, e, chain = false, hx = e.x, hy = e.y) {
+  const fx = w.fx;
+  if (e.kind === 'para' || e.kind === 'turret') {
+    e.state = 'dying'; e.dead = true;
+    fx.explosion(e.x, e.y, e.kind === 'turret' ? 1.0 : 0.3, { debris: e.kind === 'turret' });
+    if (e.kind === 'para' && e.phase === 'fall') fx.text(e.x, e.y + 30, '击落', '#ffd27a', 16, 0.8);
+    w.sfx('explosion', e.x, { size: e.kind === 'turret' ? 0.9 : 0.3 });
+    registerKill(w, e, chain); return;
+  }
+  if (e.onKill) { e.onKill(w, e); registerKill(w, e, chain); return; } // enemy armour supplies its own death (no import cycle)
+  if (e.kind === 'part') { e.state = 'dying'; fx.stop(6); w.sfx('explosion', e.x, { size: 1.6 }); registerKill(w, e, chain); return; }
+  e.state = 'dying'; e.t = 0;
+  e.spin = (Math.random() < 0.5 ? -1 : 1) * (1.6 + Math.random() * 2.4) * (e.kind === 'bomber' ? 0.6 : 1.3);
+  e.vx *= 0.75; e.vy = Math.max(e.vy, 0) * 0.3;
+  const big = e.kind === 'bomber' ? 1.0 : e.kind === 'diver' ? 0.75 : 0.6;
+  fx.explosion(e.x, e.y, big, { trauma: 0.1 });
+  fx.debrisBurst(e.x, e.y, 14, 520, e.kind === 'scout' ? C.scoutBody : C.planeBody);
+  fx.stop(e.kind === 'bomber' ? 6 : 4);
+  fx.zoomPunch = Math.max(fx.zoomPunch, 0.5);
+  w.sfx('explosion', e.x, { size: big });
+  registerKill(w, e, chain);
+}
+
+function registerKill(w, e, chain) {
+  const c = w.combo, fx = w.fx;
+  c.n++; c.t = 3.4;
+  c.kills.push(w.time);
+  c.kills = c.kills.filter((t) => w.time - t < 2.0);
+  const mult = 1 + Math.min(4, (c.n - 1) * 0.1);
+  const pts = Math.round(e.score * mult * (chain ? 1.5 : 1));
+  w.score += pts;
+  if (!c.odT) c.meter = Math.min(100, c.meter + (chain ? 26 : 13));
+  fx.text(e.x, e.y + 56, '+' + pts + (chain ? '  连锁!' : ''), chain ? '#ff7ad0' : '#ffe9b0', chain ? 26 : 21, 1.3);
+  w.kills++;
+  if (chain) w.chains++;
+  if (c.kills.length >= 3 && w.time - c.lastSlow > 3.5) {
+    c.lastSlow = w.time;
+    fx.slow(0.5, 0.28);
+    fx.zoomPunch = 1;
+    fx.pulse(0.12, 0.006, 0.05);
+    fx.text(w.tank.x, w.tank.y + 150, c.kills.length + ' 连杀', '#7af0ff', 34, 1.4);
+    w.sfx('multikill', w.tank.x, {});
+  }
+  w.sfx('combo', e.x, { n: Math.min(c.n, 14) });
+}
+
+/** radial damage to enemies; R in world units */
+function splash(w, x, y, R, dmg, o = {}) {
+  let hit = 0;
+  for (const e of w.enemies) {
+    if (e.state === 'dying') continue;
+    const d = Math.hypot(e.x - x, e.y - y);
+    if (d > R + e.r) continue;
+    const f = Math.pow(1 - Math.min(1, d / (R + e.r)), 0.7);
+    const target = o.target === e ? 1.5 : 1;
+    damageEnemy(w, e, dmg * (0.35 + 0.65 * f) * target, x + (e.x - x) * 0.5, y + (e.y - y) * 0.5, { ...o, stop: o.stop });
+    hit++;
+  }
+  return hit;
+}
+
+function hurtTank(w, dmg, x, y) {
+  const t = w.tank;
+  if (t.dead || t.invuln > 0 || w.state !== 'play') return;
+  // damage buffer: past 25 damage in a short window, further hits only do 35% (no sudden one-shot deaths)
+  dmg *= w.diff ? w.diff.dmg : 1;
+  if (t.recent > 25) dmg *= 0.35;
+  t.recent = (t.recent || 0) + dmg;
+  t.hp -= dmg; t.invuln = 0.35; t.hitFlash = 1;
+  const fx = w.fx;
+  fx.hurt = Math.min(1, fx.hurt + dmg / 40);
+  fx.sparks(x, y, x - t.x, y - t.y, 14, 420, [1, 0.8, 0.4]);
+  fx.addTrauma(0.12 + dmg * 0.012);
+  fx.pulse(0.05, 0.004);
+  fx.stop(dmg > 10 ? 4 : 2);
+  w.sfx('tankhit', t.x, { gain: Math.min(1, dmg / 25) });
+  t.lastHurt = w.time;
+  if (t.hp <= 0) t.die(w);
+}
+
+return { damageEnemy, killEnemy, registerKill, splash, hurtTank };
+})();
+
+// ---- sim/weapons.js
+__M[13] = (() => {
+const { C } = __M[12];
+const { damageEnemy, splash } = __M[14];
+const { PT } = __M[5];
+const { SH } = __M[4];
+
+const GRAV = 430;
+const WIND_ACC = 55;
+const TIER = [
+  { speed: 1500, power: 0.8, dmg: 55, R: 0, splashR: 48, splashD: 34, size: 0.75 },
+  { speed: 950, power: 1.0, dmg: 48, R: 84, cloudDps: 22, cloudLife: 4.0 },
+  { speed: 950, power: 1.25, dmg: 78, R: 118, cloudDps: 34, cloudLife: 5.0 },
+  { speed: 950, power: 1.6, dmg: 125, R: 160, cloudDps: 50, cloudLife: 6.2 },
+];
+
+function solveBallistic(dx, dy, v, g) {
+  dx = Math.max(dx, 1);
+  const v2 = v * v, disc = v2 * v2 - g * (g * dx * dx + 2 * dy * v2);
+  let th;
+  if (disc >= 0) th = Math.atan2(v2 - Math.sqrt(disc), g * dx);
+  else th = Math.atan2(v2, g * dx); // out of range: best-effort high angle
+  th = Math.max(-0.25, Math.min(1.45, th));
+  const tof = dx / Math.max(1, v * Math.cos(th));
+  return { th, tof };
+}
+
+function fireShell(w, tank, tier, tof) {
+  const T = TIER[tier];
+  const m = tank.muzzle(), a = tank.barrelAng;
+  const od = w.combo.odT > 0;
+  w.shells.push({ x: m.x, y: m.y, vx: Math.cos(a) * T.speed, vy: Math.sin(a) * T.speed, tier, t: 0, fuse: tier > 0 ? tof : 99, od, tr: 0, mult: (1 + 0.18 * (w.arms.lv('cannon') - 1)) * (tank.ty ? tank.ty.cannon : 1) });
+  w.fx.muzzle(m.x, m.y, a, T.power);
+  w.fx.addTrauma(0.12 + tier * 0.1);
+  w.fx.stop(tier >= 2 ? 3 : 1);
+  w.fx.pulse(0.03 * T.power, 0.002 * T.power);
+  w.fx.zoomPunch = Math.max(w.fx.zoomPunch, 0.12 + tier * 0.1);
+  w.sfx('cannon', m.x, { tier });
+  // brass
+  const f = tank.f;
+  w.fx.casing(m.x - Math.cos(a) * 60, m.y - Math.sin(a) * 60 + 10, -f * 90 + (Math.random() - 0.5) * 40, 220 + Math.random() * 120);
+}
+
+function groundImpact(w, s, y) {
+  const fx = w.fx, T = TIER[s.tier];
+  const od = s.od ? 1.25 : 1;
+  const size = T.size || 0.9 + s.tier * 0.15;
+  fx.explosion(s.x, y, size, { plasma: s.od });
+  fx.dust(s.x, y, 40, 40 * size, 260);
+  w.terrain.crater(s.x, 30 * size * od, 15 * size * od);
+  splash(w, s.x, y, T.splashR || T.R * 0.55, (T.splashD || T.dmg * 0.4) * od * (s.mult || 1), {});
+  w.sfx('explosion', s.x, { size });
+}
+
+function burst(w, s, hitEnemy) {
+  const fx = w.fx, T = TIER[s.tier];
+  const od = s.od ? 1.25 : 1, mult = s.mult || 1;
+  if (s.tier === 0) {
+    fx.explosion(s.x, s.y, T.size, { plasma: s.od });
+    if (hitEnemy) damageEnemy(w, hitEnemy, T.dmg * mult, s.x, s.y, { stop: 3 });
+    splash(w, s.x, s.y, T.splashR * od, T.splashD * od * mult, { target: hitEnemy });
+    w.sfx('explosion', s.x, { size: 0.6 });
+    return;
+  }
+  const R = T.R * od * (w.tank && w.tank.ty ? w.tank.ty.cloudR : 1);
+  fx.flakBurst(s.x, s.y, R, s.tier, s.od);
+  fx.stop(s.tier >= 2 ? 3 : 2);
+  splash(w, s.x, s.y, R, T.dmg * mult, { target: hitEnemy, color: s.od ? C.plasma : undefined });
+  const puffs = 9 + s.tier * 2;
+  const cl = { x: s.x, y: s.y, R, age: 0, life: T.cloudLife * (s.od ? 1.2 : 1), dps: T.cloudDps * (s.od ? 1.6 : 1) * mult, tick: 0.2, puffs: [], plasma: s.od, tier: s.tier };
+  for (let i = 0; i < puffs; i++) {
+    const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * R * 0.78;
+    cl.puffs.push({ ox: Math.cos(a) * r, oy: Math.sin(a) * r * 0.85, r: R * (0.34 + Math.random() * 0.26), rot: Math.random() * 6.283, seed: Math.random() * 7, spin: (Math.random() - 0.5) * 0.3 });
+  }
+  w.clouds.push(cl);
+  w.sfx('flak', s.x, { tier: s.tier });
+}
+
+function updateShells(w, dt) {
+  const T = w.terrain, fx = w.fx;
+  for (let i = w.shells.length - 1; i >= 0; i--) {
+    const s = w.shells[i];
+    s.t += dt;
+    s.vx += w.wind.v * WIND_ACC * dt;
+    s.vy -= GRAV * dt;
+    s.x += s.vx * dt; s.y += s.vy * dt;
+    s.tr += dt;
+    if (s.tr > 0.012) {
+      s.tr = 0;
+      fx.smoke(s.x, s.y, 0, 10, 4 + s.tier * 1.2, 0.5, false, [0.18, 0.15, 0.22]);
+      if (s.tier > 0) fx.ember(s.x, s.y, (Math.random() - 0.5) * 60, (Math.random() - 0.5) * 60, 2.2, 0.3, s.od ? C.plasma : [1, 0.7, 0.3]);
+    }
+    let done = false;
+    for (const e of w.enemies) {
+      if (e.state === 'dying') continue;
+      if (Math.hypot(e.x - s.x, e.y - s.y) < e.r + 6) { burst(w, s, e); done = true; break; }
+    }
+    if (!done && s.y < T.heightAt(s.x) + 2) { 
+      if (s.tier === 0) groundImpact(w, s, T.heightAt(s.x)); else burst(w, s, null);
+      done = true;
+    }
+    if (!done && s.t >= s.fuse) { burst(w, s, null); done = true; }
+    if (!done && (s.x < -200 || s.x > T.W + 200 || s.y > 2200 || s.t > 6)) done = true;
+    if (done) w.shells.splice(i, 1);
+  }
+}
+
+function updateClouds(w, dt) {
+  const fx = w.fx;
+  for (let i = w.clouds.length - 1; i >= 0; i--) {
+    const c = w.clouds[i];
+    c.age += dt;
+    c.x += w.wind.v * 42 * dt; c.y += 6 * dt;
+    c.tick -= dt;
+    if (c.age > c.life) { w.clouds.splice(i, 1); continue; }
+    if (Math.random() < 0.55 * fx.k) {
+      const p = c.puffs[(Math.random() * c.puffs.length) | 0];
+      fx.ember(c.x + p.ox * 0.8, c.y + p.oy * 0.8, (Math.random() - 0.5) * 90, (Math.random() - 0.5) * 90, 2.4, 0.35, c.plasma ? C.plasma : [1, 0.6, 0.25]);
+    }
+    if (c.tick <= 0) {
+      c.tick += 0.2;
+      for (const e of w.enemies) {
+        if (e.state === 'dying') continue;
+        const d = Math.hypot(e.x - c.x, e.y - c.y);
+        if (d < c.R + e.r * 0.5) {
+          e.inCloud = 0.25;
+          damageEnemy(w, e, c.dps * 0.2, e.x + (Math.random() - 0.5) * 20, e.y + (Math.random() - 0.5) * 10, { stop: 0, sparks: 4, color: c.plasma ? C.plasma : [1, 0.6, 0.2], noOD: true });
+        }
+      }
+    }
+  }
+}
+
+function updateTracers(w, dt) {
+  const T = w.terrain, fx = w.fx;
+  for (let i = w.tracers.length - 1; i >= 0; i--) {
+    const b = w.tracers[i];
+    b.life -= dt;
+    const nx = b.x + b.vx * dt, ny = b.y + b.vy * dt;
+    b.vy -= 120 * dt;
+    let hit = false;
+    for (const e of w.enemies) {
+      if (e.state === 'dying') continue;
+      const dx = nx - b.x, dy = ny - b.y, l2 = dx * dx + dy * dy + 1e-6;
+      let t = ((e.x - b.x) * dx + (e.y - b.y) * dy) / l2; t = Math.max(0, Math.min(1, t));
+      const px = b.x + dx * t, py = b.y + dy * t;
+      if (Math.hypot(e.x - px, e.y - py) < e.r + 2) {
+        damageEnemy(w, e, b.dmg, px, py, { stop: 0, sparks: 4 });
+        fx.glow(px, py, 14, 0.07, [1, 0.8, 0.4], 3);
+        hit = true; break;
+      }
+    }
+    const gh = T.heightAt(nx);
+    if (!hit && ny < gh) {
+      fx.sparks(nx, gh, -b.vx * 0.2, 200, 4, 300, [1, 0.8, 0.4]);
+      fx.dust(nx, gh, 2, 6, 40);
+      hit = true;
+    }
+    b.px = b.x; b.py = b.y;
+    b.x = nx; b.y = ny;
+    if (hit || b.life <= 0) w.tracers.splice(i, 1);
+  }
+}
+
+function fireMissiles(w, tank, n = 3, dmg = 80, sr = 66) {
+  const rank = { bomber: 0, diver: 1, scout: 2 };
+  const cands = w.enemies.filter((e) => e.state !== 'dying' && (e.vis === undefined || e.vis > 0.32)).sort((a, b) => (rank[a.kind] - rank[b.kind]) * 400 + (Math.hypot(a.x - tank.x, a.y - tank.y) - Math.hypot(b.x - tank.x, b.y - tank.y)));
+  for (let i = 0; i < n; i++) {
+    const target = cands.length ? cands[i % cands.length] : null;
+    const a = Math.PI / 2 + (i - (n - 1) / 2) * 0.28 + (tank.f > 0 ? -0.15 : 0.15);
+    w.missiles.push({ x: tank.x + tank.f * (-10 + i * 6), y: tank.y + 80, vx: Math.cos(a) * 280, vy: Math.sin(a) * 280, t: -i * 0.07, target, rot: a, speed: 300, smokeT: 0, dmg, sr });
+  }
+  w.fx.addTrauma(0.2); w.fx.zoomPunch = Math.max(w.fx.zoomPunch, 0.25);
+  w.sfx('missile', tank.x, {});
+}
+
+function updateMissiles(w, dt) {
+  const T = w.terrain, fx = w.fx;
+  for (let i = w.missiles.length - 1; i >= 0; i--) {
+    const m = w.missiles[i];
+    m.t += dt;
+    if (m.t < 0) continue;
+    if (m.t > 0.28) {
+      if (m.target && m.target.state !== 'dying' && w.enemies.includes(m.target)) {
+        const want = Math.atan2(m.target.y - m.y, m.target.x - m.x);
+        let da = want - m.rot; while (da > Math.PI) da -= 6.283; while (da < -Math.PI) da += 6.283;
+        m.rot += Math.max(-5 * dt, Math.min(5 * dt, da));
+      }
+      m.speed = Math.min(780, m.speed + 900 * dt);
+      m.vx = Math.cos(m.rot) * m.speed; m.vy = Math.sin(m.rot) * m.speed;
+    } else {
+      m.vy -= 100 * dt; m.rot = Math.atan2(m.vy, m.vx);
+    }
+    m.x += m.vx * dt; m.y += m.vy * dt;
+    m.smokeT -= dt;
+    if (m.smokeT <= 0) {
+      m.smokeT = 0.014;
+      fx.smoke(m.x - Math.cos(m.rot) * 14, m.y - Math.sin(m.rot) * 14, -m.vx * 0.05, -m.vy * 0.05 + 10, 7, 1.2, false, [0.3, 0.26, 0.34]);
+      fx.fire(m.x - Math.cos(m.rot) * 10, m.y - Math.sin(m.rot) * 10, -m.vx * 0.1, -m.vy * 0.1, 8, 0.2);
+    }
+    let boom = false;
+    for (const e of w.enemies) {
+      if (e.state === 'dying') continue;
+      if (Math.hypot(e.x - m.x, e.y - m.y) < e.r + 10) { boom = true; break; }
+    }
+    if (m.y < T.heightAt(m.x) + 3) boom = true;
+    if (boom) {
+      fx.explosion(m.x, m.y, 1.05);
+      splash(w, m.x, m.y, m.sr || 66, m.dmg || 80, { stop: 3 });
+      if (m.y < T.heightAt(m.x) + 40) T.crater(m.x, 26, 12);
+      w.sfx('explosion', m.x, { size: 0.9 });
+      w.missiles.splice(i, 1);
+    } else if (m.x < -300 || m.x > T.W + 300 || m.y > 2200 || m.t > 5) w.missiles.splice(i, 1);
+  }
+}
+
+// ----------------------------------------------------------------------------------------------
+function drawShots(w, L0, L1, LA) {
+  // shells
+  for (const s of w.shells) {
+    const a = Math.atan2(s.vy, s.vx);
+    const col = s.od ? C.plasma : (s.tier > 0 ? [1, 0.75, 0.35, 1] : [1, 0.9, 0.55, 1]);
+    const sz = 1 + s.tier * 0.25;
+    LA.glow(s.x, s.y, 16 * sz, 3 * sz, a, 3 * sz, SH.RBOX, 7 * sz, col, 3.2);
+    LA.glowDot(s.x, s.y, 4 * sz, 5 * sz, [1, 1, 0.9, 1], 4.5);
+    if (s.tier > 0) LA.glowDot(s.x, s.y, 10 * sz, 22 * sz, col, 0.9);
+  }
+  // tracers
+  const wet = w.weather ? w.weather.rain : 0;
+  for (const b of w.tracers) {
+    const px = b.px ?? b.x - b.vx * 0.02, py = b.py ?? b.y - b.vy * 0.02;
+    const len = 26 * (1 + 0.7 * wet);
+    const a = Math.atan2(b.vy, b.vx);
+    LA.glowLine(b.x - Math.cos(a) * len, b.y - Math.sin(a) * len, b.x, b.y, 1.2, 3 + 3 * wet, b.od ? C.plasma : [1, 0.75, 0.3, 1], 3.0 * (1 + 0.8 * wet));
+    LA.glowDot(b.x, b.y, 1.5, 3 + 5 * wet, [1, 0.95, 0.8, 1], 3 + 2 * wet);
+  }
+  // missiles
+  for (const m of w.missiles) {
+    if (m.t < 0) continue;
+    L0.rbox(m.x, m.y, 14, 3.4, m.rot, 3, C.steel, 2.5, 0, 0);
+    L0.tri(m.x + Math.cos(m.rot) * 14, m.y + Math.sin(m.rot) * 14, 4, 3.5, m.rot - Math.PI / 2, 1, C.red, 0, 2, 0.6, 0);
+    LA.glowDot(m.x - Math.cos(m.rot) * 14, m.y - Math.sin(m.rot) * 14, 6, 14, [1, 0.6, 0.2, 1], 3.2);
+  }
+  // flak clouds
+  for (const c of w.clouds) {
+    const age = c.age;
+    const expand = Math.min(1, 0.45 + age * 3.2);
+    const fade = Math.min(1, (c.life - age) / 1.4) * Math.min(1, 0.4 + age * 6);
+    const heat = Math.max(0, 1 - age / 1.0) * 0.9 + 0.1 * Math.max(0, 1 - age / 2.5);
+    for (const p of c.puffs) {
+      const col = c.plasma ? [0.04, 0.12, 0.2, 0.85 * fade] : [C.smoke[0], C.smoke[1], C.smoke[2], 0.86 * fade];
+      L1.puff(c.x + p.ox * expand, c.y + p.oy * expand, p.r * (0.55 + 0.45 * expand), p.rot + age * p.spin, col, c.plasma ? heat * 0.3 : heat, p.seed);
+    }
+    // faint danger-zone ring so the player can read the cloud area
+    if (age > 0.3) LA.push(c.x, c.y, c.R, 1.2, 0, 0, SH.RING, 3, c.plasma ? 0.1 : 1, c.plasma ? 0.7 : 0.4, c.plasma ? 0.9 : 0.15, 1, 0.5 * fade * (0.6 + 0.4 * Math.sin(age * 6)), 3, 0, 0);
+  }
+}
+
+return { GRAV, WIND_ACC, TIER, solveBallistic, fireShell, updateShells, updateClouds, updateTracers, fireMissiles, updateMissiles, drawShots };
+})();
+
+// ---- data/tanks.js
 __M[15] = (() => {
+const { rgba } = __M[7];
+
+/** The three chassis. Stats feed Tank directly; `bars` are the 1..5 ratings shown in the hangar. */
+const TANKS = {
+  warden: {
+    name: '守夜者', en: 'WARDEN', role: '科技型', cost: 0,
+    hp: 150, speed: 340, accel: 1700, jump: 690, dbl: false, cannon: 1, cloudR: 1, aux: 1.14, skill: 'lance',
+    desc: '守了这座小镇很多年的老防空车。车载电子系统让所有辅助武器冷却快 12%。',
+    bars: { 装甲: 3, 速度: 3, 主炮: 3, 跳跃: 3 },
+  },
+  anvil: {
+    name: '铁砧', en: 'ANVIL', role: '重炮型', cost: 200,
+    hp: 210, speed: 272, accel: 1250, jump: 560, dbl: false, cannon: 1.3, cloudR: 1.2, aux: 1, skill: 'dome',
+    desc: '双联重炮、厚装甲。主炮伤害 +30%、烟云范围 +20%；代价是慢、跳得低。',
+    bars: { 装甲: 5, 速度: 2, 主炮: 5, 跳跃: 2 },
+  },
+  swift: {
+    name: '雨燕', en: 'SWIFT', role: '机动型', cost: 200,
+    hp: 115, speed: 470, accel: 2500, jump: 760, dbl: true, cannon: 0.9, cloudR: 1, aux: 1, skill: 'spin',
+    desc: '轻量高速底盘，空中可以二段跳。装甲很薄，靠走位活下去。',
+    bars: { 装甲: 2, 速度: 5, 主炮: 2, 跳跃: 5 },
+  },
+};
+const TANK_ORDER = ['warden', 'anvil', 'swift'];
+
+const SKILLS = {
+  lance: { name: '烛龙', glyph: '烛', cd: 18, col: '#ffd27a', desc: '探照灯化为灼热光矛 5 秒：烧穿光锥里的敌机、炸弹与子弹，被照中的敌机受伤 +25%' },
+  dome: { name: '天穹裂', glyph: '裂', cd: 20, col: '#ff9a4a', desc: '向准星射出一枚巨型炮弹，在空中裂成 7 团连环空爆，冲击波清空附近的炸弹与子弹' },
+  spin: { name: '回旋', glyph: '旋', cd: 15, col: '#7af0ff', desc: '腾空回旋，子弹时间里向四周射出 18 枚追踪微型导弹，回旋中无敌' },
+};
+
+/** paint schemes: hull dark / mid / light / trim, then the two neon accents */
+const SKINS = {
+  dusk: { name: '暮霓', cost: 0, hull: [0x171b2e, 0x2a3358, 0x4a5890, 0x111424], a1: 0x19f0ff, a2: 0xff2fb4 },
+  crimson: { name: '赤霞', cost: 120, hull: [0x2a1216, 0x5a2228, 0x9a4a48, 0x1a0b0e], a1: 0xffb347, a2: 0xff3a3a },
+  aurora: { name: '极光', cost: 150, hull: [0x0f2420, 0x1d4a44, 0x3a8a7c, 0x0a1714], a1: 0x35ff9a, a2: 0xa46bff },
+  sakura: { name: '夜樱', cost: 160, hull: [0x26142a, 0x4a2852, 0x8a5a94, 0x170b1a], a1: 0xff8ad8, a2: 0xfff0fa },
+  gold: { name: '鎏金', cost: 220, hull: [0x2a2012, 0x5c4624, 0xb88c48, 0x18110a], a1: 0xffd27a, a2: 0xffffff },
+  ghost: { name: '幽影', cost: 260, hull: [0x0b0c11, 0x191b24, 0x353a4a, 0x06070a], a1: 0xe8f4ff, a2: 0x6ad0ff },
+};
+const SKIN_ORDER = ['dusk', 'crimson', 'aurora', 'sakura', 'gold', 'ghost'];
+
+/** weapons that can be bought as a run's free opening weapon (Lv1 before the first pick) */
+const STARTS = { missiles: 80, tesla: 100, rail: 120, gravity: 120, prism: 100, firework: 90, drones: 90, pulse: 80, ion: 150, barrage: 90 };
+const START_ORDER = Object.keys(STARTS);
+
+const cache = {};
+function palette(id) {
+  const s = SKINS[id] || SKINS.dusk;
+  if (!cache[id]) cache[id] = { hullDark: rgba(s.hull[0]), hullMid: rgba(s.hull[1]), hullLight: rgba(s.hull[2]), hullTrim: rgba(s.hull[3]), a1: rgba(s.a1), a2: rgba(s.a2) };
+  return cache[id];
+}
+
+return { TANKS, TANK_ORDER, SKILLS, SKINS, SKIN_ORDER, STARTS, START_ORDER, palette };
+})();
+
+// ---- sim/skills.js
+__M[16] = (() => {
+const { SKILLS } = __M[15];
+const { damageEnemy, splash } = __M[14];
+const { SH } = __M[4];
+
+const rr = (a, b) => a + (b - a) * Math.random();
+const TAU = Math.PI * 2;
+const LANCE_T = 5, SPIN_T = 0.95, SPIN_N = 18;
+
+/**
+ * One signature skill per chassis (R / the skill button). Each is built from the game's existing
+ * systems so it reads as part of the same world:
+ *   烛龙 lance  — the searchlight becomes a burning lance (the Night cone, now dealing damage)
+ *   天穹裂 dome — a giant shell that bursts into seven flak clouds (the cannon's own clouds, scaled up)
+ *   回旋 spin   — a back-flip in bullet time spraying homing micro-missiles (the missile system)
+ */
+function initSkill(t) {
+  const id = t.ty.skill;
+  t.sk = { id, cd: 3, max: SKILLS[id].cd, t: 0, tick: 0, shell: null, subs: [], ghosts: [], n: 0, gT: 0, dir: 1 };
+  t.spinA = 0;
+}
+
+function skillReady(t) { return !!t.sk && t.sk.cd <= 0 && t.sk.t <= 0 && !t.sk.shell && !t.dead; }
+
+function useSkill(w) {
+  const t = w.tank, s = t.sk;
+  if (!skillReady(t)) return false;
+  s.cd = s.max;
+  START[s.id](w, t, s);
+  w.fx.text(t.x, t.y + 175, SKILLS[s.id].name, SKILLS[s.id].col, 34, 1.4);
+  w.sfx('skill', t.x, { id: s.id });
+  return true;
+}
+
+function updateSkill(w, dt) {
+  const t = w.tank, s = t.sk;
+  if (!s) return;
+  s.cd = Math.max(0, s.cd - dt * (w.combo.odT > 0 ? 1.6 : 1));
+  UPDATE[s.id](w, t, s, dt);
+  for (const g of s.ghosts) g.life -= dt;
+  s.ghosts = s.ghosts.filter((g) => g.life > 0);
+}
+
+function drawSkill(w, L0, LA) {
+  const t = w.tank, s = t.sk;
+  if (s) DRAW[s.id](w, t, s, L0, LA);
+}
+
+function skillLights(w, out) {
+  const t = w.tank, s = t.sk;
+  if (!s) return;
+  if (s.id === 'lance' && s.t > 0 && !t.dead) {
+    const p = w.night.lamp(w), c = Math.cos(w.night.ang), sn = Math.sin(w.night.ang);
+    for (const d of [260, 700]) out.push({ x: p.x + c * d, y: p.y + sn * d, z: 70, r: 380, col: [1, 0.72, 0.4], i: 2.4 * lanceK(s) });
+  }
+  if (s.id === 'dome' && s.shell) out.push({ x: s.shell.x, y: s.shell.y, z: 60, r: 320, col: [1, 0.7, 0.35], i: 4 });
+}
+
+const lanceK = (s) => Math.max(0, Math.min(1, (LANCE_T - s.t) / 0.25, s.t / 0.4));
+
+// ---------------------------------------------------------------------------------------------
+const START = {
+  lance(w, t, s) {
+    s.t = LANCE_T; s.tick = 0;
+    const p = w.night.lamp(w);
+    w.fx.shock(p.x, p.y, 260, 0.05, 0.5);
+    w.fx.glow(p.x, p.y, 40, 0.3, [1, 0.85, 0.55], 4);
+    w.fx.pulse(0.05, 0.004, 0.02);
+    w.sfx('laserOn', t.x, {});
+  },
+  dome(w, t, s) {
+    const m = t.muzzle(), gy = w.terrain.heightAt(t.aimX);
+    const tx = t.aimX, ty = Math.max(t.aimY, gy + 200);
+    s.shell = { x0: m.x, y0: m.y, tx, ty, cx: (m.x + tx) / 2, cy: Math.max(m.y, ty) + 260 + Math.abs(tx - m.x) * 0.15, u: 0, T: 0.62, x: m.x, y: m.y, trail: [] };
+    w.fx.muzzle(m.x, m.y, t.barrelAng, 2.6);
+    w.fx.shock(m.x, m.y, 320, 0.06, 0.45);
+    t.recoil = 26; t.recoilV = 0; t.vx -= t.f * 260;
+    w.fx.addTrauma(0.55); w.fx.stop(5); w.fx.zoomPunch = Math.max(w.fx.zoomPunch, 0.6); w.fx.pulse(0.06, 0.005, 0.03);
+    w.sfx('cannon', m.x, { tier: 3 });
+  },
+  spin(w, t, s) {
+    s.t = SPIN_T; s.n = 0; s.gT = 0; s.dir = -t.f;
+    t.air = true; t.vy = Math.max(t.vy, 940); t.thrustT = 1.0; t.invuln = Math.max(t.invuln, 1.4);
+    w.fx.slow(0.6, 0.38);
+    w.fx.dust(t.x, t.y + 2, 30, 70, 300);
+    w.fx.ring(t.x, t.y + 30, 10, 220, 5, 0.5, [0.45, 0.9, 1], 3);
+    w.fx.addTrauma(0.3);
+    w.sfx('jump', t.x, {});
+  },
+};
+
+// ---------------------------------------------------------------------------------------------
+const UPDATE = {
+  lance(w, t, s, dt) {
+    if (s.t <= 0) return;
+    s.t -= dt;
+    if (t.dead) { s.t = 0; return; }
+    const N = w.night, p = N.lamp(w), fx = w.fx;
+    s.tick -= dt;
+    if (s.tick <= 0) {
+      s.tick = 0.1;
+      const dmg = 10 * (1 + 0.05 * Math.max(0, (w.wave.n || 1) - 1));
+      for (const e of w.enemies) {
+        if (e.state === 'dying' || e.dead || !N.inCone(w, e.x, e.y)) continue;
+        damageEnemy(w, e, dmg, e.x + rr(-8, 8), e.y + rr(-6, 6), { stop: 0, sparks: 6, color: [1, 0.75, 0.35], noOD: true });
+        e.spot = 0.6;
+        fx.glow(e.x, e.y, 26, 0.12, [1, 0.7, 0.35], 1.6);
+      }
+      // it also burns bombs and bullets out of the air
+      for (let i = w.bombs.length - 1; i >= 0; i--) {
+        const b = w.bombs[i];
+        if (!N.inCone(w, b.x, b.y)) continue;
+        fx.explosion(b.x, b.y, 0.6); w.bombs.splice(i, 1); w.score += 20;
+      }
+      for (let i = w.ebullets.length - 1; i >= 0; i--) {
+        const b = w.ebullets[i];
+        if (!N.inCone(w, b.x, b.y)) continue;
+        fx.sparks(b.x, b.y, 0, 1, 4, 200, [1, 0.75, 0.35]); w.ebullets.splice(i, 1);
+      }
+    }
+    // embers peel off the lance
+    const c = Math.cos(N.ang), sn = Math.sin(N.ang);
+    for (let i = 0; i < 2; i++) {
+      const d = rr(60, N.len * 0.9);
+      fx.ember(p.x + c * d + rr(-12, 12), p.y + sn * d + rr(-12, 12), rr(-30, 30), rr(-60, 20), 2.6, 0.7, [1, 0.6, 0.25]);
+    }
+    if (Math.random() < 0.3) w.sfx('laserHit', p.x + c * 300, {});
+  },
+  dome(w, t, s, dt) {
+    const fx = w.fx;
+    const sh = s.shell;
+    if (sh) {
+      sh.u += dt / sh.T;
+      const u = Math.min(1, sh.u), a = 1 - u;
+      const nx = a * a * sh.x0 + 2 * a * u * sh.cx + u * u * sh.tx, ny = a * a * sh.y0 + 2 * a * u * sh.cy + u * u * sh.ty;
+      sh.trail.push([sh.x, sh.y]); if (sh.trail.length > 14) sh.trail.shift();
+      sh.vx = (nx - sh.x) / Math.max(dt, 1e-4); sh.vy = (ny - sh.y) / Math.max(dt, 1e-4);
+      sh.x = nx; sh.y = ny;
+      fx.fire(sh.x, sh.y, -sh.vx * 0.05, -sh.vy * 0.05, 18, 0.25);
+      fx.smoke(sh.x, sh.y, -sh.vx * 0.04, -sh.vy * 0.04 + 20, 14, 1.4, true, [0.22, 0.16, 0.2]);
+      if (sh.u >= 1) detonate(w, t, s);
+    }
+    for (const b of s.subs) {
+      b.t -= dt;
+      if (b.t <= 0 && !b.done) { b.done = true; subBurst(w, t, b.x, b.y); }
+    }
+    s.subs = s.subs.filter((b) => !b.done);
+  },
+  spin(w, t, s, dt) {
+    if (s.t <= 0) { t.spinA = 0; return; }
+    s.t -= dt;
+    const prog = Math.min(1, 1 - s.t / SPIN_T);
+    t.spinA = prog * TAU * s.dir;
+    // afterimages
+    s.gT -= dt;
+    if (s.gT <= 0) { s.gT = 0.035; s.ghosts.push({ x: t.x, y: t.y, a: t.ang + t.spinA, f: t.f, life: 0.32, max: 0.32 }); }
+    // missiles leave the turret roof in a ring as it comes round
+    const cands = w.enemies.filter((e) => e.state !== 'dying' && !e.dead && Math.abs(e.x - w.camera.x) < w.camera.halfW * 1.2);
+    while (s.n < SPIN_N && prog >= s.n / SPIN_N) {
+      const a = t.ang + t.spinA + Math.PI / 2 + rr(-0.12, 0.12), top = t.T(0, 62);
+      const tgt = cands.length ? cands[s.n % cands.length] : null;
+      w.missiles.push({ x: top.x, y: top.y, vx: Math.cos(a) * 520, vy: Math.sin(a) * 520, t: 0, target: tgt, rot: a, speed: 520, smokeT: 0, dmg: 48, sr: 58 });
+      w.fx.glow(top.x, top.y, 18, 0.08, [0.6, 0.9, 1], 2.4);
+      if (s.n % 3 === 0) w.sfx('missile', t.x, {});
+      s.n++;
+    }
+    if (s.t <= 0) { t.spinA = 0; w.fx.ring(t.x, t.y + 40, 10, 160, 4, 0.4, [0.45, 0.9, 1], 2.4); }
+  },
+};
+
+function detonate(w, t, s) {
+  const fx = w.fx, sh = s.shell, x = sh.tx, y = sh.ty;
+  s.shell = null;
+  fx.shock(x, y, 760, 0.1, 0.9);
+  fx.light(x, y, 300, 1400, [1, 0.7, 0.38], 4.5, 0.6);
+  fx.ring(x, y, 20, 540, 7, 0.7, [1, 0.7, 0.36], 2.2);
+  fx.ring(x, y, 10, 320, 3.5, 0.5, [1, 0.92, 0.75], 2.0);
+  fx.glow(x, y, 120, 0.22, [1, 0.72, 0.42], 1.4);
+  fx.explosion(x, y, 1.4);
+  fx.addTrauma(0.8); fx.stop(7); fx.slow(0.45, 0.35); fx.pulse(0.1, 0.008, 0.03);
+  w.sfx('explosion', x, { size: 3 });
+  // the blast wave clears the air around it
+  for (let i = w.bombs.length - 1; i >= 0; i--) { const b = w.bombs[i]; if (Math.hypot(b.x - x, b.y - y) < 470) { fx.explosion(b.x, b.y, 0.6); w.bombs.splice(i, 1); w.score += 20; } }
+  for (let i = w.ebullets.length - 1; i >= 0; i--) { const b = w.ebullets[i]; if (Math.hypot(b.x - x, b.y - y) < 470) { fx.sparks(b.x, b.y, 0, 1, 3, 200, [1, 0.8, 0.5]); w.ebullets.splice(i, 1); } }
+  s.subs = [{ x, y, t: 0.02 }];
+  const a0 = rr(0, TAU);
+  for (let k = 0; k < 6; k++) {
+    const a = a0 + k * TAU / 6;
+    s.subs.push({ x: x + Math.cos(a) * 175, y: y + Math.sin(a) * 145, t: 0.08 + k * 0.065 });
+  }
+}
+
+function subBurst(w, t, x, y) {
+  const fx = w.fx, R = 125, mult = (1 + 0.18 * (w.arms.lv('cannon') - 1)) * (t.ty.cannon || 1);
+  fx.flakBurst(x, y, R, 3, false, 0.42);
+  splash(w, x, y, R, 130 * mult, { color: [1, 0.7, 0.35] });
+  const cl = { x, y, R: R * 0.85, age: 0, life: 5.5, dps: 38 * mult, tick: 0.2, puffs: [], plasma: false, tier: 3 };
+  for (let i = 0; i < 11; i++) {
+    const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * cl.R * 0.78;
+    cl.puffs.push({ ox: Math.cos(a) * r, oy: Math.sin(a) * r * 0.85, r: cl.R * (0.34 + Math.random() * 0.26), rot: Math.random() * TAU, seed: Math.random() * 7, spin: (Math.random() - 0.5) * 0.3 });
+  }
+  w.clouds.push(cl);
+  fx.addTrauma(0.18);
+  w.sfx('flak', x, { tier: 3 });
+}
+
+// ---------------------------------------------------------------------------------------------
+const DRAW = {
+  lance(w, t, s, L0, LA) {
+    if (s.t <= 0 || t.dead) return;
+    const N = w.night, p = N.lamp(w), k = lanceK(s), fl = 0.85 + 0.15 * Math.random();
+    const c = Math.cos(N.ang), sn = Math.sin(N.ang), L = N.len;
+    const ex = p.x + c * L, ey = p.y + sn * L;
+    // a gold cone over the searchlight's, then the white-hot core
+    const hw = Math.tan(0.13) * L, rot = Math.atan2(-sn, -c) - Math.PI / 2;
+    LA.push(p.x + c * L / 2, p.y + sn * L / 2, hw, L / 2, rot, 0, SH.TRI, 50, 1, 0.6, 0.25, 1, 0.16 * k, 3, 0, 0);
+    LA.glowLine(p.x, p.y, ex, ey, 10, 40, [1, 0.5, 0.18, 1], 0.5 * k * fl);
+    LA.glowLine(p.x, p.y, ex, ey, 2.6, 10, [1, 0.93, 0.72, 1], 2.6 * k * fl);
+    LA.glowDot(p.x + c * 6, p.y + sn * 6, 10, 30, [1, 0.85, 0.6, 1], 4 * k);
+  },
+  dome(w, t, s, L0, LA) {
+    const sh = s.shell;
+    if (!sh) return;
+    const tr = sh.trail;
+    for (let i = 1; i < tr.length; i++) LA.glowLine(tr[i - 1][0], tr[i - 1][1], tr[i][0], tr[i][1], 4 * i / tr.length, 12, [1, 0.55, 0.2, 1], 1.4 * i / tr.length);
+    const a = Math.atan2(sh.vy || 0, sh.vx || 1);
+    L0.rbox(sh.x, sh.y, 16, 7, a, 6, [0.3, 0.26, 0.3, 1], 3, 0, 0);
+    LA.glowDot(sh.x, sh.y, 14, 46, [1, 0.72, 0.35, 1], 4.2);
+    // aim marker where it will split
+    const pulse = 0.6 + 0.4 * Math.sin(w.time * 30);
+    LA.push(sh.tx, sh.ty, 175, 2, 0, 0, SH.RING, 4, 1, 0.6, 0.3, 1, 0.9 * pulse, 3, 0, 0);
+  },
+  spin(w, t, s, L0, LA) {
+    const col = t.pal.a1;
+    for (const g of s.ghosts) {
+      const f = g.life / g.max;
+      LA.glow(g.x - Math.sin(g.a) * 40, g.y + Math.cos(g.a) * 40, 58, 22, g.a, 10, SH.RBOX, 14, col, 0.7 * f * f);
+    }
+  },
+};
+
+return { initSkill, skillReady, useSkill, updateSkill, drawSkill, skillLights };
+})();
+
+// ---- sim/tank.js
+__M[11] = (() => {
+const { clamp, damp, wrapPi, approach } = __M[7];
+const { C } = __M[12];
+const { SH } = __M[4];
+const { GRAV, TIER, solveBallistic, fireShell } = __M[13];
+const { TANKS, palette } = __M[15];
+const { initSkill, updateSkill, useSkill } = __M[16];
+
+const SC = 1.25;
+const THRESH = [0.22, 0.7, 1.3];
+const MAX_CHARGE = 1.7;
+const BARREL_LEN = 74;
+
+class Tank {
+  constructor(w) { this.reset(w); }
+  reset(w) {
+    const T = w.terrain;
+    this.x = T.W / 2 - 520; this.y = T.heightAt(this.x);
+    this.vx = 0; this.vy = 0; this.air = false;
+    this.ang = 0; this.f = 1;
+    this.barrelAng = 0.15; this.aimX = this.x + 300; this.aimY = this.y + 100;
+    this.recoil = 0; this.recoilV = 0;
+    // chassis + paint chosen in the hangar
+    this.type = TANKS[w.tankType] ? w.tankType : 'warden'; this.ty = TANKS[this.type]; this.pal = palette(w.tankSkin);
+    this.barLen = this.type === 'swift' ? 84 : this.type === 'anvil' ? 70 : BARREL_LEN;
+    this.canDbl = false;
+    initSkill(this);
+    this.hp = this.ty.hp; this.hpMax = this.ty.hp; this.recent = 0; this.invuln = 0; this.hitFlash = 0; this.lastHurt = -10;
+    this.charging = false; this.charge = 0; this.tier = 0; this.prevFire = false; this.cd = 0;
+    this.mgCd = 0; this.heat = 0; this.overheat = false; this.mgShots = 0;
+    this.missileCd = 0;
+    this.odo = 0; this.wob = 0; this.wobV = 0; this.exhaust = 0; this.thrustT = 0;
+    this.wheelDy = [0, 0, 0, 0, 0];
+    this.dead = false; this.deadT = 0; this.tilt = 0;
+    this.chargeSparkT = 0; this.engine = 0; this.slopeCur = 0;
+  }
+  // ---- geometry helpers --------------------------------------------------------------
+  T(lx, ly) {
+    const a = this.ang + (this.spinA || 0), c = Math.cos(a), s = Math.sin(a);
+    const X = this.f * lx * SC, Y = ly * SC;
+    return { x: this.x + c * X - s * Y, y: this.y + s * X + c * Y };
+  }
+  pivot() { return this.T(14, 53); }
+  muzzle() {
+    const p = this.pivot();
+    return { x: p.x + Math.cos(this.barrelAng) * (this.barLen * SC * 0.92), y: p.y + Math.sin(this.barrelAng) * (this.barLen * SC * 0.92) };
+  }
+  mgPos() { return this.T(6, 66); }
+
+  // ---- simulation ----------------------------------------------------------------------
+  update(w, dt, inp) {
+    const T = w.terrain, fx = w.fx;
+    if (this.dead) { this.deadT += dt; return; }
+    this.cd = Math.max(0, this.cd - dt);
+    this.invuln = Math.max(0, this.invuln - dt);
+    this.recent = Math.max(0, this.recent - 22 * dt);
+    this.hitFlash = Math.max(0, this.hitFlash - dt * 5);
+    this.missileCd = Math.max(0, this.missileCd - dt);
+    this.mgCd = Math.max(0, this.mgCd - dt);
+    this.heat = Math.max(0, this.heat - dt * (this.overheat ? 0.35 : 0.55));
+    if (this.overheat && this.heat < 0.35) this.overheat = false;
+    // slow regen when not hurt recently
+    if (w.time - this.lastHurt > 6 && this.hp < this.hpMax) this.hp = Math.min(this.hpMax, this.hp + 3 * dt);
+
+    // ---- driving ----
+    const dir = inp.axis;
+    const od = w.combo.odT > 0;
+    const ty = this.ty;
+    let maxV = ty.speed * (this.charging && this.charge > 0.2 ? 0.7 : 1);
+    const sl = T.slopeAt(this.x);
+    this.slopeCur = damp(this.slopeCur, sl, 8, dt);
+    if (dir) maxV *= (1 - 0.3 * clamp(this.slopeCur * dir, 0, 1)) * Math.min(1, 0.35 + Math.abs(dir));
+    const wet = w.weather ? w.weather.rain : 0; // wet ground: slower to grip, long slides
+    if (Math.abs(dir) > 0.05) this.vx += dir * ty.accel * (1 - 0.4 * wet) * dt; else this.vx = approach(this.vx, 0, ty.accel * 0.82 * (1 - 0.7 * wet) * dt);
+    this.vx = clamp(this.vx, -maxV, maxV);
+    this.x = clamp(this.x + this.vx * dt, 170, T.W - 170);
+    this.odo += this.vx * dt * (this.f > 0 ? 1 : -1);
+    this.engine = damp(this.engine, Math.min(1.3, Math.abs(this.vx) / 340), 6, dt);
+
+    const hF = T.heightAt(this.x + 38 * SC * 0.95), hB = T.heightAt(this.x - 38 * SC * 0.95), hM = T.heightAt(this.x);
+    const gy = (hF + hB + hM * 2) / 4;
+    const tAng = Math.atan2(hF - hB, 76 * SC * 0.95);
+    this.ang = damp(this.ang, tAng, 12, dt);
+    for (let i = 0; i < 5; i++) {
+      const wx = this.x + (i - 2) * 19 * SC * this.f * 0.98;
+      const off = clamp(T.heightAt(wx) - (gy + Math.sin(tAng) * (i - 2) * 19 * SC * this.f), -7, 7);
+      this.wheelDy[i] = damp(this.wheelDy[i], off, 18, dt);
+    }
+    if (!this.air) {
+      const prev = this.y;
+      this.y = damp(this.y, gy, 26, dt);
+      // dust when moving
+      if (Math.abs(this.vx) > 60 && Math.random() < 0.5) {
+        fx.dust(this.x - Math.sign(this.vx) * 46 * SC, this.y + 2, 1, 8, 40);
+      }
+    } else {
+      this.vy -= 1000 * dt; this.y += this.vy * dt;
+      this.thrustT -= dt;
+      if (this.thrustT > 0) {
+        for (const lx of [-28, 28]) {
+          const p = this.T(lx, 4);
+          fx.fire(p.x, p.y, (Math.random() - 0.5) * 60, -260 - Math.random() * 120, 12 + Math.random() * 8, 0.22);
+          if (Math.random() < 0.5) fx.ember(p.x, p.y, (Math.random() - 0.5) * 200, -300 * Math.random(), 2.5, 0.5, [0.5, 0.9, 1.0]);
+        }
+        w.fx.light(this.x, this.y, 30, 150, [0.4, 0.8, 1], 3.0, 0.06);
+      }
+      if (this.y <= gy && this.vy <= 0) {
+        this.air = false; this.y = gy; this.spinA = 0;
+        fx.dust(this.x, this.y + 2, 28, 60, 260);
+        fx.shock(this.x, this.y + 10, 120, 0.012, 0.3);
+        fx.addTrauma(0.16);
+        w.sfx('land', this.x, {});
+      }
+    }
+    if (inp.jump && !this.air) {
+      this.air = true; this.vy = ty.jump; this.thrustT = 0.7; this.canDbl = ty.dbl;
+      fx.dust(this.x, this.y + 2, 20, 50, 220);
+      fx.addTrauma(0.1);
+      w.sfx('jump', this.x, {});
+    } else if (inp.jump && this.air && this.canDbl) {
+      // 雨燕: a second burst of the lift jets in mid-air
+      this.canDbl = false; this.vy = Math.max(this.vy + ty.jump * 0.35, ty.jump * 0.85); // always a felt kick, even right after take-off this.thrustT = 0.55;
+      fx.ring(this.x, this.y + 6, 8, 120, 3, 0.35, [0.45, 0.9, 1], 2.6);
+      fx.shock(this.x, this.y, 140, 0.02, 0.3);
+      w.sfx('jump', this.x, {});
+    }
+
+    // ---- aiming ----
+    const aim = w.camera.screenToWorld(inp.aimX, inp.aimY);
+    this.aimX = aim.x; this.aimY = aim.y;
+    if (this.f > 0 && aim.x < this.x - 26) this.f = -1;
+    else if (this.f < 0 && aim.x > this.x + 26) this.f = 1;
+    const P = this.pivot();
+    const wantSpeed = this.charging && this.charge >= THRESH[0] ? TIER[1].speed : TIER[0].speed;
+    const sol = solveBallistic(Math.abs(aim.x - P.x), aim.y - P.y, wantSpeed, GRAV);
+    const targetAng = this.f > 0 ? sol.th : Math.PI - sol.th;
+    this.barrelAng += wrapPi(targetAng - this.barrelAng) * Math.min(1, dt * 26);
+    this.tof = sol.tof;
+    // recoil spring
+    this.recoilV += (-this.recoil * 340 - this.recoilV * 22) * dt;
+    this.recoil += this.recoilV * dt;
+    this.wobV += (-this.wob * 220 - this.wobV * 6 - this.vx * 0.25) * dt;
+    this.wob += this.wobV * dt;
+
+    // ---- main cannon: hold = charge, release = fire ----
+    const fireHeld = inp.fire && !this.overheatLock;
+    if (fireHeld && !this.prevFire && this.cd <= 0) { this.charging = true; this.charge = 0; this.tier = 0; }
+    if (this.charging) {
+      if (fireHeld) {
+        this.charge = Math.min(MAX_CHARGE, this.charge + dt * (w.combo.odT > 0 ? 1.4 : 1));
+        let t = this.charge >= THRESH[2] ? 3 : this.charge >= THRESH[1] ? 2 : this.charge >= THRESH[0] ? 1 : 0;
+        if (t > this.tier) {
+          this.tier = t;
+          const m = this.muzzle();
+          fx.glow(m.x, m.y, 26 + t * 8, 0.14, [0.5, 0.9, 1.0], 3.5);
+          fx.ring(m.x, m.y, 6, 60 + t * 20, 2.5, 0.25, [0.5, 0.9, 1.0], 3.0);
+          fx.addTrauma(0.05 + t * 0.03);
+          w.sfx('chargeTier', this.x, { tier: t });
+        }
+        // sparks streaming into the muzzle
+        if (this.charge > 0.12) {
+          this.chargeSparkT -= dt;
+          if (this.chargeSparkT <= 0) {
+            this.chargeSparkT = 0.016;
+            const m = this.muzzle();
+            const a = Math.random() * 6.283, r = 40 + Math.random() * 40 + this.tier * 14;
+            fx.ember(m.x + Math.cos(a) * r, m.y + Math.sin(a) * r, -Math.cos(a) * r / 0.22, -Math.sin(a) * r / 0.22, 2.6, 0.22, this.tier >= 3 ? [1, 0.4, 0.9] : [0.5, 0.9, 1]);
+          }
+        }
+        if (this.tier >= 3) fx.addTrauma(0.004); // gentle rumble while overcharged
+      } else {
+        // release
+        this.charging = false;
+        const tier = this.tier;
+        fireShell(w, this, tier, this.tof);
+        const T = TIER[tier];
+        this.recoil = 12 * T.power; this.recoilV = 0;
+        this.vx -= this.f * (70 + tier * 55);
+        this.cd = (0.28 + tier * 0.06) / (1 + 0.08 * (w.arms.lv('cannon') - 1));
+        this.charge = 0;
+      }
+    }
+    this.prevFire = inp.fire;
+
+    // ---- coax machine gun ----
+    if (inp.mg && this.mgCd <= 0 && !this.overheat) {
+      this.mgCd = 0.07;
+      const g = this.mgPos();
+      const a = Math.atan2(aim.y - g.y, aim.x - g.x) + (Math.random() - 0.5) * 0.06;
+      const od2 = w.combo.odT > 0;
+      w.tracers.push({ x: g.x + Math.cos(a) * 20, y: g.y + Math.sin(a) * 20, vx: Math.cos(a) * 1500, vy: Math.sin(a) * 1500, life: 0.7, dmg: 4.2 * (1 + 0.22 * (w.arms.lv('mg') - 1)), od: od2 });
+      fx.sparks(g.x + Math.cos(a) * 22, g.y + Math.sin(a) * 22, Math.cos(a), Math.sin(a), 3, 600, [1, 0.8, 0.4], 0.35);
+      fx.glow(g.x + Math.cos(a) * 18, g.y + Math.sin(a) * 18, 14, 0.05, [1, 0.85, 0.5], 4);
+      fx.light(g.x, g.y, 40, 110, [1, 0.8, 0.5], 2.6, 0.05);
+      fx.casing(g.x, g.y, -this.f * (60 + Math.random() * 80), 150 + Math.random() * 120);
+      fx.addTrauma(0.012);
+      this.heat += od2 ? 0.01 : 0.032 * (1 - 0.08 * (w.arms.lv('mg') - 1));
+      this.mgShots++;
+      if (this.mgShots % 2 === 0) w.sfx('mg', this.x, {});
+      if (this.heat >= 1) { this.overheat = true; w.sfx('overheat', this.x, {}); }
+    }
+    if (this.heat > 0.6 && Math.random() < 0.35) {
+      const g = this.mgPos();
+      fx.smoke(g.x, g.y + 4, this.f * 10, 50, 5, 0.9, false, [0.5, 0.5, 0.55]);
+    }
+    // ---- missiles / overdrive ----
+    if (inp.missile && w.arms.by.missiles && w.enemies.length && this.missileCd <= 0) { this.missileCd = 3; w.arms.by.missiles.cd = 0; }
+    if (inp.overdrive && w.combo.meter >= 100 && w.combo.odT <= 0) w.startOverdrive();
+    if (inp.skill) useSkill(w);
+    updateSkill(w, dt);
+
+    // ---- exhaust ----
+    this.exhaust -= dt;
+    if (this.exhaust <= 0) {
+      this.exhaust = 0.05 - this.engine * 0.025;
+      const p = this.T(-52, 32);
+      fx.smoke(p.x, p.y, -this.f * 20 - this.vx * 0.2, 40 + Math.random() * 30, 5 + this.engine * 4, 0.9, false, [0.2, 0.17, 0.25]);
+    }
+  }
+
+  die(w) {
+    if (this.dead) return;
+    this.dead = true; this.hp = 0;
+    const fx = w.fx;
+    fx.explosion(this.x, this.y + 40, 2.2, { trauma: 0.4 });
+    fx.explosion(this.x + 30, this.y + 60, 1.4);
+    fx.debrisBurst(this.x, this.y + 40, 40, 700, C.hullMid);
+    fx.stop(10); fx.slow(1.2, 0.2);
+    fx.pulse(0.3, 0.01, 0.2);
+    w.sfx('explosion', this.x, { size: 2.2 });
+    w.onTankDead();
+  }
+
+  // ---- rendering -------------------------------------------------------------------------
+  draw(w, L0, LA) {
+    if (this.dead) return;
+    const S = SC, f = this.f, th = this.ang + (this.spinA || 0), P0 = this.pal, ty = this.type;
+    const fl = this.hitFlash * 0.8 + (this.invuln > 0 ? 0.15 : 0);
+    const part = (lx, ly, hw, hh, rot, rad, col, bevel = 3.5, emis = 0, mat = 0) => {
+      const p = this.T(lx, ly);
+      L0.rbox(p.x, p.y, hw * S, hh * S, th + rot * f, rad * S, col, bevel * S * 0.8, emis, mat, fl);
+    };
+    // ground shadow
+    L0.blob(this.x, w.terrain.heightAt(this.x) + 2, 58 * S, 7 * S, [0, 0, 0, 0.55], 10);
+    // tracks + wheels
+    part(0, 11, 52, 11, 0, 11, C.track, 5);
+    for (let i = 0; i < 14; i++) {
+      const lx = ((i * 7.5 + this.odo / S) % 105 + 105) % 105 - 52.5;
+      const p1 = this.T(lx, 22), p2 = this.T(lx, 0.5);
+      L0.rbox(p1.x, p1.y, 2.6 * S, 1.6 * S, th, 0.8 * S, C.tread, 1.2);
+      L0.rbox(p2.x, p2.y, 2.6 * S, 1.6 * S, th, 0.8 * S, C.tread, 1.2);
+    }
+    for (let i = 0; i < 5; i++) {
+      const lx = (i - 2) * 19, dy = this.wheelDy[i] / S;
+      const p = this.T(lx, 11 + dy * 0.6);
+      L0.circle(p.x, p.y, 8.2 * S, C.wheel, 4 * S * 0.8, 0, 0, fl);
+      const a = this.odo / (8 * S) + i;
+      const q = this.T(lx + Math.cos(a) * 4.2, 11 + dy * 0.6 + Math.sin(a) * 4.2);
+      L0.circle(q.x, q.y, 1.6 * S, P0.hullLight, 1.2, 0.0, 0, 0);
+    }
+    for (const lx of [-50, 50]) {
+      const p = this.T(lx, 11);
+      L0.circle(p.x, p.y, 9.5 * S, C.wheel, 4 * S * 0.8, 0, 0, fl);
+      L0.circle(p.x, p.y, 3.2 * S, P0.hullDark, 2, 0, 0, 0);
+    }
+    // underglow
+    const ug = this.T(0, 3);
+    LA.glow(ug.x, ug.y, 50 * S, 1.6 * S, th, 1.6 * S, SH.RBOX, 7, P0.a1, 0.7 + this.engine * 0.5);
+    LA.glow(ug.x, ug.y - 3, 38 * S, 1.2 * S, th, 1.2 * S, SH.RBOX, 9, P0.a2, 0.4);
+
+    // 雨燕: speed streak behind the hull at full tilt
+    if (ty === 'swift' && Math.abs(this.vx) > 260) {
+      const k = Math.min(1, (Math.abs(this.vx) - 260) / 200), back = -Math.sign(this.vx);
+      const p = this.T(0, 30);
+      LA.glow(p.x + back * 70 * S, p.y, 60 * S, 12 * S, th, 6, SH.RBOX, 18, P0.a1, 0.35 * k);
+    }
+    // 铁砧: a second layer of side armour, riveted
+    if (ty === 'anvil') {
+      part(0, 26, 54, 8, 0, 3, P0.hullDark, 3.5);
+      for (let i = 0; i < 7; i++) { const p = this.T(-45 + i * 15, 28); L0.circle(p.x, p.y, 1.5 * S, P0.hullLight, 1, 0, 0, fl); }
+    }
+    // skirt + hull
+    part(0, 20, 48, 4.5, 0, 3, P0.hullTrim, 3);
+    const hp = this.T(0, 35);
+    L0.trap(hp.x, hp.y, 46 * S, 9 * S, 33 * S, th, 3 * S, P0.hullMid, 5 * S, 0, 0, fl);
+    part(0, 27, 47, 4, 0, 3, P0.hullDark, 3);
+    // front glacis plate + rear plate
+    const gp = this.T(41, 33);
+    L0.rbox(gp.x, gp.y, 12 * S, 4.2 * S, th + f * -0.55, 2.5 * S, P0.hullLight, 3 * S, 0, 0, fl);
+    const rp = this.T(-41, 33);
+    L0.rbox(rp.x, rp.y, 9 * S, 4 * S, th + f * 0.8, 2.5 * S, P0.hullDark, 3 * S, 0, 0, fl);
+    // neon trim
+    part(0, 22.5, 46, 0.9, 0, 0.9, P0.a1, 1, 2.6, 0);
+    part(-2, 42.5, 28, 0.8, 0, 0.8, P0.a2, 1, 2.3, 0);
+    // reactive armour tiles (the light chassis goes without)
+    if (ty !== 'swift') for (let i = 0; i < 3; i++) part(30 + i * 5.5, 36.5 - i * 2.1, 2.2, 2.2, -0.55, 0.6, i === 1 ? C.amber : P0.hullDark, 1.5, i === 1 ? 0.5 : 0);
+    if (ty === 'swift') {
+      // swept tail fin, spoiler and the side lift pods that make the double jump
+      const fp = this.T(-38, 49);
+      L0.tri(fp.x, fp.y, 7 * S, 9 * S, th + f * 0.35, 1.5 * S, P0.hullLight, f * 0.6, 2.5, 0, 0, fl);
+      part(-34, 56, 11, 1.5, 0.1, 1, P0.hullDark, 1.5);
+      for (const lx of [-24, 24]) { const p = this.T(lx, 31); L0.circle(p.x, p.y, 5 * S, P0.hullDark, 3, 0, 0, fl); LA.glowDot(p.x, p.y, 2.5 * S, 8, P0.a1, 1.2 + this.engine); }
+    }
+
+    // barrel (behind the turret mantlet)
+    const P = this.pivot();
+    const ba = this.barrelAng, bc = Math.cos(ba), bs = Math.sin(ba);
+    const rec = this.recoil * S;
+    const bl = this.barLen * S * 0.5, bth = ty === 'anvil' ? 4.4 : ty === 'swift' ? 2.7 : 3.6;
+    const bcx = P.x + bc * (bl - rec), bcy = P.y + bs * (bl - rec);
+    if (ty === 'anvil') {
+      // twin barrels: the second one sits just above, recoiling a beat later
+      const ox = -bs * 9.5 * S, oy = bc * 9.5 * S, r2 = rec * 0.6;
+      L0.rbox(bcx + ox + bc * r2 * 0.4, bcy + oy + bs * r2 * 0.4, bl * 0.96, bth * S, ba, 3.4 * S, P0.hullTrim, 3 * S, 0, 0, fl);
+      L0.rbox(P.x + ox + bc * (bl * 1.92 - rec * 0.3), P.y + oy + bs * (bl * 1.92 - rec * 0.3), 8 * S, 6 * S, ba, 2 * S, P0.hullMid, 3 * S, 0, 0, fl);
+    }
+    L0.rbox(bcx, bcy, bl, bth * S, ba, 3.4 * S, P0.hullDark, 3 * S, 0, 0, fl);
+    L0.rbox(P.x + bc * (bl * 0.42 - rec), P.y + bs * (bl * 0.42 - rec), 11 * S, 5.2 * S, ba, 3 * S, P0.hullMid, 4 * S * 0.8, 0, 0, fl);
+    const mb = { x: P.x + bc * (bl * 2 - 2 * S - rec * 0.6), y: P.y + bs * (bl * 2 - 2 * S - rec * 0.6) };
+    L0.rbox(mb.x, mb.y, (ty === 'anvil' ? 9 : 6.5) * S, (ty === 'anvil' ? 7 : ty === 'swift' ? 4 : 5.5) * S, ba, 2 * S, P0.hullLight, 3 * S, 0, 0, fl);
+    if (ty === 'swift') for (const d of [0.55, 1.1]) { const q = { x: P.x + bc * (bl * d - rec), y: P.y + bs * (bl * d - rec) }; LA.glowDot(q.x, q.y, 2, 6, P0.a1, 1.4); }
+    // charge glow at muzzle
+    if (this.charging && this.charge > 0.1) {
+      const k = Math.min(1, this.charge / THRESH[2]);
+      const col = this.tier >= 3 ? [1, 0.35, 0.85, 1] : [0.45, 0.9, 1, 1];
+      LA.glowDot(mb.x + bc * 8, mb.y + bs * 8, 6 + this.tier * 3, 14 + this.tier * 6, col, 1.5 + k * 3);
+      LA.glowLine(P.x + bc * 6, P.y + bs * 6, mb.x, mb.y, 1.2, 5, col, 0.8 + k * 1.6);
+    }
+    // overheated barrel glow
+    if (this.heat > 0.5) {
+      const g = this.mgPos();
+      LA.glowDot(g.x, g.y, 5, 10, [1, 0.35, 0.1, 1], (this.heat - 0.5) * 6);
+    }
+
+    // turret
+    part(4, 44, 20, 3.5, 0, 2, P0.hullTrim, 2.5);
+    const tp = this.T(4, 53);
+    const tw = ty === 'anvil' ? 29 : ty === 'swift' ? 21 : 24;
+    L0.trap(tp.x, tp.y, tw * S, (ty === 'swift' ? 8 : 9.5) * S, tw * 0.71 * S, th, 4 * S, P0.hullMid, 5 * S, 0, 0, fl);
+    if (ty === 'anvil') {
+      part(-25, 50, 8, 6.5, 0, 2, P0.hullLight, 3); // ammo bin
+      for (const lx of [-46, -40]) { const p = this.T(lx, 48); L0.rbox(p.x, p.y, 2.2 * S, 9 * S, th, 1 * S, C.steel, 1.5, 0, 0, fl); const q = this.T(lx, 58); LA.glowDot(q.x, q.y, 2, 7, [1, 0.4, 0.15, 1], 0.6 + this.engine * 1.4); }
+    }
+    part(-16, 52, 10, 7, 0, 4, P0.hullDark, 4);
+    part(18, 53, 5, 7.5, 0, 3, P0.hullLight, 3);
+    part(8, 59.5, 14, 1, 0, 1, P0.a1, 1, 2.2, 0);
+    // cupola + visor
+    const cp = this.T(-6, 63);
+    L0.circle(cp.x, cp.y, 6.5 * S, P0.hullDark, 4 * S * 0.8, 0, 0, fl);
+    part(-4, 63.6, 3.6, 1.2, 0, 0.8, P0.a1, 1, 3.2, 2);
+    // roof MG
+    const g = this.mgPos();
+    const mga = Math.atan2(this.aimY - g.y, this.aimX - g.x);
+    L0.rbox(g.x + Math.cos(mga) * 9 * S, g.y + Math.sin(mga) * 9 * S, 10 * S, 1.9 * S, mga, 1.2 * S, C.steel, 2, 0, 0, fl);
+    L0.rbox(g.x, g.y - 2 * S, 3.2 * S, 2.4 * S, th, 1 * S, P0.hullDark, 2, 0, 0, fl);
+    // antenna with blinking tip
+    const ab = this.T(-30, 44);
+    const aa = th + this.wob * 0.02 + f * 0.12;
+    const alen = 20 * S;
+    L0.rbox(ab.x - Math.sin(aa) * alen * 0.0 + Math.sin(aa) * -alen, ab.y + Math.cos(aa) * alen, 0.7 * S, alen, aa, 0.6, C.steel, 1);
+    const tipx = ab.x - Math.sin(aa) * 2 * alen, tipy = ab.y + Math.cos(aa) * 2 * alen;
+    const blink = (Math.floor(w.time * 1.6) % 2) ? 1 : 0.2;
+    LA.glowDot(tipx, tipy, 1.6, 5, C.red, 2.5 * blink);
+    // engine exhaust glow
+    const ex = this.T(-52, 32);
+    LA.glowDot(ex.x, ex.y, 3, 8, [1, 0.35, 0.1, 1], 0.4 + this.engine * 1.2);
+    // thrusters while airborne
+    if (this.thrustT > 0) {
+      for (const lx of [-28, 28]) { const p = this.T(lx, 2); LA.glowDot(p.x, p.y, 7, 18, [0.4, 0.8, 1, 1], 3.2); }
+    }
+  }
+}
+
+return { SC, THRESH, Tank };
+})();
+
+// ---- sim/fx.js
+__M[17] = (() => {
+const { PT } = __M[5];
+const { noise1, clamp } = __M[7];
+const { C } = __M[12];
+const { SH } = __M[4];
+
+const rr = (a, b) => a + (b - a) * Math.random();
+const TAU = Math.PI * 2;
+
+/**
+ * Juice manager: trauma-based screen shake, hit-stop, slow-motion, dynamic lights, shockwaves,
+ * transient glows and all the particle "recipes" (explosions, muzzle flash, sparks, smoke...).
+ */
+class Fx {
+  constructor(particles, settings) {
+    this.P = particles;
+    this.set = settings;
+    this.trauma = 0; this.hitstop = 0;
+    this.slowT = 0; this.slowScale = 1; this.slowCur = 1;
+    this.lights = []; this.shocks = []; this.lenses = new Map(); this.glows = []; this.rings = []; this.texts = [];
+    this.flash = 0; this.exposure = 0; this.ca = 0; this.zoomPunch = 0; this.t = 0;
+    this.hurt = 0; this.auto = 1;
+  }
+  get k() { return this.set.fx * this.auto; }
+
+  // ---- feel primitives ------------------------------------------------------------------
+  addTrauma(v) { this.trauma = Math.min(1, this.trauma + v * this.set.shake); }
+  stop(frames) { this.hitstop = Math.max(this.hitstop, frames / 60); }
+  slow(duration, scale) { this.slowT = Math.max(this.slowT, duration); this.slowScale = Math.min(this.slowScale, scale); }
+  pulse(exposure, ca, flash = 0) {
+    const f = this.set.reduceFlash ? 0.25 : 1;
+    this.exposure = Math.min(0.16, this.exposure + exposure * f);
+    this.ca = Math.min(0.012, this.ca + ca * (this.set.reduceFlash ? 0.5 : 1));
+    this.flash = Math.min(0.1, this.flash + flash * f);
+  }
+  light(x, y, z, radius, col, intensity, life, pow = 2) {
+    if (this.lights.length > 40) this.lights.shift();
+    this.lights.push({ x, y, z, r: radius, col, i: intensity, life, max: life, pow });
+  }
+  shock(x, y, maxR, strength, dur = 0.5) {
+    if (this.shocks.length >= 12) this.shocks.shift();
+    this.shocks.push({ x, y, maxR, s: strength * (this.set.reduceFlash ? 0.6 : 1), t: 0, dur });
+  }
+  /** persistent screen-space lens (negative strength pulls light inward); call every step while alive */
+  lens(id, x, y, r, s) { this.lenses.set(id, { x, y, r, s, ttl: 0.1 }); }
+  glow(x, y, r, life, col, intensity, shape = SH.ELL, rot = 0, hh = null) {
+    this.glows.push({ x, y, r, hh: hh === null ? r : hh, rot, life, max: life, col, i: intensity, shape });
+  }
+  ring(x, y, r0, r1, thick, life, col, intensity) { this.rings.push({ x, y, r0, r1, thick, life, max: life, col, i: intensity }); }
+  text(x, y, str, color = '#ffe9b0', size = 18, life = 0.9) { if (this.set.numbers) this.texts.push({ x, y, str, color, size, life, max: life }); }
+
+  tickReal(dt) {
+    this.hitstop = Math.max(0, this.hitstop - dt);
+    if (this.slowT > 0) { this.slowT -= dt; if (this.slowT <= 0) this.slowScale = 1; }
+    this.slowCur += (this.slowScale - this.slowCur) * Math.min(1, dt * (this.slowScale < this.slowCur ? 30 : 7));
+    this.trauma = Math.max(0, this.trauma - dt * 1.5);
+    this.exposure = Math.max(0, this.exposure - dt * 1.2);
+    this.flash = Math.max(0, this.flash - dt * 2.0);
+    this.ca = Math.max(0, this.ca - dt * 0.03);
+    this.zoomPunch = Math.max(0, this.zoomPunch - dt * 2.5);
+    this.hurt = Math.max(0, this.hurt - dt * 1.8);
+    this.t += dt;
+  }
+  tickWorld(dt) {
+    for (const L of this.lights) L.life -= dt;
+    this.lights = this.lights.filter((L) => L.life > 0);
+    for (const s of this.shocks) s.t += dt;
+    this.shocks = this.shocks.filter((s) => s.t < s.dur);
+    for (const [k, l] of this.lenses) { l.ttl -= dt; if (l.ttl <= 0) this.lenses.delete(k); }
+    for (const g of this.glows) g.life -= dt;
+    this.glows = this.glows.filter((g) => g.life > 0);
+    for (const g of this.rings) g.life -= dt;
+    this.rings = this.rings.filter((g) => g.life > 0);
+    for (const t of this.texts) { t.life -= dt; t.y += 40 * dt; }
+    this.texts = this.texts.filter((t) => t.life > 0);
+  }
+  shakeOffset() {
+    const a = this.trauma * this.trauma;
+    const t = this.t * 38;
+    return { x: a * 16 * noise1(t), y: a * 12 * noise1(t + 31.7), rot: a * 0.014 * noise1(t + 77.1) };
+  }
+
+  /** Writes lights into typed arrays (strongest/nearest 16). */
+  packLights(cam, persistent, lp, lc) {
+    const all = [];
+    const reach = cam.halfW + 260;
+    for (const L of this.lights) {
+      const f = Math.pow(Math.max(0, L.life / L.max), L.pow);
+      all.push({ x: L.x, y: L.y, z: L.z, r: L.r, c: L.col, i: L.i * f, w: 100 + L.i * f * L.r });
+    }
+    for (const L of persistent) {
+      if (Math.abs(L.x - cam.x) > reach) continue;
+      all.push({ x: L.x, y: L.y, z: L.z, r: L.r, c: L.col, i: L.i, w: L.i * L.r * 0.4 });
+    }
+    all.sort((a, b) => b.w - a.w);
+    const n = Math.min(16, all.length);
+    for (let i = 0; i < n; i++) {
+      const L = all[i];
+      lp[i * 4] = L.x; lp[i * 4 + 1] = L.y; lp[i * 4 + 2] = L.z; lp[i * 4 + 3] = L.r;
+      lc[i * 4] = L.c[0] * L.i; lc[i * 4 + 1] = L.c[1] * L.i; lc[i * 4 + 2] = L.c[2] * L.i; lc[i * 4 + 3] = 1;
+    }
+    return n;
+  }
+  packShocks(cam, arr) {
+    let n = 0;
+    for (const s of this.shocks) {
+      const t = s.t / s.dur;
+      const r = s.maxR * (1 - Math.pow(1 - t, 2.2));
+      const ux = (s.x - cam.x) / (cam.halfW * 2) + 0.5, uy = (s.y - cam.y) / (cam.halfH * 2) + 0.5;
+      arr[n * 4] = ux; arr[n * 4 + 1] = uy; arr[n * 4 + 2] = r / (cam.halfH * 2); arr[n * 4 + 3] = s.s * (1 - t) * (1 - t);
+      n++;
+    }
+    for (const l of this.lenses.values()) {
+      if (n >= 16) break;
+      arr[n * 4] = (l.x - cam.x) / (cam.halfW * 2) + 0.5; arr[n * 4 + 1] = (l.y - cam.y) / (cam.halfH * 2) + 0.5;
+      arr[n * 4 + 2] = l.r / (cam.halfH * 2); arr[n * 4 + 3] = l.s;
+      n++;
+    }
+    return n;
+  }
+  /** additive glows + rings into an instance list */
+  drawAdd(L) {
+    for (const g of this.glows) {
+      const f = g.life / g.max;
+      L.glow(g.x, g.y, g.r, g.hh, g.rot, g.shape === SH.RBOX ? g.hh : 0, g.shape, g.r * 0.35, g.col, g.i * f * f);
+    }
+    for (const r of this.rings) {
+      const t = 1 - r.life / r.max;
+      const R = r.r0 + (r.r1 - r.r0) * (1 - Math.pow(1 - t, 2.4));
+      const a = (1 - t) * (1 - t);
+      L.push(r.x, r.y, R, r.thick * (1 - t * 0.6), 0, 0, SH.RING, r.thick * 1.4, r.col[0], r.col[1], r.col[2], 1, r.i * a, 3, 0, 0);
+    }
+  }
+
+  // ---- particle recipes ----------------------------------------------------------------
+  explosion(x, y, size = 1, o = {}) {
+    const P = this.P, k = this.k * size;
+    const sq = Math.sqrt(size);
+    const tint = o.plasma ? C.plasma : [1.0, 0.52, 0.14];
+    const ns = Math.round(80 * k);
+    for (let i = 0; i < ns; i++) {
+      const a = rr(0, TAU), sp = rr(160, 900) * sq * (Math.random() < 0.2 ? 1.5 : 1);
+      P.emit(x, y, Math.cos(a) * sp, Math.sin(a) * sp + 120, rr(0.5, 1.5), rr(2.0, 3.6), PT.SPARK, tint[0], tint[1], tint[2]);
+    }
+    const ne = Math.round(34 * k);
+    for (let i = 0; i < ne; i++) {
+      const a = rr(0, TAU), sp = rr(30, 260) * sq;
+      P.emit(x, y, Math.cos(a) * sp, Math.sin(a) * sp + 40, rr(1.0, 2.6), rr(3, 6.5), PT.EMBER, tint[0], tint[1] * 0.9, tint[2] * 0.6);
+    }
+    const nf = Math.round(8 * k);
+    for (let i = 0; i < nf; i++) {
+      const a = rr(0, TAU), sp = rr(0, 150) * sq;
+      P.emit(x + Math.cos(a) * 8 * sq, y + Math.sin(a) * 8 * sq, Math.cos(a) * sp, Math.sin(a) * sp + 40, rr(0.4, 0.8), rr(20, 42) * Math.pow(size, 0.7), PT.FIRE, tint[0], tint[1] * 0.85, tint[2] * 0.5);
+    }
+    const nm = Math.round(10 * k);
+    for (let i = 0; i < nm; i++) {
+      const a = rr(0, TAU), sp = rr(10, 120) * sq;
+      P.emit(x, y, Math.cos(a) * sp, Math.sin(a) * sp + 30, rr(1.8, 3.6), rr(34, 66) * Math.pow(size, 0.7), PT.SMOKE, C.smoke[0], C.smoke[1], C.smoke[2], true);
+    }
+    if (o.debris !== false) {
+      const nd = Math.round(8 * k);
+      for (let i = 0; i < nd; i++) {
+        const a = rr(0.1, Math.PI - 0.1), sp = rr(140, 520) * sq;
+        P.emit(x, y, Math.cos(a) * sp * rr(-1, 1) * 1.4, Math.sin(a) * sp, rr(1.2, 2.6), rr(3, 7), PT.DEBRIS, C.hullMid[0], C.hullMid[1], C.hullMid[2], true);
+      }
+    }
+    this.glow(x, y, 46 * sq, 0.14, [1.0, 0.8, 0.5], 3.6);
+    this.glow(x, y, 100 * sq, 0.32, [1.0, 0.4, 0.12], 1.1);
+    this.light(x, y, 60, 300 * sq, [1, 0.58, 0.24], 6 * size, 0.5);
+    this.shock(x, y, 170 * sq, 0.032 * sq, 0.5);
+    this.ring(x, y, 12, 130 * sq, 4 * sq, 0.45, [1, 0.7, 0.4], 2.0);
+    this.addTrauma(0.2 * size + (o.trauma || 0));
+    this.pulse(0.035 * size, 0.0025 * size, 0.02 * size);
+  }
+  /** b scales the light output, for bursts that arrive in clusters (the dome's seven sub-bursts) */
+  flakBurst(x, y, R, tier, plasma = false, b = 1) {
+    const P = this.P, k = this.k;
+    const col = plasma ? C.plasma : [1.0, 0.62, 0.2];
+    const ns = Math.round((90 + tier * 40) * k * (0.5 + 0.5 * b));
+    for (let i = 0; i < ns; i++) {
+      const a = rr(0, TAU), sp = rr(250, 760) * (0.6 + R / 160);
+      P.emit(x, y, Math.cos(a) * sp, Math.sin(a) * sp, rr(0.4, 1.1), rr(1.8, 3.0), PT.SPARK, col[0], col[1], col[2]);
+    }
+    for (let i = 0; i < Math.round(8 * k); i++) {
+      const a = rr(0, TAU), sp = rr(30, 150);
+      P.emit(x, y, Math.cos(a) * sp, Math.sin(a) * sp, rr(1.4, 2.4), rr(R * 0.35, R * 0.6), PT.SMOKE, 0.09, 0.06, 0.12, true);
+    }
+    this.glow(x, y, R * 0.65, 0.14, plasma ? [0.5, 0.95, 1] : [1, 0.85, 0.55], 7 * b);
+    this.ring(x, y, 8, R * 1.15, 3.5, 0.34, col, 3.6 * (0.4 + 0.6 * b));
+    this.light(x, y, 80, R * 3.2, col, (7 + tier * 1.5) * b, 0.4);
+    this.shock(x, y, R * 1.8, 0.02 + tier * 0.004, 0.4);
+    this.addTrauma(0.1 + tier * 0.06);
+    this.pulse(0.04 + tier * 0.015, 0.0018);
+  }
+  muzzle(x, y, ang, power = 1) {
+    const P = this.P, k = this.k, c = Math.cos(ang), s = Math.sin(ang);
+    const n = Math.round(30 * k * power);
+    for (let i = 0; i < n; i++) {
+      const a = ang + rr(-0.26, 0.26), sp = rr(350, 1300) * (0.6 + 0.4 * power);
+      P.emit(x, y, Math.cos(a) * sp, Math.sin(a) * sp, rr(0.15, 0.55), rr(1.6, 2.8), PT.SPARK, 1.0, 0.62, 0.2);
+    }
+    for (let i = 0; i < Math.round(6 * k); i++) {
+      const a = ang + rr(-0.5, 0.5), sp = rr(80, 380);
+      P.emit(x + c * 6, y + s * 6, Math.cos(a) * sp, Math.sin(a) * sp, rr(0.9, 1.7), rr(14, 26) * power, PT.SMOKE, 0.16, 0.13, 0.2, true);
+    }
+    this.glow(x + c * 22 * power, y + s * 22 * power, 62 * power, 0.08, [1.0, 0.82, 0.55], 6.5, SH.RBOX, ang, 15 * power);
+    this.glow(x, y, 46 * power, 0.1, [1.0, 0.55, 0.2], 3);
+    this.light(x + c * 20, y + s * 20, 50, 280 * power, [1, 0.72, 0.38], 7.5 * power, 0.13);
+    this.ring(x + c * 8, y + s * 8, 6, 70 * power, 3, 0.2, [1, 0.8, 0.55], 2.6);
+    this.shock(x + c * 10, y + s * 10, 90 * power, 0.012 * power, 0.28);
+  }
+  sparks(x, y, dx, dy, n, speed = 420, col = [1.0, 0.6, 0.2], spread = 1.1) {
+    const P = this.P, base = Math.atan2(dy, dx), cnt = Math.round(n * this.k);
+    for (let i = 0; i < cnt; i++) {
+      const a = base + rr(-spread, spread), sp = rr(0.3, 1) * speed;
+      P.emit(x, y, Math.cos(a) * sp, Math.sin(a) * sp, rr(0.25, 0.8), rr(1.6, 2.6), PT.SPARK, col[0], col[1], col[2]);
+    }
+  }
+  smoke(x, y, vx, vy, size, life, hot = false, col = C.smoke) {
+    this.P.emit(x, y, vx, vy, life, size, PT.SMOKE, col[0], col[1], col[2], hot);
+  }
+  fire(x, y, vx, vy, size, life) { this.P.emit(x, y, vx, vy, life, size, PT.FIRE, 1.0, 0.45, 0.1); }
+  ember(x, y, vx, vy, size, life, col = [1, 0.6, 0.2]) { this.P.emit(x, y, vx, vy, life, size, PT.EMBER, col[0], col[1], col[2]); }
+  dust(x, y, n, spread, speed, col = [0.2, 0.14, 0.2]) {
+    const cnt = Math.round(n * this.k);
+    for (let i = 0; i < cnt; i++) {
+      const dir = rr(-1, 1);
+      this.P.emit(x + dir * spread, y + rr(0, 5), dir * speed * rr(0.4, 1) + rr(-20, 20), rr(10, 60), rr(0.7, 1.6), rr(10, 22), PT.DUST, col[0], col[1], col[2]);
+    }
+  }
+  debrisBurst(x, y, n, speed, col = C.hullMid, hot = true) {
+    const cnt = Math.round(n * this.k);
+    for (let i = 0; i < cnt; i++) {
+      const a = rr(0.05, Math.PI - 0.05), sp = rr(0.3, 1) * speed;
+      this.P.emit(x, y, Math.cos(a) * sp * rr(-1, 1) * 1.5, Math.sin(a) * sp, rr(1.2, 2.6), rr(2.5, 6), PT.DEBRIS, col[0], col[1], col[2], hot);
+    }
+  }
+  casing(x, y, vx, vy) { this.P.emit(x, y, vx, vy, 2.2, 3.2, PT.CASING, C.brass[0], C.brass[1], C.brass[2]); }
+}
+
+return { Fx };
+})();
+
+// ---- sim/town.js
+__M[18] = (() => {
+const { C } = __M[12];
+const { SH } = __M[4];
+const { rgba } = __M[7];
+
+const rr = (a, b) => a + (b - a) * Math.random();
+const WALLS = [C.wall, C.wall2, rgba(0x57406e), rgba(0x3d3558)];
+const WIN_COLS = [C.amber, rgba(0xffa04a), rgba(0xffd27a)];
+
+/** The sleeping town behind the tank. Each lit house is one "lamp" worth protecting. */
+class Town {
+  constructor(terrain, cx, rng) {
+    this.cx = cx;
+    this.houses = [];
+    const N = 9;
+    for (let i = 0; i < N; i++) {
+      const x = cx + (i - (N - 1) / 2) * 130 + rng.range(-14, 14);
+      const wd = rng.range(58, 80), ht = rng.range(46, 72);
+      this.houses.push({
+        x, w: wd, h: ht, hp: 130, maxHp: 130, alive: true, wall: rng.pick(WALLS), roofH: rng.range(22, 34), flat: rng.chance(0.25),
+        cols: Math.max(2, Math.floor(wd / 22)), seed: rng.next() * 100, winCol: rng.pick(WIN_COLS), hurt: 0, rubble: null, smolder: 0, chim: rng.chance(0.6),
+      });
+    }
+  }
+  get litCount() { return this.houses.reduce((n, h) => n + (h.alive ? 1 : 0), 0); }
+
+  blast(w, x, y, R, dmg) {
+    for (const h of this.houses) {
+      if (!h.alive) continue;
+      const gy = w.terrain.heightAt(h.x);
+      const dx = Math.max(0, Math.abs(h.x - x) - h.w / 2);
+      const dy = Math.max(0, y - (gy + h.h));
+      const d = Math.hypot(dx, dy);
+      if (d < R) {
+        h.hp -= (dmg * (1 - d / R) + 2) * (w.diff ? w.diff.dmg : 1);
+        h.hurt = 1;
+        w.fx.sparks(h.x, gy + h.h * 0.6, h.x - x, 40, 12, 400, [1, 0.7, 0.3]);
+        if (h.hp <= 0) this.collapse(w, h);
+      }
+    }
+  }
+
+  collapse(w, h) {
+    if (!h.alive) return;
+    h.alive = false; h.smolder = 1;
+    const T = w.terrain, fx = w.fx, gy = T.heightAt(h.x);
+    fx.explosion(h.x, gy + h.h * 0.5, 1.15, { trauma: 0.18 });
+    fx.debrisBurst(h.x, gy + h.h * 0.6, 30, 600, h.wall);
+    fx.dust(h.x, gy, 40, h.w * 0.6, 260, [0.25, 0.18, 0.28]);
+    fx.stop(7); fx.slow(0.35, 0.4);
+    fx.text(h.x, gy + h.h + 60, '灯火熄灭', '#ff9aa8', 26, 1.6);
+    w.sfx('lightsOut', h.x, {});
+    w.lightsLost++;
+    h.rubble = [];
+    for (let i = 0; i < 9; i++) h.rubble.push({ ox: rr(-h.w * 0.5, h.w * 0.5), oy: rr(1, 14), hw: rr(5, 16), hh: rr(3, 8), rot: rr(-0.8, 0.8), c: Math.random() < 0.5 ? h.wall : C.rubble });
+  }
+
+  update(w, dt) {
+    const fx = w.fx, T = w.terrain;
+    for (const h of this.houses) {
+      h.hurt = Math.max(0, h.hurt - dt * 3);
+      if (h.alive && h.hp <= 0) this.collapse(w, h);
+      if (h.alive && h.hp < h.maxHp * 0.5 && Math.random() < 0.15) fx.smoke(h.x + rr(-h.w / 3, h.w / 3), T.heightAt(h.x) + h.h, 0, 30, 10, 1.4, false, [0.15, 0.12, 0.2]);
+      if (!h.alive) {
+        h.smolder = Math.max(0, h.smolder - dt * 0.012);
+        if (Math.random() < 0.35 * h.smolder * fx.k) {
+          const gy = T.heightAt(h.x);
+          fx.fire(h.x + rr(-h.w / 3, h.w / 3), gy + rr(4, 16), rr(-10, 10), 30, 10 + Math.random() * 8, 0.6);
+          if (Math.random() < 0.3) fx.smoke(h.x + rr(-h.w / 3, h.w / 3), gy + 18, 0, 40, 14, 2.4, true, [0.1, 0.07, 0.12]);
+        }
+      }
+    }
+  }
+
+  lights(w, out) {
+    for (const h of this.houses) {
+      const gy = w.terrain.heightAt(h.x);
+      if (h.alive) {
+        const flick = h.hurt > 0 ? 0.5 + 0.5 * Math.sin(w.time * 50) : 1;
+        out.push({ x: h.x, y: gy + h.h * 0.55, z: 60, r: 220, col: [1.0, 0.62, 0.25], i: 2.0 * flick });
+      } else if (h.smolder > 0.15) {
+        out.push({ x: h.x, y: gy + 14, z: 30, r: 150, col: [1.0, 0.35, 0.1], i: 2.2 * h.smolder });
+      }
+    }
+  }
+
+  draw(w, L0, LA) {
+    const cam = w.camera, T = w.terrain;
+    for (const h of this.houses) {
+      if (Math.abs(h.x - cam.x) > cam.halfW + 120) continue;
+      const gy = T.heightAt(h.x - h.w * 0.3) * 0.5 + T.heightAt(h.x + h.w * 0.3) * 0.5;
+      L0.blob(h.x, gy + 2, h.w * 0.62, 6, [0, 0, 0, 0.5], 9);
+      if (!h.alive) {
+        for (const p of h.rubble) L0.rbox(h.x + p.ox, gy + p.oy, p.hw, p.hh, p.rot, 2, p.c, 3, 0, 1);
+        if (h.smolder > 0.1) LA.glow(h.x, gy + 8, h.w * 0.5, 6, 0, 0, SH.ELL, 10, [1, 0.35, 0.1, 1], 0.8 * h.smolder);
+        continue;
+      }
+      const hurtF = h.hurt * 0.5;
+      // body
+      L0.rbox(h.x, gy + h.h / 2, h.w / 2, h.h / 2, 0, 3, h.wall, 6, 0, 1, hurtF);
+      // roof
+      if (h.flat) L0.rbox(h.x, gy + h.h + 4, h.w / 2 + 4, 5, 0, 2, C.roof, 3, 0, 1, hurtF);
+      else L0.tri(h.x, gy + h.h + h.roofH / 2 - 1, h.w / 2 + 7, h.roofH / 2, 0, 2, C.roof, 0, 5, 0, 1, hurtF);
+      if (h.chim) L0.rbox(h.x + h.w * 0.22, gy + h.h + h.roofH * 0.62, 5, 11, 0, 1.5, C.roof2, 3, 0, 1, hurtF);
+      // windows (warm light spills into bloom)
+      const rows = h.h > 58 ? 2 : 1;
+      const flick = h.hurt > 0 ? (Math.sin(w.time * 50) > 0 ? 1 : 0.2) : 0.92 + 0.08 * Math.sin(w.time * 2.1 + h.seed);
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < h.cols; c++) {
+          const wx = h.x - h.w / 2 + (c + 0.5) * (h.w / h.cols);
+          const wy = gy + h.h * (rows === 2 ? 0.34 + r * 0.38 : 0.58);
+          const on = ((c * 7 + r * 3 + Math.floor(h.seed)) % 5) !== 0 || r === 0;
+          if (!on) { L0.rbox(wx, wy, 4.6, 5.8, 0, 1, C.hullTrim, 1.5, 0, 1); continue; }
+          L0.rbox(wx, wy, 4.8, 6, 0, 1, h.winCol, 2, 1.2 * flick, 1);
+          LA.glow(wx, wy, 5.5, 7, 0, 1, SH.RBOX, 8, h.winCol, 0.26 * flick);
+        }
+      }
+      // door + step light
+      L0.rbox(h.x + h.w * 0.0, gy + 10, 5, 10, 0, 1.5, C.roof, 2, 0, 1);
+      LA.glow(h.x, gy + 5, h.w * 0.55, 2.5, 0, 0, SH.ELL, 9, h.winCol, 0.14 * flick);
+      // street lamp
+      const lx = h.x + h.w / 2 + 13;
+      const lgy = T.heightAt(lx);
+      L0.rbox(lx, lgy + 20, 1.5, 20, 0, 1, C.pylon, 1.2, 0, 0);
+      L0.rbox(lx - 3, lgy + 41, 5, 1.2, 0, 1, C.pylon, 1, 0, 0);
+      LA.glowDot(lx - 6, lgy + 40, 2.4, 6, [0.55, 0.9, 1, 1], 1.7);
+      LA.glow(lx - 6, lgy + 8, 14, 3, 0, 0, SH.ELL, 10, [0.4, 0.8, 1, 1], 0.1);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+class Props {
+  constructor(terrain, townX, rng) {
+    this.list = [];
+    const W = terrain.W;
+    let x = 120;
+    while (x < W - 100) {
+      x += rng.range(90, 230);
+      if (Math.abs(x - townX) < 520) continue;
+      const r = rng.next();
+      const type = r < 0.28 ? 'rock' : r < 0.45 ? 'pylon' : r < 0.6 ? 'tree' : r < 0.74 ? 'wall' : r < 0.88 ? 'wreck' : 'trap';
+      this.list.push({ type, x, s: rng.range(0.8, 1.35), seed: rng.next() * 50, back: rng.chance(0.45) });
+    }
+  }
+  draw(w, L0, LA, back) {
+    const cam = w.camera, T = w.terrain;
+    for (const p of this.list) {
+      if (p.back !== back) continue;
+      if (Math.abs(p.x - cam.x) > cam.halfW + 150) continue;
+      const gy = T.heightAt(p.x) - (back ? 0 : 0);
+      const dark = back ? 0.62 : 1;
+      const col = (c) => [c[0] * dark, c[1] * dark, c[2] * dark, 1];
+      const s = p.s * (back ? 0.85 : 1);
+      if (p.type === 'rock') {
+        L0.blob(p.x, gy + 2, 28 * s, 5, [0, 0, 0, 0.45], 8);
+        L0.ell(p.x, gy + 12 * s, 24 * s, 15 * s, 0.05, col(C.rock), 9 * s, 0, 1);
+        L0.ell(p.x + 16 * s, gy + 7 * s, 13 * s, 9 * s, -0.2, col(C.rockLight), 6 * s, 0, 1);
+      } else if (p.type === 'pylon') {
+        const h = 120 * s;
+        L0.rbox(p.x - 8 * s, gy + h / 2, 2.4 * s, h / 2 + 2, 0.07, 1, col(C.pylon), 1.5, 0, 0);
+        L0.rbox(p.x + 8 * s, gy + h / 2, 2.4 * s, h / 2 + 2, -0.07, 1, col(C.pylon), 1.5, 0, 0);
+        for (let i = 1; i < 5; i++) L0.rbox(p.x, gy + i * h / 5, 8 * (1 - i * 0.12) * s, 1.3, 0, 0.6, col(C.pylon), 1.2, 0, 0);
+        L0.rbox(p.x, gy + h, 22 * s, 2.2, 0, 1, col(C.pylon), 1.5, 0, 0);
+        const blink = (Math.floor(w.time * 0.9 + p.seed) % 2) ? 1 : 0.12;
+        LA.glowDot(p.x, gy + h + 5, 2.5, 10, C.red, 3.4 * blink);
+        LA.glowDot(p.x - 20 * s, gy + h, 1.8, 6, C.cyan, 1.2);
+      } else if (p.type === 'tree') {
+        const h = 70 * s;
+        L0.rbox(p.x, gy + h / 2, 3.2 * s, h / 2, 0.04, 1.5, col(C.pylon), 2, 0, 1);
+        L0.rbox(p.x + 12 * s, gy + h * 0.72, 2 * s, 18 * s, -0.9, 1, col(C.pylon), 1.5, 0, 1);
+        L0.rbox(p.x - 11 * s, gy + h * 0.6, 1.8 * s, 15 * s, 0.9, 1, col(C.pylon), 1.5, 0, 1);
+        L0.rbox(p.x + 18 * s, gy + h * 0.95, 1.4 * s, 11 * s, -0.4, 1, col(C.pylon), 1.2, 0, 1);
+      } else if (p.type === 'wall') {
+        L0.blob(p.x, gy + 2, 40 * s, 5, [0, 0, 0, 0.45], 8);
+        L0.rbox(p.x, gy + 22 * s, 30 * s, 22 * s, 0, 2, col(C.wall2), 5, 0, 1);
+        L0.rbox(p.x - 12 * s, gy + 46 * s, 9 * s, 8 * s, 0.1, 2, col(C.wall2), 4, 0, 1);
+        L0.rbox(p.x + 18 * s, gy + 40 * s, 7 * s, 4 * s, -0.2, 2, col(C.wall), 3, 0, 1);
+        L0.rbox(p.x + 2 * s, gy + 18 * s, 6 * s, 9 * s, 0, 1, [0.02, 0.01, 0.04, 1], 2, 0, 1);
+        LA.glow(p.x + 2 * s, gy + 18 * s, 8, 10, 0, 1, SH.RBOX, 12, C.magenta, 0.28);
+      } else if (p.type === 'wreck') {
+        L0.blob(p.x, gy + 2, 38 * s, 5, [0, 0, 0, 0.45], 8);
+        L0.rbox(p.x, gy + 12 * s, 30 * s, 8 * s, 0.05, 4, col(C.metalRust), 4, 0, 0);
+        L0.rbox(p.x - 4 * s, gy + 22 * s, 17 * s, 7 * s, 0.05, 4, col(C.metalRust), 4, 0, 0);
+        L0.circle(p.x - 18 * s, gy + 8 * s, 8 * s, col(C.track), 3, 0, 0);
+        L0.circle(p.x + 18 * s, gy + 8 * s, 8 * s, col(C.track), 3, 0, 0);
+        LA.glowDot(p.x + 26 * s, gy + 14 * s, 2, 8, C.magenta, 1.6);
+      } else {
+        for (const r of [0.7, -0.7, 1.57]) L0.rbox(p.x, gy + 16 * s, 3 * s, 20 * s, r, 1, col(C.pylon), 2, 0, 0);
+      }
+    }
+  }
+}
+
+return { Town, Props };
+})();
+
+// ---- sim/sky.js
+__M[19] = (() => {
+const { hexLin, lerp, clamp, smoothstep } = __M[7];
+
+const KF = [
+  { t: 0.0,  top: 0x24104f, mid: 0x9d2a86, hor: 0xff7a3c, stars: 0.12, sunE: 0.07,  sunX: 0.68, city: 0.8 },
+  { t: 0.22, top: 0x14083a, mid: 0x5b1c7a, hor: 0xe0407a, stars: 0.5,  sunE: -0.05, sunX: 0.70, city: 1.0 },
+  { t: 0.42, top: 0x03040f, mid: 0x0b1245, hor: 0x2a3f8a, stars: 1.0,  sunE: -0.22, sunX: 0.70, city: 1.2 },
+  { t: 0.66, top: 0x02030c, mid: 0x0a1036, hor: 0x1d3470, stars: 1.0,  sunE: -0.22, sunX: 0.30, city: 1.2 },
+  { t: 0.86, top: 0x0c1a48, mid: 0x2a4f8a, hor: 0xe08a70, stars: 0.35, sunE: -0.14, sunX: 0.30, city: 0.9 },
+  { t: 1.0,  top: 0x2c4a9a, mid: 0xe58aa8, hor: 0xffcf70, stars: 0.0,  sunE: 0.11,  sunX: 0.30, city: 0.35 },
+].map((k) => ({ ...k, topL: hexLin(k.top), midL: hexLin(k.mid), horL: hexLin(k.hor) }));
+
+const mix3 = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+const sc = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+
+/** phase 0 (dusk) .. 1 (dawn) -> everything the shaders need */
+function computeSky(phase) {
+  phase = clamp(phase, 0, 1);
+  let i = 0;
+  while (i < KF.length - 2 && phase > KF[i + 1].t) i++;
+  const a = KF[i], b = KF[i + 1];
+  const t = clamp((phase - a.t) / (b.t - a.t), 0, 1);
+  const e = t * t * (3 - 2 * t);
+  const top = mix3(a.topL, b.topL, e), mid = mix3(a.midL, b.midL, e), hor = mix3(a.horL, b.horL, e);
+  const sunE = lerp(a.sunE, b.sunE, e), sunX = lerp(a.sunX, b.sunX, e);
+  const stars = lerp(a.stars, b.stars, e), city = lerp(a.city, b.city, e);
+  const sunVis = clamp((sunE + 0.12) / 0.14, 0, 1);
+  const moonVis = smoothstep(0.22, 0.34, phase) * (1 - smoothstep(0.78, 0.9, phase));
+  const mt = clamp((phase - 0.25) / 0.6, 0, 1);
+  const moonPos = [lerp(0.16, 0.86, mt), 0.66 + 0.2 * Math.sin(mt * Math.PI)];
+  const sunPos = [sunX, 0.4 + sunE, 0.085];
+  const moonActive = moonVis > sunVis;
+  const lx = moonActive ? moonPos[0] : sunX;
+  const dirx = lx > 0.5 ? 1 : -1;
+  const sunDir = [dirx * 0.8, 0.28];
+  const sunOrange = [1.0, 0.5, 0.22];
+  const sunLight = add(sc(sunOrange, sunVis * 1.5), sc([0.22, 0.34, 0.72], moonVis * 0.55));
+  const ambS = add(sc(add(sc(top, 0.5), sc(mid, 0.85)), 1.15), [0.018, 0.024, 0.05]);
+  const ambG = add(sc(hor, 0.32), sc(mid, 0.1));
+  const rim = add(sc(hor, 1.15), [0.0, 0.07, 0.11]);
+  return {
+    phase, top, mid, hor, stars, cityLit: city, sunVis, moonVis, sunPos, moonPos,
+    sunDisc: [1.0, 0.45, 0.2], sunLight, sunDir, ambS, ambG, rim,
+    rimA: [0.08, 0.85, 1.0], rimB: [1.0, 0.18, 0.62],
+    gradeLift: [0.9, 0.96, 1.14], gradeGain: [1.09, 1.0, 0.93],
+    rayAmt: 0.065 * sunVis + 0.035 * moonVis,
+    rayUv: moonActive ? [moonPos[0], moonPos[1]] : [sunPos[0], sunPos[1]],
+  };
+}
+
+return { computeSky };
+})();
+
+// ---- sim/ground.js
+__M[21] = (() => {
+const { SH } = __M[4];
+const { rgba, damp, clamp } = __M[7];
+const { C } = __M[12];
+
+const rr = (a, b) => a + (b - a) * Math.random();
+const TRANS = rgba(0x2b3140), TRANS2 = rgba(0x1d2230), CANOPY = rgba(0xd9d2e6), SOLDIER = rgba(0x1a1622), TUR = rgba(0x3a2f45);
+
+function base(w, kind, x, y, hp, r, score) {
+  return { kind, x, y, vx: 0, vy: 0, dir: 1, hp, maxHp: hp, r, score, flash: 0, state: 'fly', t: 0, rot: 0, spin: 0, inCloud: 0, id: ++w.uid, chained: new Set(), speed: 0 };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Transport: slow, tough, drops paratroopers (and from wave 5 a turret crate) near its target
+// ---------------------------------------------------------------------------------------------
+function initTransport(w, e) {
+  e.y0 = rr(400, 450); e.y = e.y0; e.vx = e.dir * e.speed; e.cargo = 5 + Math.min(3, Math.floor(w.wave.n / 3)); e.turretCrate = w.wave.n >= 5 && Math.random() < 0.6;
+  e.dropT = 0;
+}
+function updateTransport(w, e, dt) {
+  const cam = w.camera, t = w.tank;
+  e.x += e.vx * dt;
+  e.y = e.y0 + Math.sin(e.t * 0.7 + e.phase) * 6;
+  e.rot = damp(e.rot, Math.cos(e.t * 0.7) * 0.02 * e.dir, 3, dt);
+  // drop over the town while the tank defends it, otherwise over the tank
+  const target = Math.abs(t.x - w.town.cx) > 900 ? t.x : w.town.cx;
+  e.dropT -= dt;
+  if (e.cargo > 0 && Math.abs(e.x - target) < 320 && e.dropT <= 0) {
+    e.dropT = 0.32; e.cargo--;
+    w.enemies.push(spawnPara(w, e.x - e.dir * 40, e.y - 18, e.vx * 0.3));
+    if (e.cargo === 0 && e.turretCrate) { e.turretCrate = false; w.enemies.push(spawnTurret(w, e.x - e.dir * 30, e.y - 20)); }
+    w.sfx('whistle', e.x, {});
+  }
+  const away = Math.sign(e.x - cam.x) === e.dir;
+  if (away && Math.abs(e.x - cam.x) > cam.halfW + 420) { e.dir = -e.dir; e.vx = -e.vx; if (e.cargo === 0) e.cargo = 3; }
+}
+function drawTransport(w, e, L0, LA) {
+  const d = e.dir, F = e.flash, c = Math.cos(e.rot), s = Math.sin(e.rot);
+  const T = (lx, ly) => ({ x: e.x + c * lx * d - s * ly, y: e.y + s * lx * d + c * ly });
+  const P = (lx, ly, hw, hh, r, rad, col, bevel = 4, emis = 0, mat = 0) => { const p = T(lx, ly); L0.rbox(p.x, p.y, hw, hh, e.rot + r * d, rad, col, bevel, emis, mat, F); };
+  P(-4, 9, 50, 3.5, 0.02, 3, TRANS2, 3);                       // far wing
+  const fin = T(-62, 22); L0.trap(fin.x, fin.y, 16, 15, 6, e.rot, 3, TRANS2, 4, 0, 0, F);
+  P(-64, 10, 20, 2.6, 0, 2, TRANS2, 2);
+  P(0, 0, 72, 17, 0, 15, TRANS, 7);                             // fuselage
+  P(-58, -6, 16, 9, -0.25, 7, TRANS, 5);                         // rear ramp
+  const nose = T(66, 2); L0.ell(nose.x, nose.y, 14, 13, e.rot, TRANS, 7, 0, 0, F);
+  P(58, 8, 9, 5, 0, 5, C.cyan, 4, 0.5, 2);
+  P(-2, 16, 56, 4, -0.02, 3, TRANS2, 3);                         // near (high) wing
+  for (const lx of [-24, 22]) {
+    P(lx, 12, 12, 6, 0, 6, TRANS, 4);
+    const pr = T(lx + 14, 12);
+    LA.glow(pr.x, pr.y, 2.5, 12 * (0.8 + 0.2 * Math.sin(w.time * 38 + lx)), e.rot, 2.5, SH.ELL, 2.5, [0.7, 0.9, 1, 1], 0.28);
+  }
+  const ramp = T(-66, -10);
+  LA.glowDot(ramp.x, ramp.y, 3, 7, [1, 0.3, 0.2, 1], e.cargo > 0 ? 1.4 : 0.4);
+  const tl = T(-70, 30); LA.glowDot(tl.x, tl.y, 2, 6, C.red, 2 * ((Math.floor(w.time * 1.6) % 2) ? 1 : 0.2));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Paratrooper: drifts down, then walks to the nearest lit house and plants a charge
+// ---------------------------------------------------------------------------------------------
+function spawnPara(w, x, y, vx) {
+  const e = base(w, 'para', x, y, 14, 11, 60);
+  e.phase = 'fall'; e.vx = vx; e.sway = Math.random() * 6; e.walkT = 0;
+  return e;
+}
+function nearestHouse(w, x) {
+  let best = null, bd = 1e9;
+  for (const h of w.town.houses) if (h.alive && Math.abs(h.x - x) < bd) { bd = Math.abs(h.x - x); best = h; }
+  return best;
+}
+function updatePara(w, e, dt) {
+  const T = w.terrain, t = w.tank, fx = w.fx;
+  const gy = T.heightAt(e.x);
+  if (e.phase === 'fall') {
+    e.vx = damp(e.vx, w.wind.v * 45, 1.2, dt);
+    e.x += (e.vx + Math.sin(e.t * 1.6 + e.sway) * 18) * dt;
+    e.y -= 58 * dt;
+    e.rot = Math.sin(e.t * 1.6 + e.sway) * 0.18;
+    if (e.y <= gy + 9) { e.phase = 'walk'; e.y = gy + 9; e.rot = 0; fx.dust(e.x, gy, 6, 8, 60); }
+  } else if (e.phase === 'walk') {
+    const h = nearestHouse(w, e.x);
+    if (!h) { e.dir = Math.sign(t.x - e.x) || 1; } else e.dir = Math.sign(h.x - e.x) || 1;
+    e.x += e.dir * 34 * dt; e.y = T.heightAt(e.x) + 9; e.walkT += dt;
+    if (h && Math.abs(h.x - e.x) < h.w / 2 - 4) { e.phase = 'plant'; e.plantT = 3; e.house = h; }
+  } else if (e.phase === 'plant') {
+    e.plantT -= dt;
+    if (e.plantT <= 0) {
+      fx.explosion(e.x, e.y + 4, 0.7, {});
+      w.town.blast(w, e.x, e.y, 70, 75);
+      w.sfx('explosion', e.x, { size: 0.7 });
+      e.state = 'dying'; e.dead = true;
+      return;
+    }
+  }
+  // run them over
+  if (e.phase !== 'fall' && !t.dead && !t.air && Math.abs(e.x - t.x) < 44) {
+    fx.text(e.x, e.y + 40, '碾压', '#ffd27a', 20, 1);
+    fx.sparks(e.x, e.y, 0, 1, 10, 260, [1, 0.6, 0.3]);
+    e.state = 'dying'; e.dead = true; w.score += 80; w.kills++;
+  }
+}
+function drawPara(w, e, L0, LA) {
+  const F = e.flash;
+  if (e.phase === 'fall') {
+    const c = Math.cos(e.rot), s = Math.sin(e.rot);
+    const top = { x: e.x - s * 26, y: e.y + c * 26 };
+    L0.ell(top.x, top.y + 2, 18, 9, e.rot, CANOPY, 5, 0, 1, F);
+    L0.rbox(top.x, top.y - 4, 18, 3, e.rot, 2, rgba(0x8a7fa0), 2, 0, 1, F);
+    for (const k of [-1, 1]) { const ax = top.x + c * 15 * k, ay = top.y + s * 15 * k - 4; const mx = (ax + e.x) / 2, my = (ay + e.y + 6) / 2; L0.rbox(mx, my, 0.45, Math.hypot(ax - e.x, ay - e.y - 6) / 2, Math.atan2(ay - e.y - 6, ax - e.x) - Math.PI / 2, 0.4, rgba(0x6a6080), 0.5, 0, 1); }
+  }
+  // soldier body
+  const bob = e.phase === 'walk' ? Math.abs(Math.sin(e.walkT * 9)) * 1.5 : 0;
+  L0.rbox(e.x, e.y + bob, 3.5, 7, e.rot, 2.5, SOLDIER, 2, 0, 1, F);
+  L0.circle(e.x, e.y + 9 + bob, 3.2, SOLDIER, 2, 0, 1, F);
+  if (e.phase === 'walk') { const sw = Math.sin(e.walkT * 9) * 3; L0.rbox(e.x - sw, e.y - 8, 1.2, 3.5, 0, 1, SOLDIER, 1, 0, 1); L0.rbox(e.x + sw, e.y - 8, 1.2, 3.5, 0, 1, SOLDIER, 1, 0, 1); }
+  if (e.phase === 'plant') {
+    const blink = Math.sin(w.time * (8 + (3 - e.plantT) * 10)) > 0;
+    LA.glowDot(e.x + e.dir * 5, e.y - 4, 2.5, 8, C.red, blink ? 3 : 0.4);
+  } else LA.glowDot(e.x, e.y + 9, 1.4, 4, [1, 0.3, 0.3, 1], 0.6);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Turret: crate on a parachute, deploys on the ground and fires aimed bursts at the tank
+// ---------------------------------------------------------------------------------------------
+function spawnTurret(w, x, y) {
+  const e = base(w, 'turret', x, y, 170, 24, 250);
+  e.phase = 'fall'; e.deployT = 0; e.fireT = 2; e.ang = Math.PI / 2;
+  return e;
+}
+function updateTurret(w, e, dt) {
+  const T = w.terrain, t = w.tank;
+  const gy = T.heightAt(e.x);
+  if (e.phase === 'fall') {
+    e.x += w.wind.v * 30 * dt; e.y -= 70 * dt; e.rot = Math.sin(e.t * 1.3) * 0.12;
+    if (e.y <= gy + 16) { e.phase = 'deploy'; e.y = gy + 16; e.rot = 0; w.fx.dust(e.x, gy, 20, 30, 160); w.fx.addTrauma(0.08); }
+    return;
+  }
+  e.y = T.heightAt(e.x) + 16;
+  if (e.phase === 'deploy') { e.deployT += dt; if (e.deployT > 1.3) e.phase = 'fire'; return; }
+  const want = Math.atan2(t.y + 30 - (e.y + 14), t.x - e.x);
+  e.ang += clamp(want - e.ang, -2 * dt, 2 * dt);
+  e.fireT -= dt;
+  if (e.fireT <= 0 && Math.abs(t.x - e.x) < 1000 && !t.dead) {
+    e.fireT = 2.4; e.burst = 4; e.burstT = 0;
+  }
+  if (e.burst > 0) {
+    e.burstT -= dt;
+    if (e.burstT <= 0) {
+      e.burstT = 0.12; e.burst--;
+      const mx = e.x + Math.cos(e.ang) * 24, my = e.y + 14 + Math.sin(e.ang) * 24, a = e.ang + rr(-0.04, 0.04);
+      w.ebullets.push({ x: mx, y: my, vx: Math.cos(a) * 520, vy: Math.sin(a) * 520, life: 2.5 });
+      w.fx.glow(mx, my, 12, 0.05, [1, 0.5, 0.25], 2.5);
+      w.sfx('ebullet', e.x, {});
+    }
+  }
+}
+function drawTurret(w, e, L0, LA) {
+  const F = e.flash;
+  if (e.phase === 'fall') {
+    const c = Math.cos(e.rot), s = Math.sin(e.rot);
+    L0.ell(e.x - s * 40, e.y + c * 40, 30, 14, e.rot, CANOPY, 6, 0, 1, F);
+    L0.rbox(e.x, e.y, 18, 14, e.rot, 3, TUR, 4, 0, 1, F);
+    LA.glowDot(e.x, e.y, 2, 6, C.red, 1.5);
+    return;
+  }
+  const rise = e.phase === 'deploy' ? Math.min(1, e.deployT / 1.3) : 1;
+  L0.trap(e.x, e.y - 8, 26, 8, 18, 0, 3, TUR, 4, 0, 0, F);
+  L0.circle(e.x, e.y + 4 + 10 * rise, 13, rgba(0x4a3d5a), 6, 0, 0, F);
+  if (rise > 0.5) L0.rbox(e.x + Math.cos(e.ang) * 16, e.y + 4 + 10 * rise + Math.sin(e.ang) * 16, 15, 3.2, e.ang, 3, TRANS2, 2, 0, 0, F);
+  LA.glowDot(e.x, e.y + 14 * rise, 2.4, 7, C.red, 1.5 + Math.sin(w.time * 6));
+}
+
+return { initTransport, updateTransport, drawTransport, spawnPara, updatePara, drawPara, spawnTurret, updateTurret, drawTurret };
+})();
+
+// ---- sim/armor.js
+__M[22] = (() => {
 const { SH } = __M[4];
 const { rgba, clamp, damp } = __M[7];
 const { damageEnemy, hurtTank } = __M[14];
@@ -1776,7 +3502,7 @@ function spawnETank(w, side, o = {}) {
     kind: 'etank', x, y: gy + HB, gy, vx: 0, vy: 0, dir: -s, hp, maxHp: hp, r: ETANK.r, score: ETANK.score,
     flash: 0, state: 'fly', t: 0, rot: 0, spin: 0, inCloud: 0, id: ++w.uid, chained: new Set(), phase: Math.random() * TAU,
     speed: 105 + Math.min(60, n * 6), v0: 610 + Math.min(120, n * 12),
-    topArmor: true, alwaysSeen: true, ground: true,
+    topArmor: true, alwaysSeen: true, ground: true, onKill: killETank,
     mode: o.drop ? 'drop' : 'move', range: rr(440, 700), reload: rr(1.4, 2.4), aimT: 0, aimMax: Math.max(0.85, 1.3 - n * 0.04),
     el: 0.35, recoil: 0, odo: 0, squash: 0, ramCd: 0, stompCd: 0, turnT: 0, lockX: x, lockY: gy, beep: 0, canT: 0, retro: false,
   };
@@ -2168,1741 +3894,14 @@ function drawWrecks(w, L0, LA) {
 return { ESHELL_G, ETANK, spawnETank, updateETank, updateHeavy, killETank, updateWrecks, drawETank, drawHeavy, drawWrecks };
 })();
 
-// ---- sim/combat.js
-__M[14] = (() => {
-const { C } = __M[12];
-const { killETank } = __M[15];
-
-/** Central damage / kill / combo logic shared by every weapon. */
-function damageEnemy(w, e, dmg, hx, hy, o = {}) {
-  if (e.state === 'dying' || e.hp <= 0) return false;
-  const od = w.combo.odT > 0 ? 1.6 : 1;
-  dmg *= o.noOD ? 1 : od;
-  if (e.spot > 0) dmg *= 1.25; // caught in the searchlight / under a flare
-  if (e.armor) dmg *= e.armor;  // boss core is armoured until outer parts fall
-  if (e.topArmor && hy > e.y + 14) {
-    // enemy tanks: thin roof armour, so air-bursts, stomps and strikes from above hit harder
-    dmg *= 1.5;
-    if (dmg >= 15 && w.time - (e.topT ?? -9) > 0.7) { e.topT = w.time; w.fx.text(hx, hy + 36, '顶甲击穿', '#ffb347', 18, 0.9); }
-  }
-  e.hp -= dmg;
-  e.flash = 1;
-  const fx = w.fx;
-  fx.sparks(hx, hy, hx - e.x, hy - e.y + 20, o.sparks ?? Math.min(26, 5 + dmg * 0.3), 380, o.color || [1, 0.7, 0.3]);
-  if (dmg >= 8) fx.text(e.x, e.y + 28, String(Math.round(dmg)), dmg >= 60 ? '#ffd27a' : '#e8f4ff', dmg >= 60 ? 24 : 17);
-  if (o.stop !== 0) fx.stop(o.stop ?? (dmg >= 70 ? 4 : dmg >= 30 ? 3 : dmg >= 10 ? 2 : 0));
-  if (!w.combo.odT) w.combo.meter = Math.min(100, w.combo.meter + dmg * 0.035);
-  if (e.hp <= 0) { killEnemy(w, e, o.chain, hx, hy); return true; }
-  w.sfx('hit', e.x, { gain: Math.min(1, dmg / 60) });
-  return false;
-}
-
-function killEnemy(w, e, chain = false, hx = e.x, hy = e.y) {
-  const fx = w.fx;
-  if (e.kind === 'para' || e.kind === 'turret') {
-    e.state = 'dying'; e.dead = true;
-    fx.explosion(e.x, e.y, e.kind === 'turret' ? 1.0 : 0.3, { debris: e.kind === 'turret' });
-    if (e.kind === 'para' && e.phase === 'fall') fx.text(e.x, e.y + 30, '击落', '#ffd27a', 16, 0.8);
-    w.sfx('explosion', e.x, { size: e.kind === 'turret' ? 0.9 : 0.3 });
-    registerKill(w, e, chain); return;
-  }
-  if (e.kind === 'etank') { killETank(w, e); registerKill(w, e, chain); return; }
-  if (e.kind === 'part') { e.state = 'dying'; fx.stop(6); w.sfx('explosion', e.x, { size: 1.6 }); registerKill(w, e, chain); return; }
-  e.state = 'dying'; e.t = 0;
-  e.spin = (Math.random() < 0.5 ? -1 : 1) * (1.6 + Math.random() * 2.4) * (e.kind === 'bomber' ? 0.6 : 1.3);
-  e.vx *= 0.75; e.vy = Math.max(e.vy, 0) * 0.3;
-  const big = e.kind === 'bomber' ? 1.0 : e.kind === 'diver' ? 0.75 : 0.6;
-  fx.explosion(e.x, e.y, big, { trauma: 0.1 });
-  fx.debrisBurst(e.x, e.y, 14, 520, e.kind === 'scout' ? C.scoutBody : C.planeBody);
-  fx.stop(e.kind === 'bomber' ? 6 : 4);
-  fx.zoomPunch = Math.max(fx.zoomPunch, 0.5);
-  w.sfx('explosion', e.x, { size: big });
-  registerKill(w, e, chain);
-}
-
-function registerKill(w, e, chain) {
-  const c = w.combo, fx = w.fx;
-  c.n++; c.t = 3.4;
-  c.kills.push(w.time);
-  c.kills = c.kills.filter((t) => w.time - t < 2.0);
-  const mult = 1 + Math.min(4, (c.n - 1) * 0.1);
-  const pts = Math.round(e.score * mult * (chain ? 1.5 : 1));
-  w.score += pts;
-  if (!c.odT) c.meter = Math.min(100, c.meter + (chain ? 26 : 13));
-  fx.text(e.x, e.y + 56, '+' + pts + (chain ? '  连锁!' : ''), chain ? '#ff7ad0' : '#ffe9b0', chain ? 26 : 21, 1.3);
-  w.kills++;
-  if (chain) w.chains++;
-  if (c.kills.length >= 3 && w.time - c.lastSlow > 3.5) {
-    c.lastSlow = w.time;
-    fx.slow(0.5, 0.28);
-    fx.zoomPunch = 1;
-    fx.pulse(0.12, 0.006, 0.05);
-    fx.text(w.tank.x, w.tank.y + 150, c.kills.length + ' 连杀', '#7af0ff', 34, 1.4);
-    w.sfx('multikill', w.tank.x, {});
-  }
-  w.sfx('combo', e.x, { n: Math.min(c.n, 14) });
-}
-
-/** radial damage to enemies; R in world units */
-function splash(w, x, y, R, dmg, o = {}) {
-  let hit = 0;
-  for (const e of w.enemies) {
-    if (e.state === 'dying') continue;
-    const d = Math.hypot(e.x - x, e.y - y);
-    if (d > R + e.r) continue;
-    const f = Math.pow(1 - Math.min(1, d / (R + e.r)), 0.7);
-    const target = o.target === e ? 1.5 : 1;
-    damageEnemy(w, e, dmg * (0.35 + 0.65 * f) * target, x + (e.x - x) * 0.5, y + (e.y - y) * 0.5, { ...o, stop: o.stop });
-    hit++;
-  }
-  return hit;
-}
-
-function hurtTank(w, dmg, x, y) {
-  const t = w.tank;
-  if (t.dead || t.invuln > 0 || w.state !== 'play') return;
-  // damage buffer: past 25 damage in a short window, further hits only do 35% (no sudden one-shot deaths)
-  dmg *= w.diff ? w.diff.dmg : 1;
-  if (t.recent > 25) dmg *= 0.35;
-  t.recent = (t.recent || 0) + dmg;
-  t.hp -= dmg; t.invuln = 0.35; t.hitFlash = 1;
-  const fx = w.fx;
-  fx.hurt = Math.min(1, fx.hurt + dmg / 40);
-  fx.sparks(x, y, x - t.x, y - t.y, 14, 420, [1, 0.8, 0.4]);
-  fx.addTrauma(0.12 + dmg * 0.012);
-  fx.pulse(0.05, 0.004);
-  fx.stop(dmg > 10 ? 4 : 2);
-  w.sfx('tankhit', t.x, { gain: Math.min(1, dmg / 25) });
-  t.lastHurt = w.time;
-  if (t.hp <= 0) t.die(w);
-}
-
-return { damageEnemy, killEnemy, registerKill, splash, hurtTank };
-})();
-
-// ---- sim/weapons.js
-__M[13] = (() => {
-const { C } = __M[12];
-const { damageEnemy, splash } = __M[14];
-const { PT } = __M[5];
-const { SH } = __M[4];
-
-const GRAV = 430;
-const WIND_ACC = 55;
-const TIER = [
-  { speed: 1500, power: 0.8, dmg: 55, R: 0, splashR: 48, splashD: 34, size: 0.75 },
-  { speed: 950, power: 1.0, dmg: 48, R: 84, cloudDps: 22, cloudLife: 4.0 },
-  { speed: 950, power: 1.25, dmg: 78, R: 118, cloudDps: 34, cloudLife: 5.0 },
-  { speed: 950, power: 1.6, dmg: 125, R: 160, cloudDps: 50, cloudLife: 6.2 },
-];
-
-function solveBallistic(dx, dy, v, g) {
-  dx = Math.max(dx, 1);
-  const v2 = v * v, disc = v2 * v2 - g * (g * dx * dx + 2 * dy * v2);
-  let th;
-  if (disc >= 0) th = Math.atan2(v2 - Math.sqrt(disc), g * dx);
-  else th = Math.atan2(v2, g * dx); // out of range: best-effort high angle
-  th = Math.max(-0.25, Math.min(1.45, th));
-  const tof = dx / Math.max(1, v * Math.cos(th));
-  return { th, tof };
-}
-
-function fireShell(w, tank, tier, tof) {
-  const T = TIER[tier];
-  const m = tank.muzzle(), a = tank.barrelAng;
-  const od = w.combo.odT > 0;
-  w.shells.push({ x: m.x, y: m.y, vx: Math.cos(a) * T.speed, vy: Math.sin(a) * T.speed, tier, t: 0, fuse: tier > 0 ? tof : 99, od, tr: 0, mult: (1 + 0.18 * (w.arms.lv('cannon') - 1)) * (tank.ty ? tank.ty.cannon : 1) });
-  w.fx.muzzle(m.x, m.y, a, T.power);
-  w.fx.addTrauma(0.12 + tier * 0.1);
-  w.fx.stop(tier >= 2 ? 3 : 1);
-  w.fx.pulse(0.03 * T.power, 0.002 * T.power);
-  w.fx.zoomPunch = Math.max(w.fx.zoomPunch, 0.12 + tier * 0.1);
-  w.sfx('cannon', m.x, { tier });
-  // brass
-  const f = tank.f;
-  w.fx.casing(m.x - Math.cos(a) * 60, m.y - Math.sin(a) * 60 + 10, -f * 90 + (Math.random() - 0.5) * 40, 220 + Math.random() * 120);
-}
-
-function groundImpact(w, s, y) {
-  const fx = w.fx, T = TIER[s.tier];
-  const od = s.od ? 1.25 : 1;
-  const size = T.size || 0.9 + s.tier * 0.15;
-  fx.explosion(s.x, y, size, { plasma: s.od });
-  fx.dust(s.x, y, 40, 40 * size, 260);
-  w.terrain.crater(s.x, 30 * size * od, 15 * size * od);
-  splash(w, s.x, y, T.splashR || T.R * 0.55, (T.splashD || T.dmg * 0.4) * od * (s.mult || 1), {});
-  w.sfx('explosion', s.x, { size });
-}
-
-function burst(w, s, hitEnemy) {
-  const fx = w.fx, T = TIER[s.tier];
-  const od = s.od ? 1.25 : 1, mult = s.mult || 1;
-  if (s.tier === 0) {
-    fx.explosion(s.x, s.y, T.size, { plasma: s.od });
-    if (hitEnemy) damageEnemy(w, hitEnemy, T.dmg * mult, s.x, s.y, { stop: 3 });
-    splash(w, s.x, s.y, T.splashR * od, T.splashD * od * mult, { target: hitEnemy });
-    w.sfx('explosion', s.x, { size: 0.6 });
-    return;
-  }
-  const R = T.R * od * (w.tank && w.tank.ty ? w.tank.ty.cloudR : 1);
-  fx.flakBurst(s.x, s.y, R, s.tier, s.od);
-  fx.stop(s.tier >= 2 ? 3 : 2);
-  splash(w, s.x, s.y, R, T.dmg * mult, { target: hitEnemy, color: s.od ? C.plasma : undefined });
-  const puffs = 9 + s.tier * 2;
-  const cl = { x: s.x, y: s.y, R, age: 0, life: T.cloudLife * (s.od ? 1.2 : 1), dps: T.cloudDps * (s.od ? 1.6 : 1) * mult, tick: 0.2, puffs: [], plasma: s.od, tier: s.tier };
-  for (let i = 0; i < puffs; i++) {
-    const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * R * 0.78;
-    cl.puffs.push({ ox: Math.cos(a) * r, oy: Math.sin(a) * r * 0.85, r: R * (0.34 + Math.random() * 0.26), rot: Math.random() * 6.283, seed: Math.random() * 7, spin: (Math.random() - 0.5) * 0.3 });
-  }
-  w.clouds.push(cl);
-  w.sfx('flak', s.x, { tier: s.tier });
-}
-
-function updateShells(w, dt) {
-  const T = w.terrain, fx = w.fx;
-  for (let i = w.shells.length - 1; i >= 0; i--) {
-    const s = w.shells[i];
-    s.t += dt;
-    s.vx += w.wind.v * WIND_ACC * dt;
-    s.vy -= GRAV * dt;
-    s.x += s.vx * dt; s.y += s.vy * dt;
-    s.tr += dt;
-    if (s.tr > 0.012) {
-      s.tr = 0;
-      fx.smoke(s.x, s.y, 0, 10, 4 + s.tier * 1.2, 0.5, false, [0.18, 0.15, 0.22]);
-      if (s.tier > 0) fx.ember(s.x, s.y, (Math.random() - 0.5) * 60, (Math.random() - 0.5) * 60, 2.2, 0.3, s.od ? C.plasma : [1, 0.7, 0.3]);
-    }
-    let done = false;
-    for (const e of w.enemies) {
-      if (e.state === 'dying') continue;
-      if (Math.hypot(e.x - s.x, e.y - s.y) < e.r + 6) { burst(w, s, e); done = true; break; }
-    }
-    if (!done && s.y < T.heightAt(s.x) + 2) { 
-      if (s.tier === 0) groundImpact(w, s, T.heightAt(s.x)); else burst(w, s, null);
-      done = true;
-    }
-    if (!done && s.t >= s.fuse) { burst(w, s, null); done = true; }
-    if (!done && (s.x < -200 || s.x > T.W + 200 || s.y > 2200 || s.t > 6)) done = true;
-    if (done) w.shells.splice(i, 1);
-  }
-}
-
-function updateClouds(w, dt) {
-  const fx = w.fx;
-  for (let i = w.clouds.length - 1; i >= 0; i--) {
-    const c = w.clouds[i];
-    c.age += dt;
-    c.x += w.wind.v * 42 * dt; c.y += 6 * dt;
-    c.tick -= dt;
-    if (c.age > c.life) { w.clouds.splice(i, 1); continue; }
-    if (Math.random() < 0.55 * fx.k) {
-      const p = c.puffs[(Math.random() * c.puffs.length) | 0];
-      fx.ember(c.x + p.ox * 0.8, c.y + p.oy * 0.8, (Math.random() - 0.5) * 90, (Math.random() - 0.5) * 90, 2.4, 0.35, c.plasma ? C.plasma : [1, 0.6, 0.25]);
-    }
-    if (c.tick <= 0) {
-      c.tick += 0.2;
-      for (const e of w.enemies) {
-        if (e.state === 'dying') continue;
-        const d = Math.hypot(e.x - c.x, e.y - c.y);
-        if (d < c.R + e.r * 0.5) {
-          e.inCloud = 0.25;
-          damageEnemy(w, e, c.dps * 0.2, e.x + (Math.random() - 0.5) * 20, e.y + (Math.random() - 0.5) * 10, { stop: 0, sparks: 4, color: c.plasma ? C.plasma : [1, 0.6, 0.2], noOD: true });
-        }
-      }
-    }
-  }
-}
-
-function updateTracers(w, dt) {
-  const T = w.terrain, fx = w.fx;
-  for (let i = w.tracers.length - 1; i >= 0; i--) {
-    const b = w.tracers[i];
-    b.life -= dt;
-    const nx = b.x + b.vx * dt, ny = b.y + b.vy * dt;
-    b.vy -= 120 * dt;
-    let hit = false;
-    for (const e of w.enemies) {
-      if (e.state === 'dying') continue;
-      const dx = nx - b.x, dy = ny - b.y, l2 = dx * dx + dy * dy + 1e-6;
-      let t = ((e.x - b.x) * dx + (e.y - b.y) * dy) / l2; t = Math.max(0, Math.min(1, t));
-      const px = b.x + dx * t, py = b.y + dy * t;
-      if (Math.hypot(e.x - px, e.y - py) < e.r + 2) {
-        damageEnemy(w, e, b.dmg, px, py, { stop: 0, sparks: 4 });
-        fx.glow(px, py, 14, 0.07, [1, 0.8, 0.4], 3);
-        hit = true; break;
-      }
-    }
-    const gh = T.heightAt(nx);
-    if (!hit && ny < gh) {
-      fx.sparks(nx, gh, -b.vx * 0.2, 200, 4, 300, [1, 0.8, 0.4]);
-      fx.dust(nx, gh, 2, 6, 40);
-      hit = true;
-    }
-    b.px = b.x; b.py = b.y;
-    b.x = nx; b.y = ny;
-    if (hit || b.life <= 0) w.tracers.splice(i, 1);
-  }
-}
-
-function fireMissiles(w, tank, n = 3, dmg = 80, sr = 66) {
-  const rank = { bomber: 0, diver: 1, scout: 2 };
-  const cands = w.enemies.filter((e) => e.state !== 'dying' && (e.vis === undefined || e.vis > 0.32)).sort((a, b) => (rank[a.kind] - rank[b.kind]) * 400 + (Math.hypot(a.x - tank.x, a.y - tank.y) - Math.hypot(b.x - tank.x, b.y - tank.y)));
-  for (let i = 0; i < n; i++) {
-    const target = cands.length ? cands[i % cands.length] : null;
-    const a = Math.PI / 2 + (i - (n - 1) / 2) * 0.28 + (tank.f > 0 ? -0.15 : 0.15);
-    w.missiles.push({ x: tank.x + tank.f * (-10 + i * 6), y: tank.y + 80, vx: Math.cos(a) * 280, vy: Math.sin(a) * 280, t: -i * 0.07, target, rot: a, speed: 300, smokeT: 0, dmg, sr });
-  }
-  w.fx.addTrauma(0.2); w.fx.zoomPunch = Math.max(w.fx.zoomPunch, 0.25);
-  w.sfx('missile', tank.x, {});
-}
-
-function updateMissiles(w, dt) {
-  const T = w.terrain, fx = w.fx;
-  for (let i = w.missiles.length - 1; i >= 0; i--) {
-    const m = w.missiles[i];
-    m.t += dt;
-    if (m.t < 0) continue;
-    if (m.t > 0.28) {
-      if (m.target && m.target.state !== 'dying' && w.enemies.includes(m.target)) {
-        const want = Math.atan2(m.target.y - m.y, m.target.x - m.x);
-        let da = want - m.rot; while (da > Math.PI) da -= 6.283; while (da < -Math.PI) da += 6.283;
-        m.rot += Math.max(-5 * dt, Math.min(5 * dt, da));
-      }
-      m.speed = Math.min(780, m.speed + 900 * dt);
-      m.vx = Math.cos(m.rot) * m.speed; m.vy = Math.sin(m.rot) * m.speed;
-    } else {
-      m.vy -= 100 * dt; m.rot = Math.atan2(m.vy, m.vx);
-    }
-    m.x += m.vx * dt; m.y += m.vy * dt;
-    m.smokeT -= dt;
-    if (m.smokeT <= 0) {
-      m.smokeT = 0.014;
-      fx.smoke(m.x - Math.cos(m.rot) * 14, m.y - Math.sin(m.rot) * 14, -m.vx * 0.05, -m.vy * 0.05 + 10, 7, 1.2, false, [0.3, 0.26, 0.34]);
-      fx.fire(m.x - Math.cos(m.rot) * 10, m.y - Math.sin(m.rot) * 10, -m.vx * 0.1, -m.vy * 0.1, 8, 0.2);
-    }
-    let boom = false;
-    for (const e of w.enemies) {
-      if (e.state === 'dying') continue;
-      if (Math.hypot(e.x - m.x, e.y - m.y) < e.r + 10) { boom = true; break; }
-    }
-    if (m.y < T.heightAt(m.x) + 3) boom = true;
-    if (boom) {
-      fx.explosion(m.x, m.y, 1.05);
-      splash(w, m.x, m.y, m.sr || 66, m.dmg || 80, { stop: 3 });
-      if (m.y < T.heightAt(m.x) + 40) T.crater(m.x, 26, 12);
-      w.sfx('explosion', m.x, { size: 0.9 });
-      w.missiles.splice(i, 1);
-    } else if (m.x < -300 || m.x > T.W + 300 || m.y > 2200 || m.t > 5) w.missiles.splice(i, 1);
-  }
-}
-
-// ----------------------------------------------------------------------------------------------
-function drawShots(w, L0, L1, LA) {
-  // shells
-  for (const s of w.shells) {
-    const a = Math.atan2(s.vy, s.vx);
-    const col = s.od ? C.plasma : (s.tier > 0 ? [1, 0.75, 0.35, 1] : [1, 0.9, 0.55, 1]);
-    const sz = 1 + s.tier * 0.25;
-    LA.glow(s.x, s.y, 16 * sz, 3 * sz, a, 3 * sz, SH.RBOX, 7 * sz, col, 3.2);
-    LA.glowDot(s.x, s.y, 4 * sz, 5 * sz, [1, 1, 0.9, 1], 4.5);
-    if (s.tier > 0) LA.glowDot(s.x, s.y, 10 * sz, 22 * sz, col, 0.9);
-  }
-  // tracers
-  const wet = w.weather ? w.weather.rain : 0;
-  for (const b of w.tracers) {
-    const px = b.px ?? b.x - b.vx * 0.02, py = b.py ?? b.y - b.vy * 0.02;
-    const len = 26 * (1 + 0.7 * wet);
-    const a = Math.atan2(b.vy, b.vx);
-    LA.glowLine(b.x - Math.cos(a) * len, b.y - Math.sin(a) * len, b.x, b.y, 1.2, 3 + 3 * wet, b.od ? C.plasma : [1, 0.75, 0.3, 1], 3.0 * (1 + 0.8 * wet));
-    LA.glowDot(b.x, b.y, 1.5, 3 + 5 * wet, [1, 0.95, 0.8, 1], 3 + 2 * wet);
-  }
-  // missiles
-  for (const m of w.missiles) {
-    if (m.t < 0) continue;
-    L0.rbox(m.x, m.y, 14, 3.4, m.rot, 3, C.steel, 2.5, 0, 0);
-    L0.tri(m.x + Math.cos(m.rot) * 14, m.y + Math.sin(m.rot) * 14, 4, 3.5, m.rot - Math.PI / 2, 1, C.red, 0, 2, 0.6, 0);
-    LA.glowDot(m.x - Math.cos(m.rot) * 14, m.y - Math.sin(m.rot) * 14, 6, 14, [1, 0.6, 0.2, 1], 3.2);
-  }
-  // flak clouds
-  for (const c of w.clouds) {
-    const age = c.age;
-    const expand = Math.min(1, 0.45 + age * 3.2);
-    const fade = Math.min(1, (c.life - age) / 1.4) * Math.min(1, 0.4 + age * 6);
-    const heat = Math.max(0, 1 - age / 1.0) * 0.9 + 0.1 * Math.max(0, 1 - age / 2.5);
-    for (const p of c.puffs) {
-      const col = c.plasma ? [0.04, 0.12, 0.2, 0.85 * fade] : [C.smoke[0], C.smoke[1], C.smoke[2], 0.86 * fade];
-      L1.puff(c.x + p.ox * expand, c.y + p.oy * expand, p.r * (0.55 + 0.45 * expand), p.rot + age * p.spin, col, c.plasma ? heat * 0.3 : heat, p.seed);
-    }
-    // faint danger-zone ring so the player can read the cloud area
-    if (age > 0.3) LA.push(c.x, c.y, c.R, 1.2, 0, 0, SH.RING, 3, c.plasma ? 0.1 : 1, c.plasma ? 0.7 : 0.4, c.plasma ? 0.9 : 0.15, 1, 0.5 * fade * (0.6 + 0.4 * Math.sin(age * 6)), 3, 0, 0);
-  }
-}
-
-return { GRAV, WIND_ACC, TIER, solveBallistic, fireShell, updateShells, updateClouds, updateTracers, fireMissiles, updateMissiles, drawShots };
-})();
-
-// ---- data/tanks.js
-__M[16] = (() => {
-const { rgba } = __M[7];
-
-/** The three chassis. Stats feed Tank directly; `bars` are the 1..5 ratings shown in the hangar. */
-const TANKS = {
-  warden: {
-    name: '守夜者', en: 'WARDEN', role: '科技型', cost: 0,
-    hp: 150, speed: 340, accel: 1700, jump: 690, dbl: false, cannon: 1, cloudR: 1, aux: 1.14, skill: 'lance',
-    desc: '守了这座小镇很多年的老防空车。车载电子系统让所有辅助武器冷却快 12%。',
-    bars: { 装甲: 3, 速度: 3, 主炮: 3, 跳跃: 3 },
-  },
-  anvil: {
-    name: '铁砧', en: 'ANVIL', role: '重炮型', cost: 200,
-    hp: 210, speed: 272, accel: 1250, jump: 560, dbl: false, cannon: 1.3, cloudR: 1.2, aux: 1, skill: 'dome',
-    desc: '双联重炮、厚装甲。主炮伤害 +30%、烟云范围 +20%；代价是慢、跳得低。',
-    bars: { 装甲: 5, 速度: 2, 主炮: 5, 跳跃: 2 },
-  },
-  swift: {
-    name: '雨燕', en: 'SWIFT', role: '机动型', cost: 200,
-    hp: 115, speed: 470, accel: 2500, jump: 760, dbl: true, cannon: 0.9, cloudR: 1, aux: 1, skill: 'spin',
-    desc: '轻量高速底盘，空中可以二段跳。装甲很薄，靠走位活下去。',
-    bars: { 装甲: 2, 速度: 5, 主炮: 2, 跳跃: 5 },
-  },
-};
-const TANK_ORDER = ['warden', 'anvil', 'swift'];
-
-const SKILLS = {
-  lance: { name: '烛龙', glyph: '烛', cd: 18, col: '#ffd27a', desc: '探照灯化为灼热光矛 5 秒：烧穿光锥里的敌机、炸弹与子弹，被照中的敌机受伤 +25%' },
-  dome: { name: '天穹裂', glyph: '裂', cd: 20, col: '#ff9a4a', desc: '向准星射出一枚巨型炮弹，在空中裂成 7 团连环空爆，冲击波清空附近的炸弹与子弹' },
-  spin: { name: '回旋', glyph: '旋', cd: 15, col: '#7af0ff', desc: '腾空回旋，子弹时间里向四周射出 18 枚追踪微型导弹，回旋中无敌' },
-};
-
-/** paint schemes: hull dark / mid / light / trim, then the two neon accents */
-const SKINS = {
-  dusk: { name: '暮霓', cost: 0, hull: [0x171b2e, 0x2a3358, 0x4a5890, 0x111424], a1: 0x19f0ff, a2: 0xff2fb4 },
-  crimson: { name: '赤霞', cost: 120, hull: [0x2a1216, 0x5a2228, 0x9a4a48, 0x1a0b0e], a1: 0xffb347, a2: 0xff3a3a },
-  aurora: { name: '极光', cost: 150, hull: [0x0f2420, 0x1d4a44, 0x3a8a7c, 0x0a1714], a1: 0x35ff9a, a2: 0xa46bff },
-  sakura: { name: '夜樱', cost: 160, hull: [0x26142a, 0x4a2852, 0x8a5a94, 0x170b1a], a1: 0xff8ad8, a2: 0xfff0fa },
-  gold: { name: '鎏金', cost: 220, hull: [0x2a2012, 0x5c4624, 0xb88c48, 0x18110a], a1: 0xffd27a, a2: 0xffffff },
-  ghost: { name: '幽影', cost: 260, hull: [0x0b0c11, 0x191b24, 0x353a4a, 0x06070a], a1: 0xe8f4ff, a2: 0x6ad0ff },
-};
-const SKIN_ORDER = ['dusk', 'crimson', 'aurora', 'sakura', 'gold', 'ghost'];
-
-/** weapons that can be bought as a run's free opening weapon (Lv1 before the first pick) */
-const STARTS = { missiles: 80, tesla: 100, rail: 120, gravity: 120, prism: 100, firework: 90, drones: 90, pulse: 80, ion: 150, barrage: 90 };
-const START_ORDER = Object.keys(STARTS);
-
-const cache = {};
-function palette(id) {
-  const s = SKINS[id] || SKINS.dusk;
-  if (!cache[id]) cache[id] = { hullDark: rgba(s.hull[0]), hullMid: rgba(s.hull[1]), hullLight: rgba(s.hull[2]), hullTrim: rgba(s.hull[3]), a1: rgba(s.a1), a2: rgba(s.a2) };
-  return cache[id];
-}
-
-return { TANKS, TANK_ORDER, SKILLS, SKINS, SKIN_ORDER, STARTS, START_ORDER, palette };
-})();
-
-// ---- sim/skills.js
-__M[17] = (() => {
-const { SKILLS } = __M[16];
-const { damageEnemy, splash } = __M[14];
-const { SH } = __M[4];
-
-const rr = (a, b) => a + (b - a) * Math.random();
-const TAU = Math.PI * 2;
-const LANCE_T = 5, SPIN_T = 0.95, SPIN_N = 18;
-
-/**
- * One signature skill per chassis (R / the skill button). Each is built from the game's existing
- * systems so it reads as part of the same world:
- *   烛龙 lance  — the searchlight becomes a burning lance (the Night cone, now dealing damage)
- *   天穹裂 dome — a giant shell that bursts into seven flak clouds (the cannon's own clouds, scaled up)
- *   回旋 spin   — a back-flip in bullet time spraying homing micro-missiles (the missile system)
- */
-function initSkill(t) {
-  const id = t.ty.skill;
-  t.sk = { id, cd: 3, max: SKILLS[id].cd, t: 0, tick: 0, shell: null, subs: [], ghosts: [], n: 0, gT: 0, dir: 1 };
-  t.spinA = 0;
-}
-
-function skillReady(t) { return !!t.sk && t.sk.cd <= 0 && t.sk.t <= 0 && !t.sk.shell && !t.dead; }
-
-function useSkill(w) {
-  const t = w.tank, s = t.sk;
-  if (!skillReady(t)) return false;
-  s.cd = s.max;
-  START[s.id](w, t, s);
-  w.fx.text(t.x, t.y + 175, SKILLS[s.id].name, SKILLS[s.id].col, 34, 1.4);
-  w.sfx('skill', t.x, { id: s.id });
-  return true;
-}
-
-function updateSkill(w, dt) {
-  const t = w.tank, s = t.sk;
-  if (!s) return;
-  s.cd = Math.max(0, s.cd - dt * (w.combo.odT > 0 ? 1.6 : 1));
-  UPDATE[s.id](w, t, s, dt);
-  for (const g of s.ghosts) g.life -= dt;
-  s.ghosts = s.ghosts.filter((g) => g.life > 0);
-}
-
-function drawSkill(w, L0, LA) {
-  const t = w.tank, s = t.sk;
-  if (s) DRAW[s.id](w, t, s, L0, LA);
-}
-
-function skillLights(w, out) {
-  const t = w.tank, s = t.sk;
-  if (!s) return;
-  if (s.id === 'lance' && s.t > 0 && !t.dead) {
-    const p = w.night.lamp(w), c = Math.cos(w.night.ang), sn = Math.sin(w.night.ang);
-    for (const d of [260, 700]) out.push({ x: p.x + c * d, y: p.y + sn * d, z: 70, r: 380, col: [1, 0.72, 0.4], i: 2.4 * lanceK(s) });
-  }
-  if (s.id === 'dome' && s.shell) out.push({ x: s.shell.x, y: s.shell.y, z: 60, r: 320, col: [1, 0.7, 0.35], i: 4 });
-}
-
-const lanceK = (s) => Math.max(0, Math.min(1, (LANCE_T - s.t) / 0.25, s.t / 0.4));
-
-// ---------------------------------------------------------------------------------------------
-const START = {
-  lance(w, t, s) {
-    s.t = LANCE_T; s.tick = 0;
-    const p = w.night.lamp(w);
-    w.fx.shock(p.x, p.y, 260, 0.05, 0.5);
-    w.fx.glow(p.x, p.y, 40, 0.3, [1, 0.85, 0.55], 4);
-    w.fx.pulse(0.05, 0.004, 0.02);
-    w.sfx('laserOn', t.x, {});
-  },
-  dome(w, t, s) {
-    const m = t.muzzle(), gy = w.terrain.heightAt(t.aimX);
-    const tx = t.aimX, ty = Math.max(t.aimY, gy + 200);
-    s.shell = { x0: m.x, y0: m.y, tx, ty, cx: (m.x + tx) / 2, cy: Math.max(m.y, ty) + 260 + Math.abs(tx - m.x) * 0.15, u: 0, T: 0.62, x: m.x, y: m.y, trail: [] };
-    w.fx.muzzle(m.x, m.y, t.barrelAng, 2.6);
-    w.fx.shock(m.x, m.y, 320, 0.06, 0.45);
-    t.recoil = 26; t.recoilV = 0; t.vx -= t.f * 260;
-    w.fx.addTrauma(0.55); w.fx.stop(5); w.fx.zoomPunch = Math.max(w.fx.zoomPunch, 0.6); w.fx.pulse(0.06, 0.005, 0.03);
-    w.sfx('cannon', m.x, { tier: 3 });
-  },
-  spin(w, t, s) {
-    s.t = SPIN_T; s.n = 0; s.gT = 0; s.dir = -t.f;
-    t.air = true; t.vy = Math.max(t.vy, 940); t.thrustT = 1.0; t.invuln = Math.max(t.invuln, 1.4);
-    w.fx.slow(0.6, 0.38);
-    w.fx.dust(t.x, t.y + 2, 30, 70, 300);
-    w.fx.ring(t.x, t.y + 30, 10, 220, 5, 0.5, [0.45, 0.9, 1], 3);
-    w.fx.addTrauma(0.3);
-    w.sfx('jump', t.x, {});
-  },
-};
-
-// ---------------------------------------------------------------------------------------------
-const UPDATE = {
-  lance(w, t, s, dt) {
-    if (s.t <= 0) return;
-    s.t -= dt;
-    if (t.dead) { s.t = 0; return; }
-    const N = w.night, p = N.lamp(w), fx = w.fx;
-    s.tick -= dt;
-    if (s.tick <= 0) {
-      s.tick = 0.1;
-      const dmg = 10 * (1 + 0.05 * Math.max(0, (w.wave.n || 1) - 1));
-      for (const e of w.enemies) {
-        if (e.state === 'dying' || e.dead || !N.inCone(w, e.x, e.y)) continue;
-        damageEnemy(w, e, dmg, e.x + rr(-8, 8), e.y + rr(-6, 6), { stop: 0, sparks: 6, color: [1, 0.75, 0.35], noOD: true });
-        e.spot = 0.6;
-        fx.glow(e.x, e.y, 26, 0.12, [1, 0.7, 0.35], 1.6);
-      }
-      // it also burns bombs and bullets out of the air
-      for (let i = w.bombs.length - 1; i >= 0; i--) {
-        const b = w.bombs[i];
-        if (!N.inCone(w, b.x, b.y)) continue;
-        fx.explosion(b.x, b.y, 0.6); w.bombs.splice(i, 1); w.score += 20;
-      }
-      for (let i = w.ebullets.length - 1; i >= 0; i--) {
-        const b = w.ebullets[i];
-        if (!N.inCone(w, b.x, b.y)) continue;
-        fx.sparks(b.x, b.y, 0, 1, 4, 200, [1, 0.75, 0.35]); w.ebullets.splice(i, 1);
-      }
-    }
-    // embers peel off the lance
-    const c = Math.cos(N.ang), sn = Math.sin(N.ang);
-    for (let i = 0; i < 2; i++) {
-      const d = rr(60, N.len * 0.9);
-      fx.ember(p.x + c * d + rr(-12, 12), p.y + sn * d + rr(-12, 12), rr(-30, 30), rr(-60, 20), 2.6, 0.7, [1, 0.6, 0.25]);
-    }
-    if (Math.random() < 0.3) w.sfx('laserHit', p.x + c * 300, {});
-  },
-  dome(w, t, s, dt) {
-    const fx = w.fx;
-    const sh = s.shell;
-    if (sh) {
-      sh.u += dt / sh.T;
-      const u = Math.min(1, sh.u), a = 1 - u;
-      const nx = a * a * sh.x0 + 2 * a * u * sh.cx + u * u * sh.tx, ny = a * a * sh.y0 + 2 * a * u * sh.cy + u * u * sh.ty;
-      sh.trail.push([sh.x, sh.y]); if (sh.trail.length > 14) sh.trail.shift();
-      sh.vx = (nx - sh.x) / Math.max(dt, 1e-4); sh.vy = (ny - sh.y) / Math.max(dt, 1e-4);
-      sh.x = nx; sh.y = ny;
-      fx.fire(sh.x, sh.y, -sh.vx * 0.05, -sh.vy * 0.05, 18, 0.25);
-      fx.smoke(sh.x, sh.y, -sh.vx * 0.04, -sh.vy * 0.04 + 20, 14, 1.4, true, [0.22, 0.16, 0.2]);
-      if (sh.u >= 1) detonate(w, t, s);
-    }
-    for (const b of s.subs) {
-      b.t -= dt;
-      if (b.t <= 0 && !b.done) { b.done = true; subBurst(w, t, b.x, b.y); }
-    }
-    s.subs = s.subs.filter((b) => !b.done);
-  },
-  spin(w, t, s, dt) {
-    if (s.t <= 0) { t.spinA = 0; return; }
-    s.t -= dt;
-    const prog = Math.min(1, 1 - s.t / SPIN_T);
-    t.spinA = prog * TAU * s.dir;
-    // afterimages
-    s.gT -= dt;
-    if (s.gT <= 0) { s.gT = 0.035; s.ghosts.push({ x: t.x, y: t.y, a: t.ang + t.spinA, f: t.f, life: 0.32, max: 0.32 }); }
-    // missiles leave the turret roof in a ring as it comes round
-    const cands = w.enemies.filter((e) => e.state !== 'dying' && !e.dead && Math.abs(e.x - w.camera.x) < w.camera.halfW * 1.2);
-    while (s.n < SPIN_N && prog >= s.n / SPIN_N) {
-      const a = t.ang + t.spinA + Math.PI / 2 + rr(-0.12, 0.12), top = t.T(0, 62);
-      const tgt = cands.length ? cands[s.n % cands.length] : null;
-      w.missiles.push({ x: top.x, y: top.y, vx: Math.cos(a) * 520, vy: Math.sin(a) * 520, t: 0, target: tgt, rot: a, speed: 520, smokeT: 0, dmg: 48, sr: 58 });
-      w.fx.glow(top.x, top.y, 18, 0.08, [0.6, 0.9, 1], 2.4);
-      if (s.n % 3 === 0) w.sfx('missile', t.x, {});
-      s.n++;
-    }
-    if (s.t <= 0) { t.spinA = 0; w.fx.ring(t.x, t.y + 40, 10, 160, 4, 0.4, [0.45, 0.9, 1], 2.4); }
-  },
-};
-
-function detonate(w, t, s) {
-  const fx = w.fx, sh = s.shell, x = sh.tx, y = sh.ty;
-  s.shell = null;
-  fx.shock(x, y, 760, 0.1, 0.9);
-  fx.light(x, y, 300, 1400, [1, 0.7, 0.38], 4.5, 0.6);
-  fx.ring(x, y, 20, 540, 7, 0.7, [1, 0.7, 0.36], 2.2);
-  fx.ring(x, y, 10, 320, 3.5, 0.5, [1, 0.92, 0.75], 2.0);
-  fx.glow(x, y, 120, 0.22, [1, 0.72, 0.42], 1.4);
-  fx.explosion(x, y, 1.4);
-  fx.addTrauma(0.8); fx.stop(7); fx.slow(0.45, 0.35); fx.pulse(0.1, 0.008, 0.03);
-  w.sfx('explosion', x, { size: 3 });
-  // the blast wave clears the air around it
-  for (let i = w.bombs.length - 1; i >= 0; i--) { const b = w.bombs[i]; if (Math.hypot(b.x - x, b.y - y) < 470) { fx.explosion(b.x, b.y, 0.6); w.bombs.splice(i, 1); w.score += 20; } }
-  for (let i = w.ebullets.length - 1; i >= 0; i--) { const b = w.ebullets[i]; if (Math.hypot(b.x - x, b.y - y) < 470) { fx.sparks(b.x, b.y, 0, 1, 3, 200, [1, 0.8, 0.5]); w.ebullets.splice(i, 1); } }
-  s.subs = [{ x, y, t: 0.02 }];
-  const a0 = rr(0, TAU);
-  for (let k = 0; k < 6; k++) {
-    const a = a0 + k * TAU / 6;
-    s.subs.push({ x: x + Math.cos(a) * 175, y: y + Math.sin(a) * 145, t: 0.08 + k * 0.065 });
-  }
-}
-
-function subBurst(w, t, x, y) {
-  const fx = w.fx, R = 125, mult = (1 + 0.18 * (w.arms.lv('cannon') - 1)) * (t.ty.cannon || 1);
-  fx.flakBurst(x, y, R, 3, false, 0.42);
-  splash(w, x, y, R, 130 * mult, { color: [1, 0.7, 0.35] });
-  const cl = { x, y, R: R * 0.85, age: 0, life: 5.5, dps: 38 * mult, tick: 0.2, puffs: [], plasma: false, tier: 3 };
-  for (let i = 0; i < 11; i++) {
-    const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * cl.R * 0.78;
-    cl.puffs.push({ ox: Math.cos(a) * r, oy: Math.sin(a) * r * 0.85, r: cl.R * (0.34 + Math.random() * 0.26), rot: Math.random() * TAU, seed: Math.random() * 7, spin: (Math.random() - 0.5) * 0.3 });
-  }
-  w.clouds.push(cl);
-  fx.addTrauma(0.18);
-  w.sfx('flak', x, { tier: 3 });
-}
-
-// ---------------------------------------------------------------------------------------------
-const DRAW = {
-  lance(w, t, s, L0, LA) {
-    if (s.t <= 0 || t.dead) return;
-    const N = w.night, p = N.lamp(w), k = lanceK(s), fl = 0.85 + 0.15 * Math.random();
-    const c = Math.cos(N.ang), sn = Math.sin(N.ang), L = N.len;
-    const ex = p.x + c * L, ey = p.y + sn * L;
-    // a gold cone over the searchlight's, then the white-hot core
-    const hw = Math.tan(0.13) * L, rot = Math.atan2(-sn, -c) - Math.PI / 2;
-    LA.push(p.x + c * L / 2, p.y + sn * L / 2, hw, L / 2, rot, 0, SH.TRI, 50, 1, 0.6, 0.25, 1, 0.16 * k, 3, 0, 0);
-    LA.glowLine(p.x, p.y, ex, ey, 10, 40, [1, 0.5, 0.18, 1], 0.5 * k * fl);
-    LA.glowLine(p.x, p.y, ex, ey, 2.6, 10, [1, 0.93, 0.72, 1], 2.6 * k * fl);
-    LA.glowDot(p.x + c * 6, p.y + sn * 6, 10, 30, [1, 0.85, 0.6, 1], 4 * k);
-  },
-  dome(w, t, s, L0, LA) {
-    const sh = s.shell;
-    if (!sh) return;
-    const tr = sh.trail;
-    for (let i = 1; i < tr.length; i++) LA.glowLine(tr[i - 1][0], tr[i - 1][1], tr[i][0], tr[i][1], 4 * i / tr.length, 12, [1, 0.55, 0.2, 1], 1.4 * i / tr.length);
-    const a = Math.atan2(sh.vy || 0, sh.vx || 1);
-    L0.rbox(sh.x, sh.y, 16, 7, a, 6, [0.3, 0.26, 0.3, 1], 3, 0, 0);
-    LA.glowDot(sh.x, sh.y, 14, 46, [1, 0.72, 0.35, 1], 4.2);
-    // aim marker where it will split
-    const pulse = 0.6 + 0.4 * Math.sin(w.time * 30);
-    LA.push(sh.tx, sh.ty, 175, 2, 0, 0, SH.RING, 4, 1, 0.6, 0.3, 1, 0.9 * pulse, 3, 0, 0);
-  },
-  spin(w, t, s, L0, LA) {
-    const col = t.pal.a1;
-    for (const g of s.ghosts) {
-      const f = g.life / g.max;
-      LA.glow(g.x - Math.sin(g.a) * 40, g.y + Math.cos(g.a) * 40, 58, 22, g.a, 10, SH.RBOX, 14, col, 0.7 * f * f);
-    }
-  },
-};
-
-return { initSkill, skillReady, useSkill, updateSkill, drawSkill, skillLights };
-})();
-
-// ---- sim/tank.js
-__M[11] = (() => {
-const { clamp, damp, wrapPi, approach } = __M[7];
-const { C } = __M[12];
-const { SH } = __M[4];
-const { GRAV, TIER, solveBallistic, fireShell } = __M[13];
-const { TANKS, palette } = __M[16];
-const { initSkill, updateSkill, useSkill } = __M[17];
-
-const SC = 1.25;
-const THRESH = [0.22, 0.7, 1.3];
-const MAX_CHARGE = 1.7;
-const BARREL_LEN = 74;
-
-class Tank {
-  constructor(w) { this.reset(w); }
-  reset(w) {
-    const T = w.terrain;
-    this.x = T.W / 2 - 520; this.y = T.heightAt(this.x);
-    this.vx = 0; this.vy = 0; this.air = false;
-    this.ang = 0; this.f = 1;
-    this.barrelAng = 0.15; this.aimX = this.x + 300; this.aimY = this.y + 100;
-    this.recoil = 0; this.recoilV = 0;
-    // chassis + paint chosen in the hangar
-    this.type = TANKS[w.tankType] ? w.tankType : 'warden'; this.ty = TANKS[this.type]; this.pal = palette(w.tankSkin);
-    this.barLen = this.type === 'swift' ? 84 : this.type === 'anvil' ? 70 : BARREL_LEN;
-    this.canDbl = false;
-    initSkill(this);
-    this.hp = this.ty.hp; this.hpMax = this.ty.hp; this.recent = 0; this.invuln = 0; this.hitFlash = 0; this.lastHurt = -10;
-    this.charging = false; this.charge = 0; this.tier = 0; this.prevFire = false; this.cd = 0;
-    this.mgCd = 0; this.heat = 0; this.overheat = false; this.mgShots = 0;
-    this.missileCd = 0;
-    this.odo = 0; this.wob = 0; this.wobV = 0; this.exhaust = 0; this.thrustT = 0;
-    this.wheelDy = [0, 0, 0, 0, 0];
-    this.dead = false; this.deadT = 0; this.tilt = 0;
-    this.chargeSparkT = 0; this.engine = 0; this.slopeCur = 0;
-  }
-  // ---- geometry helpers --------------------------------------------------------------
-  T(lx, ly) {
-    const a = this.ang + (this.spinA || 0), c = Math.cos(a), s = Math.sin(a);
-    const X = this.f * lx * SC, Y = ly * SC;
-    return { x: this.x + c * X - s * Y, y: this.y + s * X + c * Y };
-  }
-  pivot() { return this.T(14, 53); }
-  muzzle() {
-    const p = this.pivot();
-    return { x: p.x + Math.cos(this.barrelAng) * (this.barLen * SC * 0.92), y: p.y + Math.sin(this.barrelAng) * (this.barLen * SC * 0.92) };
-  }
-  mgPos() { return this.T(6, 66); }
-
-  // ---- simulation ----------------------------------------------------------------------
-  update(w, dt, inp) {
-    const T = w.terrain, fx = w.fx;
-    if (this.dead) { this.deadT += dt; return; }
-    this.cd = Math.max(0, this.cd - dt);
-    this.invuln = Math.max(0, this.invuln - dt);
-    this.recent = Math.max(0, this.recent - 22 * dt);
-    this.hitFlash = Math.max(0, this.hitFlash - dt * 5);
-    this.missileCd = Math.max(0, this.missileCd - dt);
-    this.mgCd = Math.max(0, this.mgCd - dt);
-    this.heat = Math.max(0, this.heat - dt * (this.overheat ? 0.35 : 0.55));
-    if (this.overheat && this.heat < 0.35) this.overheat = false;
-    // slow regen when not hurt recently
-    if (w.time - this.lastHurt > 6 && this.hp < this.hpMax) this.hp = Math.min(this.hpMax, this.hp + 3 * dt);
-
-    // ---- driving ----
-    const dir = inp.axis;
-    const od = w.combo.odT > 0;
-    const ty = this.ty;
-    let maxV = ty.speed * (this.charging && this.charge > 0.2 ? 0.7 : 1);
-    const sl = T.slopeAt(this.x);
-    this.slopeCur = damp(this.slopeCur, sl, 8, dt);
-    if (dir) maxV *= (1 - 0.3 * clamp(this.slopeCur * dir, 0, 1)) * Math.min(1, 0.35 + Math.abs(dir));
-    const wet = w.weather ? w.weather.rain : 0; // wet ground: slower to grip, long slides
-    if (Math.abs(dir) > 0.05) this.vx += dir * ty.accel * (1 - 0.4 * wet) * dt; else this.vx = approach(this.vx, 0, ty.accel * 0.82 * (1 - 0.7 * wet) * dt);
-    this.vx = clamp(this.vx, -maxV, maxV);
-    this.x = clamp(this.x + this.vx * dt, 170, T.W - 170);
-    this.odo += this.vx * dt * (this.f > 0 ? 1 : -1);
-    this.engine = damp(this.engine, Math.min(1.3, Math.abs(this.vx) / 340), 6, dt);
-
-    const hF = T.heightAt(this.x + 38 * SC * 0.95), hB = T.heightAt(this.x - 38 * SC * 0.95), hM = T.heightAt(this.x);
-    const gy = (hF + hB + hM * 2) / 4;
-    const tAng = Math.atan2(hF - hB, 76 * SC * 0.95);
-    this.ang = damp(this.ang, tAng, 12, dt);
-    for (let i = 0; i < 5; i++) {
-      const wx = this.x + (i - 2) * 19 * SC * this.f * 0.98;
-      const off = clamp(T.heightAt(wx) - (gy + Math.sin(tAng) * (i - 2) * 19 * SC * this.f), -7, 7);
-      this.wheelDy[i] = damp(this.wheelDy[i], off, 18, dt);
-    }
-    if (!this.air) {
-      const prev = this.y;
-      this.y = damp(this.y, gy, 26, dt);
-      // dust when moving
-      if (Math.abs(this.vx) > 60 && Math.random() < 0.5) {
-        fx.dust(this.x - Math.sign(this.vx) * 46 * SC, this.y + 2, 1, 8, 40);
-      }
-    } else {
-      this.vy -= 1000 * dt; this.y += this.vy * dt;
-      this.thrustT -= dt;
-      if (this.thrustT > 0) {
-        for (const lx of [-28, 28]) {
-          const p = this.T(lx, 4);
-          fx.fire(p.x, p.y, (Math.random() - 0.5) * 60, -260 - Math.random() * 120, 12 + Math.random() * 8, 0.22);
-          if (Math.random() < 0.5) fx.ember(p.x, p.y, (Math.random() - 0.5) * 200, -300 * Math.random(), 2.5, 0.5, [0.5, 0.9, 1.0]);
-        }
-        w.fx.light(this.x, this.y, 30, 150, [0.4, 0.8, 1], 3.0, 0.06);
-      }
-      if (this.y <= gy && this.vy <= 0) {
-        this.air = false; this.y = gy; this.spinA = 0;
-        fx.dust(this.x, this.y + 2, 28, 60, 260);
-        fx.shock(this.x, this.y + 10, 120, 0.012, 0.3);
-        fx.addTrauma(0.16);
-        w.sfx('land', this.x, {});
-      }
-    }
-    if (inp.jump && !this.air) {
-      this.air = true; this.vy = ty.jump; this.thrustT = 0.7; this.canDbl = ty.dbl;
-      fx.dust(this.x, this.y + 2, 20, 50, 220);
-      fx.addTrauma(0.1);
-      w.sfx('jump', this.x, {});
-    } else if (inp.jump && this.air && this.canDbl) {
-      // 雨燕: a second burst of the lift jets in mid-air
-      this.canDbl = false; this.vy = Math.max(this.vy + ty.jump * 0.35, ty.jump * 0.85); // always a felt kick, even right after take-off this.thrustT = 0.55;
-      fx.ring(this.x, this.y + 6, 8, 120, 3, 0.35, [0.45, 0.9, 1], 2.6);
-      fx.shock(this.x, this.y, 140, 0.02, 0.3);
-      w.sfx('jump', this.x, {});
-    }
-
-    // ---- aiming ----
-    const aim = w.camera.screenToWorld(inp.aimX, inp.aimY);
-    this.aimX = aim.x; this.aimY = aim.y;
-    if (this.f > 0 && aim.x < this.x - 26) this.f = -1;
-    else if (this.f < 0 && aim.x > this.x + 26) this.f = 1;
-    const P = this.pivot();
-    const wantSpeed = this.charging && this.charge >= THRESH[0] ? TIER[1].speed : TIER[0].speed;
-    const sol = solveBallistic(Math.abs(aim.x - P.x), aim.y - P.y, wantSpeed, GRAV);
-    const targetAng = this.f > 0 ? sol.th : Math.PI - sol.th;
-    this.barrelAng += wrapPi(targetAng - this.barrelAng) * Math.min(1, dt * 26);
-    this.tof = sol.tof;
-    // recoil spring
-    this.recoilV += (-this.recoil * 340 - this.recoilV * 22) * dt;
-    this.recoil += this.recoilV * dt;
-    this.wobV += (-this.wob * 220 - this.wobV * 6 - this.vx * 0.25) * dt;
-    this.wob += this.wobV * dt;
-
-    // ---- main cannon: hold = charge, release = fire ----
-    const fireHeld = inp.fire && !this.overheatLock;
-    if (fireHeld && !this.prevFire && this.cd <= 0) { this.charging = true; this.charge = 0; this.tier = 0; }
-    if (this.charging) {
-      if (fireHeld) {
-        this.charge = Math.min(MAX_CHARGE, this.charge + dt * (w.combo.odT > 0 ? 1.4 : 1));
-        let t = this.charge >= THRESH[2] ? 3 : this.charge >= THRESH[1] ? 2 : this.charge >= THRESH[0] ? 1 : 0;
-        if (t > this.tier) {
-          this.tier = t;
-          const m = this.muzzle();
-          fx.glow(m.x, m.y, 26 + t * 8, 0.14, [0.5, 0.9, 1.0], 3.5);
-          fx.ring(m.x, m.y, 6, 60 + t * 20, 2.5, 0.25, [0.5, 0.9, 1.0], 3.0);
-          fx.addTrauma(0.05 + t * 0.03);
-          w.sfx('chargeTier', this.x, { tier: t });
-        }
-        // sparks streaming into the muzzle
-        if (this.charge > 0.12) {
-          this.chargeSparkT -= dt;
-          if (this.chargeSparkT <= 0) {
-            this.chargeSparkT = 0.016;
-            const m = this.muzzle();
-            const a = Math.random() * 6.283, r = 40 + Math.random() * 40 + this.tier * 14;
-            fx.ember(m.x + Math.cos(a) * r, m.y + Math.sin(a) * r, -Math.cos(a) * r / 0.22, -Math.sin(a) * r / 0.22, 2.6, 0.22, this.tier >= 3 ? [1, 0.4, 0.9] : [0.5, 0.9, 1]);
-          }
-        }
-        if (this.tier >= 3) fx.addTrauma(0.004); // gentle rumble while overcharged
-      } else {
-        // release
-        this.charging = false;
-        const tier = this.tier;
-        fireShell(w, this, tier, this.tof);
-        const T = TIER[tier];
-        this.recoil = 12 * T.power; this.recoilV = 0;
-        this.vx -= this.f * (70 + tier * 55);
-        this.cd = (0.28 + tier * 0.06) / (1 + 0.08 * (w.arms.lv('cannon') - 1));
-        this.charge = 0;
-      }
-    }
-    this.prevFire = inp.fire;
-
-    // ---- coax machine gun ----
-    if (inp.mg && this.mgCd <= 0 && !this.overheat) {
-      this.mgCd = 0.07;
-      const g = this.mgPos();
-      const a = Math.atan2(aim.y - g.y, aim.x - g.x) + (Math.random() - 0.5) * 0.06;
-      const od2 = w.combo.odT > 0;
-      w.tracers.push({ x: g.x + Math.cos(a) * 20, y: g.y + Math.sin(a) * 20, vx: Math.cos(a) * 1500, vy: Math.sin(a) * 1500, life: 0.7, dmg: 4.2 * (1 + 0.22 * (w.arms.lv('mg') - 1)), od: od2 });
-      fx.sparks(g.x + Math.cos(a) * 22, g.y + Math.sin(a) * 22, Math.cos(a), Math.sin(a), 3, 600, [1, 0.8, 0.4], 0.35);
-      fx.glow(g.x + Math.cos(a) * 18, g.y + Math.sin(a) * 18, 14, 0.05, [1, 0.85, 0.5], 4);
-      fx.light(g.x, g.y, 40, 110, [1, 0.8, 0.5], 2.6, 0.05);
-      fx.casing(g.x, g.y, -this.f * (60 + Math.random() * 80), 150 + Math.random() * 120);
-      fx.addTrauma(0.012);
-      this.heat += od2 ? 0.01 : 0.032 * (1 - 0.08 * (w.arms.lv('mg') - 1));
-      this.mgShots++;
-      if (this.mgShots % 2 === 0) w.sfx('mg', this.x, {});
-      if (this.heat >= 1) { this.overheat = true; w.sfx('overheat', this.x, {}); }
-    }
-    if (this.heat > 0.6 && Math.random() < 0.35) {
-      const g = this.mgPos();
-      fx.smoke(g.x, g.y + 4, this.f * 10, 50, 5, 0.9, false, [0.5, 0.5, 0.55]);
-    }
-    // ---- missiles / overdrive ----
-    if (inp.missile && w.arms.by.missiles && w.enemies.length && this.missileCd <= 0) { this.missileCd = 3; w.arms.by.missiles.cd = 0; }
-    if (inp.overdrive && w.combo.meter >= 100 && w.combo.odT <= 0) w.startOverdrive();
-    if (inp.skill) useSkill(w);
-    updateSkill(w, dt);
-
-    // ---- exhaust ----
-    this.exhaust -= dt;
-    if (this.exhaust <= 0) {
-      this.exhaust = 0.05 - this.engine * 0.025;
-      const p = this.T(-52, 32);
-      fx.smoke(p.x, p.y, -this.f * 20 - this.vx * 0.2, 40 + Math.random() * 30, 5 + this.engine * 4, 0.9, false, [0.2, 0.17, 0.25]);
-    }
-  }
-
-  die(w) {
-    if (this.dead) return;
-    this.dead = true; this.hp = 0;
-    const fx = w.fx;
-    fx.explosion(this.x, this.y + 40, 2.2, { trauma: 0.4 });
-    fx.explosion(this.x + 30, this.y + 60, 1.4);
-    fx.debrisBurst(this.x, this.y + 40, 40, 700, C.hullMid);
-    fx.stop(10); fx.slow(1.2, 0.2);
-    fx.pulse(0.3, 0.01, 0.2);
-    w.sfx('explosion', this.x, { size: 2.2 });
-    w.onTankDead();
-  }
-
-  // ---- rendering -------------------------------------------------------------------------
-  draw(w, L0, LA) {
-    if (this.dead) return;
-    const S = SC, f = this.f, th = this.ang + (this.spinA || 0), P0 = this.pal, ty = this.type;
-    const fl = this.hitFlash * 0.8 + (this.invuln > 0 ? 0.15 : 0);
-    const part = (lx, ly, hw, hh, rot, rad, col, bevel = 3.5, emis = 0, mat = 0) => {
-      const p = this.T(lx, ly);
-      L0.rbox(p.x, p.y, hw * S, hh * S, th + rot * f, rad * S, col, bevel * S * 0.8, emis, mat, fl);
-    };
-    // ground shadow
-    L0.blob(this.x, w.terrain.heightAt(this.x) + 2, 58 * S, 7 * S, [0, 0, 0, 0.55], 10);
-    // tracks + wheels
-    part(0, 11, 52, 11, 0, 11, C.track, 5);
-    for (let i = 0; i < 14; i++) {
-      const lx = ((i * 7.5 + this.odo / S) % 105 + 105) % 105 - 52.5;
-      const p1 = this.T(lx, 22), p2 = this.T(lx, 0.5);
-      L0.rbox(p1.x, p1.y, 2.6 * S, 1.6 * S, th, 0.8 * S, C.tread, 1.2);
-      L0.rbox(p2.x, p2.y, 2.6 * S, 1.6 * S, th, 0.8 * S, C.tread, 1.2);
-    }
-    for (let i = 0; i < 5; i++) {
-      const lx = (i - 2) * 19, dy = this.wheelDy[i] / S;
-      const p = this.T(lx, 11 + dy * 0.6);
-      L0.circle(p.x, p.y, 8.2 * S, C.wheel, 4 * S * 0.8, 0, 0, fl);
-      const a = this.odo / (8 * S) + i;
-      const q = this.T(lx + Math.cos(a) * 4.2, 11 + dy * 0.6 + Math.sin(a) * 4.2);
-      L0.circle(q.x, q.y, 1.6 * S, P0.hullLight, 1.2, 0.0, 0, 0);
-    }
-    for (const lx of [-50, 50]) {
-      const p = this.T(lx, 11);
-      L0.circle(p.x, p.y, 9.5 * S, C.wheel, 4 * S * 0.8, 0, 0, fl);
-      L0.circle(p.x, p.y, 3.2 * S, P0.hullDark, 2, 0, 0, 0);
-    }
-    // underglow
-    const ug = this.T(0, 3);
-    LA.glow(ug.x, ug.y, 50 * S, 1.6 * S, th, 1.6 * S, SH.RBOX, 7, P0.a1, 0.7 + this.engine * 0.5);
-    LA.glow(ug.x, ug.y - 3, 38 * S, 1.2 * S, th, 1.2 * S, SH.RBOX, 9, P0.a2, 0.4);
-
-    // 雨燕: speed streak behind the hull at full tilt
-    if (ty === 'swift' && Math.abs(this.vx) > 260) {
-      const k = Math.min(1, (Math.abs(this.vx) - 260) / 200), back = -Math.sign(this.vx);
-      const p = this.T(0, 30);
-      LA.glow(p.x + back * 70 * S, p.y, 60 * S, 12 * S, th, 6, SH.RBOX, 18, P0.a1, 0.35 * k);
-    }
-    // 铁砧: a second layer of side armour, riveted
-    if (ty === 'anvil') {
-      part(0, 26, 54, 8, 0, 3, P0.hullDark, 3.5);
-      for (let i = 0; i < 7; i++) { const p = this.T(-45 + i * 15, 28); L0.circle(p.x, p.y, 1.5 * S, P0.hullLight, 1, 0, 0, fl); }
-    }
-    // skirt + hull
-    part(0, 20, 48, 4.5, 0, 3, P0.hullTrim, 3);
-    const hp = this.T(0, 35);
-    L0.trap(hp.x, hp.y, 46 * S, 9 * S, 33 * S, th, 3 * S, P0.hullMid, 5 * S, 0, 0, fl);
-    part(0, 27, 47, 4, 0, 3, P0.hullDark, 3);
-    // front glacis plate + rear plate
-    const gp = this.T(41, 33);
-    L0.rbox(gp.x, gp.y, 12 * S, 4.2 * S, th + f * -0.55, 2.5 * S, P0.hullLight, 3 * S, 0, 0, fl);
-    const rp = this.T(-41, 33);
-    L0.rbox(rp.x, rp.y, 9 * S, 4 * S, th + f * 0.8, 2.5 * S, P0.hullDark, 3 * S, 0, 0, fl);
-    // neon trim
-    part(0, 22.5, 46, 0.9, 0, 0.9, P0.a1, 1, 2.6, 0);
-    part(-2, 42.5, 28, 0.8, 0, 0.8, P0.a2, 1, 2.3, 0);
-    // reactive armour tiles (the light chassis goes without)
-    if (ty !== 'swift') for (let i = 0; i < 3; i++) part(30 + i * 5.5, 36.5 - i * 2.1, 2.2, 2.2, -0.55, 0.6, i === 1 ? C.amber : P0.hullDark, 1.5, i === 1 ? 0.5 : 0);
-    if (ty === 'swift') {
-      // swept tail fin, spoiler and the side lift pods that make the double jump
-      const fp = this.T(-38, 49);
-      L0.tri(fp.x, fp.y, 7 * S, 9 * S, th + f * 0.35, 1.5 * S, P0.hullLight, f * 0.6, 2.5, 0, 0, fl);
-      part(-34, 56, 11, 1.5, 0.1, 1, P0.hullDark, 1.5);
-      for (const lx of [-24, 24]) { const p = this.T(lx, 31); L0.circle(p.x, p.y, 5 * S, P0.hullDark, 3, 0, 0, fl); LA.glowDot(p.x, p.y, 2.5 * S, 8, P0.a1, 1.2 + this.engine); }
-    }
-
-    // barrel (behind the turret mantlet)
-    const P = this.pivot();
-    const ba = this.barrelAng, bc = Math.cos(ba), bs = Math.sin(ba);
-    const rec = this.recoil * S;
-    const bl = this.barLen * S * 0.5, bth = ty === 'anvil' ? 4.4 : ty === 'swift' ? 2.7 : 3.6;
-    const bcx = P.x + bc * (bl - rec), bcy = P.y + bs * (bl - rec);
-    if (ty === 'anvil') {
-      // twin barrels: the second one sits just above, recoiling a beat later
-      const ox = -bs * 9.5 * S, oy = bc * 9.5 * S, r2 = rec * 0.6;
-      L0.rbox(bcx + ox + bc * r2 * 0.4, bcy + oy + bs * r2 * 0.4, bl * 0.96, bth * S, ba, 3.4 * S, P0.hullTrim, 3 * S, 0, 0, fl);
-      L0.rbox(P.x + ox + bc * (bl * 1.92 - rec * 0.3), P.y + oy + bs * (bl * 1.92 - rec * 0.3), 8 * S, 6 * S, ba, 2 * S, P0.hullMid, 3 * S, 0, 0, fl);
-    }
-    L0.rbox(bcx, bcy, bl, bth * S, ba, 3.4 * S, P0.hullDark, 3 * S, 0, 0, fl);
-    L0.rbox(P.x + bc * (bl * 0.42 - rec), P.y + bs * (bl * 0.42 - rec), 11 * S, 5.2 * S, ba, 3 * S, P0.hullMid, 4 * S * 0.8, 0, 0, fl);
-    const mb = { x: P.x + bc * (bl * 2 - 2 * S - rec * 0.6), y: P.y + bs * (bl * 2 - 2 * S - rec * 0.6) };
-    L0.rbox(mb.x, mb.y, (ty === 'anvil' ? 9 : 6.5) * S, (ty === 'anvil' ? 7 : ty === 'swift' ? 4 : 5.5) * S, ba, 2 * S, P0.hullLight, 3 * S, 0, 0, fl);
-    if (ty === 'swift') for (const d of [0.55, 1.1]) { const q = { x: P.x + bc * (bl * d - rec), y: P.y + bs * (bl * d - rec) }; LA.glowDot(q.x, q.y, 2, 6, P0.a1, 1.4); }
-    // charge glow at muzzle
-    if (this.charging && this.charge > 0.1) {
-      const k = Math.min(1, this.charge / THRESH[2]);
-      const col = this.tier >= 3 ? [1, 0.35, 0.85, 1] : [0.45, 0.9, 1, 1];
-      LA.glowDot(mb.x + bc * 8, mb.y + bs * 8, 6 + this.tier * 3, 14 + this.tier * 6, col, 1.5 + k * 3);
-      LA.glowLine(P.x + bc * 6, P.y + bs * 6, mb.x, mb.y, 1.2, 5, col, 0.8 + k * 1.6);
-    }
-    // overheated barrel glow
-    if (this.heat > 0.5) {
-      const g = this.mgPos();
-      LA.glowDot(g.x, g.y, 5, 10, [1, 0.35, 0.1, 1], (this.heat - 0.5) * 6);
-    }
-
-    // turret
-    part(4, 44, 20, 3.5, 0, 2, P0.hullTrim, 2.5);
-    const tp = this.T(4, 53);
-    const tw = ty === 'anvil' ? 29 : ty === 'swift' ? 21 : 24;
-    L0.trap(tp.x, tp.y, tw * S, (ty === 'swift' ? 8 : 9.5) * S, tw * 0.71 * S, th, 4 * S, P0.hullMid, 5 * S, 0, 0, fl);
-    if (ty === 'anvil') {
-      part(-25, 50, 8, 6.5, 0, 2, P0.hullLight, 3); // ammo bin
-      for (const lx of [-46, -40]) { const p = this.T(lx, 48); L0.rbox(p.x, p.y, 2.2 * S, 9 * S, th, 1 * S, C.steel, 1.5, 0, 0, fl); const q = this.T(lx, 58); LA.glowDot(q.x, q.y, 2, 7, [1, 0.4, 0.15, 1], 0.6 + this.engine * 1.4); }
-    }
-    part(-16, 52, 10, 7, 0, 4, P0.hullDark, 4);
-    part(18, 53, 5, 7.5, 0, 3, P0.hullLight, 3);
-    part(8, 59.5, 14, 1, 0, 1, P0.a1, 1, 2.2, 0);
-    // cupola + visor
-    const cp = this.T(-6, 63);
-    L0.circle(cp.x, cp.y, 6.5 * S, P0.hullDark, 4 * S * 0.8, 0, 0, fl);
-    part(-4, 63.6, 3.6, 1.2, 0, 0.8, P0.a1, 1, 3.2, 2);
-    // roof MG
-    const g = this.mgPos();
-    const mga = Math.atan2(this.aimY - g.y, this.aimX - g.x);
-    L0.rbox(g.x + Math.cos(mga) * 9 * S, g.y + Math.sin(mga) * 9 * S, 10 * S, 1.9 * S, mga, 1.2 * S, C.steel, 2, 0, 0, fl);
-    L0.rbox(g.x, g.y - 2 * S, 3.2 * S, 2.4 * S, th, 1 * S, P0.hullDark, 2, 0, 0, fl);
-    // antenna with blinking tip
-    const ab = this.T(-30, 44);
-    const aa = th + this.wob * 0.02 + f * 0.12;
-    const alen = 20 * S;
-    L0.rbox(ab.x - Math.sin(aa) * alen * 0.0 + Math.sin(aa) * -alen, ab.y + Math.cos(aa) * alen, 0.7 * S, alen, aa, 0.6, C.steel, 1);
-    const tipx = ab.x - Math.sin(aa) * 2 * alen, tipy = ab.y + Math.cos(aa) * 2 * alen;
-    const blink = (Math.floor(w.time * 1.6) % 2) ? 1 : 0.2;
-    LA.glowDot(tipx, tipy, 1.6, 5, C.red, 2.5 * blink);
-    // engine exhaust glow
-    const ex = this.T(-52, 32);
-    LA.glowDot(ex.x, ex.y, 3, 8, [1, 0.35, 0.1, 1], 0.4 + this.engine * 1.2);
-    // thrusters while airborne
-    if (this.thrustT > 0) {
-      for (const lx of [-28, 28]) { const p = this.T(lx, 2); LA.glowDot(p.x, p.y, 7, 18, [0.4, 0.8, 1, 1], 3.2); }
-    }
-  }
-}
-
-return { SC, THRESH, Tank };
-})();
-
-// ---- sim/fx.js
-__M[18] = (() => {
-const { PT } = __M[5];
-const { noise1, clamp } = __M[7];
-const { C } = __M[12];
-const { SH } = __M[4];
-
-const rr = (a, b) => a + (b - a) * Math.random();
-const TAU = Math.PI * 2;
-
-/**
- * Juice manager: trauma-based screen shake, hit-stop, slow-motion, dynamic lights, shockwaves,
- * transient glows and all the particle "recipes" (explosions, muzzle flash, sparks, smoke...).
- */
-class Fx {
-  constructor(particles, settings) {
-    this.P = particles;
-    this.set = settings;
-    this.trauma = 0; this.hitstop = 0;
-    this.slowT = 0; this.slowScale = 1; this.slowCur = 1;
-    this.lights = []; this.shocks = []; this.lenses = new Map(); this.glows = []; this.rings = []; this.texts = [];
-    this.flash = 0; this.exposure = 0; this.ca = 0; this.zoomPunch = 0; this.t = 0;
-    this.hurt = 0; this.auto = 1;
-  }
-  get k() { return this.set.fx * this.auto; }
-
-  // ---- feel primitives ------------------------------------------------------------------
-  addTrauma(v) { this.trauma = Math.min(1, this.trauma + v * this.set.shake); }
-  stop(frames) { this.hitstop = Math.max(this.hitstop, frames / 60); }
-  slow(duration, scale) { this.slowT = Math.max(this.slowT, duration); this.slowScale = Math.min(this.slowScale, scale); }
-  pulse(exposure, ca, flash = 0) {
-    const f = this.set.reduceFlash ? 0.25 : 1;
-    this.exposure = Math.min(0.16, this.exposure + exposure * f);
-    this.ca = Math.min(0.012, this.ca + ca * (this.set.reduceFlash ? 0.5 : 1));
-    this.flash = Math.min(0.1, this.flash + flash * f);
-  }
-  light(x, y, z, radius, col, intensity, life, pow = 2) {
-    if (this.lights.length > 40) this.lights.shift();
-    this.lights.push({ x, y, z, r: radius, col, i: intensity, life, max: life, pow });
-  }
-  shock(x, y, maxR, strength, dur = 0.5) {
-    if (this.shocks.length >= 12) this.shocks.shift();
-    this.shocks.push({ x, y, maxR, s: strength * (this.set.reduceFlash ? 0.6 : 1), t: 0, dur });
-  }
-  /** persistent screen-space lens (negative strength pulls light inward); call every step while alive */
-  lens(id, x, y, r, s) { this.lenses.set(id, { x, y, r, s, ttl: 0.1 }); }
-  glow(x, y, r, life, col, intensity, shape = SH.ELL, rot = 0, hh = null) {
-    this.glows.push({ x, y, r, hh: hh === null ? r : hh, rot, life, max: life, col, i: intensity, shape });
-  }
-  ring(x, y, r0, r1, thick, life, col, intensity) { this.rings.push({ x, y, r0, r1, thick, life, max: life, col, i: intensity }); }
-  text(x, y, str, color = '#ffe9b0', size = 18, life = 0.9) { if (this.set.numbers) this.texts.push({ x, y, str, color, size, life, max: life }); }
-
-  tickReal(dt) {
-    this.hitstop = Math.max(0, this.hitstop - dt);
-    if (this.slowT > 0) { this.slowT -= dt; if (this.slowT <= 0) this.slowScale = 1; }
-    this.slowCur += (this.slowScale - this.slowCur) * Math.min(1, dt * (this.slowScale < this.slowCur ? 30 : 7));
-    this.trauma = Math.max(0, this.trauma - dt * 1.5);
-    this.exposure = Math.max(0, this.exposure - dt * 1.2);
-    this.flash = Math.max(0, this.flash - dt * 2.0);
-    this.ca = Math.max(0, this.ca - dt * 0.03);
-    this.zoomPunch = Math.max(0, this.zoomPunch - dt * 2.5);
-    this.hurt = Math.max(0, this.hurt - dt * 1.8);
-    this.t += dt;
-  }
-  tickWorld(dt) {
-    for (const L of this.lights) L.life -= dt;
-    this.lights = this.lights.filter((L) => L.life > 0);
-    for (const s of this.shocks) s.t += dt;
-    this.shocks = this.shocks.filter((s) => s.t < s.dur);
-    for (const [k, l] of this.lenses) { l.ttl -= dt; if (l.ttl <= 0) this.lenses.delete(k); }
-    for (const g of this.glows) g.life -= dt;
-    this.glows = this.glows.filter((g) => g.life > 0);
-    for (const g of this.rings) g.life -= dt;
-    this.rings = this.rings.filter((g) => g.life > 0);
-    for (const t of this.texts) { t.life -= dt; t.y += 40 * dt; }
-    this.texts = this.texts.filter((t) => t.life > 0);
-  }
-  shakeOffset() {
-    const a = this.trauma * this.trauma;
-    const t = this.t * 38;
-    return { x: a * 16 * noise1(t), y: a * 12 * noise1(t + 31.7), rot: a * 0.014 * noise1(t + 77.1) };
-  }
-
-  /** Writes lights into typed arrays (strongest/nearest 16). */
-  packLights(cam, persistent, lp, lc) {
-    const all = [];
-    const reach = cam.halfW + 260;
-    for (const L of this.lights) {
-      const f = Math.pow(Math.max(0, L.life / L.max), L.pow);
-      all.push({ x: L.x, y: L.y, z: L.z, r: L.r, c: L.col, i: L.i * f, w: 100 + L.i * f * L.r });
-    }
-    for (const L of persistent) {
-      if (Math.abs(L.x - cam.x) > reach) continue;
-      all.push({ x: L.x, y: L.y, z: L.z, r: L.r, c: L.col, i: L.i, w: L.i * L.r * 0.4 });
-    }
-    all.sort((a, b) => b.w - a.w);
-    const n = Math.min(16, all.length);
-    for (let i = 0; i < n; i++) {
-      const L = all[i];
-      lp[i * 4] = L.x; lp[i * 4 + 1] = L.y; lp[i * 4 + 2] = L.z; lp[i * 4 + 3] = L.r;
-      lc[i * 4] = L.c[0] * L.i; lc[i * 4 + 1] = L.c[1] * L.i; lc[i * 4 + 2] = L.c[2] * L.i; lc[i * 4 + 3] = 1;
-    }
-    return n;
-  }
-  packShocks(cam, arr) {
-    let n = 0;
-    for (const s of this.shocks) {
-      const t = s.t / s.dur;
-      const r = s.maxR * (1 - Math.pow(1 - t, 2.2));
-      const ux = (s.x - cam.x) / (cam.halfW * 2) + 0.5, uy = (s.y - cam.y) / (cam.halfH * 2) + 0.5;
-      arr[n * 4] = ux; arr[n * 4 + 1] = uy; arr[n * 4 + 2] = r / (cam.halfH * 2); arr[n * 4 + 3] = s.s * (1 - t) * (1 - t);
-      n++;
-    }
-    for (const l of this.lenses.values()) {
-      if (n >= 16) break;
-      arr[n * 4] = (l.x - cam.x) / (cam.halfW * 2) + 0.5; arr[n * 4 + 1] = (l.y - cam.y) / (cam.halfH * 2) + 0.5;
-      arr[n * 4 + 2] = l.r / (cam.halfH * 2); arr[n * 4 + 3] = l.s;
-      n++;
-    }
-    return n;
-  }
-  /** additive glows + rings into an instance list */
-  drawAdd(L) {
-    for (const g of this.glows) {
-      const f = g.life / g.max;
-      L.glow(g.x, g.y, g.r, g.hh, g.rot, g.shape === SH.RBOX ? g.hh : 0, g.shape, g.r * 0.35, g.col, g.i * f * f);
-    }
-    for (const r of this.rings) {
-      const t = 1 - r.life / r.max;
-      const R = r.r0 + (r.r1 - r.r0) * (1 - Math.pow(1 - t, 2.4));
-      const a = (1 - t) * (1 - t);
-      L.push(r.x, r.y, R, r.thick * (1 - t * 0.6), 0, 0, SH.RING, r.thick * 1.4, r.col[0], r.col[1], r.col[2], 1, r.i * a, 3, 0, 0);
-    }
-  }
-
-  // ---- particle recipes ----------------------------------------------------------------
-  explosion(x, y, size = 1, o = {}) {
-    const P = this.P, k = this.k * size;
-    const sq = Math.sqrt(size);
-    const tint = o.plasma ? C.plasma : [1.0, 0.52, 0.14];
-    const ns = Math.round(80 * k);
-    for (let i = 0; i < ns; i++) {
-      const a = rr(0, TAU), sp = rr(160, 900) * sq * (Math.random() < 0.2 ? 1.5 : 1);
-      P.emit(x, y, Math.cos(a) * sp, Math.sin(a) * sp + 120, rr(0.5, 1.5), rr(2.0, 3.6), PT.SPARK, tint[0], tint[1], tint[2]);
-    }
-    const ne = Math.round(34 * k);
-    for (let i = 0; i < ne; i++) {
-      const a = rr(0, TAU), sp = rr(30, 260) * sq;
-      P.emit(x, y, Math.cos(a) * sp, Math.sin(a) * sp + 40, rr(1.0, 2.6), rr(3, 6.5), PT.EMBER, tint[0], tint[1] * 0.9, tint[2] * 0.6);
-    }
-    const nf = Math.round(8 * k);
-    for (let i = 0; i < nf; i++) {
-      const a = rr(0, TAU), sp = rr(0, 150) * sq;
-      P.emit(x + Math.cos(a) * 8 * sq, y + Math.sin(a) * 8 * sq, Math.cos(a) * sp, Math.sin(a) * sp + 40, rr(0.4, 0.8), rr(20, 42) * Math.pow(size, 0.7), PT.FIRE, tint[0], tint[1] * 0.85, tint[2] * 0.5);
-    }
-    const nm = Math.round(10 * k);
-    for (let i = 0; i < nm; i++) {
-      const a = rr(0, TAU), sp = rr(10, 120) * sq;
-      P.emit(x, y, Math.cos(a) * sp, Math.sin(a) * sp + 30, rr(1.8, 3.6), rr(34, 66) * Math.pow(size, 0.7), PT.SMOKE, C.smoke[0], C.smoke[1], C.smoke[2], true);
-    }
-    if (o.debris !== false) {
-      const nd = Math.round(8 * k);
-      for (let i = 0; i < nd; i++) {
-        const a = rr(0.1, Math.PI - 0.1), sp = rr(140, 520) * sq;
-        P.emit(x, y, Math.cos(a) * sp * rr(-1, 1) * 1.4, Math.sin(a) * sp, rr(1.2, 2.6), rr(3, 7), PT.DEBRIS, C.hullMid[0], C.hullMid[1], C.hullMid[2], true);
-      }
-    }
-    this.glow(x, y, 46 * sq, 0.14, [1.0, 0.8, 0.5], 3.6);
-    this.glow(x, y, 100 * sq, 0.32, [1.0, 0.4, 0.12], 1.1);
-    this.light(x, y, 60, 300 * sq, [1, 0.58, 0.24], 6 * size, 0.5);
-    this.shock(x, y, 170 * sq, 0.032 * sq, 0.5);
-    this.ring(x, y, 12, 130 * sq, 4 * sq, 0.45, [1, 0.7, 0.4], 2.0);
-    this.addTrauma(0.2 * size + (o.trauma || 0));
-    this.pulse(0.035 * size, 0.0025 * size, 0.02 * size);
-  }
-  /** b scales the light output, for bursts that arrive in clusters (the dome's seven sub-bursts) */
-  flakBurst(x, y, R, tier, plasma = false, b = 1) {
-    const P = this.P, k = this.k;
-    const col = plasma ? C.plasma : [1.0, 0.62, 0.2];
-    const ns = Math.round((90 + tier * 40) * k * (0.5 + 0.5 * b));
-    for (let i = 0; i < ns; i++) {
-      const a = rr(0, TAU), sp = rr(250, 760) * (0.6 + R / 160);
-      P.emit(x, y, Math.cos(a) * sp, Math.sin(a) * sp, rr(0.4, 1.1), rr(1.8, 3.0), PT.SPARK, col[0], col[1], col[2]);
-    }
-    for (let i = 0; i < Math.round(8 * k); i++) {
-      const a = rr(0, TAU), sp = rr(30, 150);
-      P.emit(x, y, Math.cos(a) * sp, Math.sin(a) * sp, rr(1.4, 2.4), rr(R * 0.35, R * 0.6), PT.SMOKE, 0.09, 0.06, 0.12, true);
-    }
-    this.glow(x, y, R * 0.65, 0.14, plasma ? [0.5, 0.95, 1] : [1, 0.85, 0.55], 7 * b);
-    this.ring(x, y, 8, R * 1.15, 3.5, 0.34, col, 3.6 * (0.4 + 0.6 * b));
-    this.light(x, y, 80, R * 3.2, col, (7 + tier * 1.5) * b, 0.4);
-    this.shock(x, y, R * 1.8, 0.02 + tier * 0.004, 0.4);
-    this.addTrauma(0.1 + tier * 0.06);
-    this.pulse(0.04 + tier * 0.015, 0.0018);
-  }
-  muzzle(x, y, ang, power = 1) {
-    const P = this.P, k = this.k, c = Math.cos(ang), s = Math.sin(ang);
-    const n = Math.round(30 * k * power);
-    for (let i = 0; i < n; i++) {
-      const a = ang + rr(-0.26, 0.26), sp = rr(350, 1300) * (0.6 + 0.4 * power);
-      P.emit(x, y, Math.cos(a) * sp, Math.sin(a) * sp, rr(0.15, 0.55), rr(1.6, 2.8), PT.SPARK, 1.0, 0.62, 0.2);
-    }
-    for (let i = 0; i < Math.round(6 * k); i++) {
-      const a = ang + rr(-0.5, 0.5), sp = rr(80, 380);
-      P.emit(x + c * 6, y + s * 6, Math.cos(a) * sp, Math.sin(a) * sp, rr(0.9, 1.7), rr(14, 26) * power, PT.SMOKE, 0.16, 0.13, 0.2, true);
-    }
-    this.glow(x + c * 22 * power, y + s * 22 * power, 62 * power, 0.08, [1.0, 0.82, 0.55], 6.5, SH.RBOX, ang, 15 * power);
-    this.glow(x, y, 46 * power, 0.1, [1.0, 0.55, 0.2], 3);
-    this.light(x + c * 20, y + s * 20, 50, 280 * power, [1, 0.72, 0.38], 7.5 * power, 0.13);
-    this.ring(x + c * 8, y + s * 8, 6, 70 * power, 3, 0.2, [1, 0.8, 0.55], 2.6);
-    this.shock(x + c * 10, y + s * 10, 90 * power, 0.012 * power, 0.28);
-  }
-  sparks(x, y, dx, dy, n, speed = 420, col = [1.0, 0.6, 0.2], spread = 1.1) {
-    const P = this.P, base = Math.atan2(dy, dx), cnt = Math.round(n * this.k);
-    for (let i = 0; i < cnt; i++) {
-      const a = base + rr(-spread, spread), sp = rr(0.3, 1) * speed;
-      P.emit(x, y, Math.cos(a) * sp, Math.sin(a) * sp, rr(0.25, 0.8), rr(1.6, 2.6), PT.SPARK, col[0], col[1], col[2]);
-    }
-  }
-  smoke(x, y, vx, vy, size, life, hot = false, col = C.smoke) {
-    this.P.emit(x, y, vx, vy, life, size, PT.SMOKE, col[0], col[1], col[2], hot);
-  }
-  fire(x, y, vx, vy, size, life) { this.P.emit(x, y, vx, vy, life, size, PT.FIRE, 1.0, 0.45, 0.1); }
-  ember(x, y, vx, vy, size, life, col = [1, 0.6, 0.2]) { this.P.emit(x, y, vx, vy, life, size, PT.EMBER, col[0], col[1], col[2]); }
-  dust(x, y, n, spread, speed, col = [0.2, 0.14, 0.2]) {
-    const cnt = Math.round(n * this.k);
-    for (let i = 0; i < cnt; i++) {
-      const dir = rr(-1, 1);
-      this.P.emit(x + dir * spread, y + rr(0, 5), dir * speed * rr(0.4, 1) + rr(-20, 20), rr(10, 60), rr(0.7, 1.6), rr(10, 22), PT.DUST, col[0], col[1], col[2]);
-    }
-  }
-  debrisBurst(x, y, n, speed, col = C.hullMid, hot = true) {
-    const cnt = Math.round(n * this.k);
-    for (let i = 0; i < cnt; i++) {
-      const a = rr(0.05, Math.PI - 0.05), sp = rr(0.3, 1) * speed;
-      this.P.emit(x, y, Math.cos(a) * sp * rr(-1, 1) * 1.5, Math.sin(a) * sp, rr(1.2, 2.6), rr(2.5, 6), PT.DEBRIS, col[0], col[1], col[2], hot);
-    }
-  }
-  casing(x, y, vx, vy) { this.P.emit(x, y, vx, vy, 2.2, 3.2, PT.CASING, C.brass[0], C.brass[1], C.brass[2]); }
-}
-
-return { Fx };
-})();
-
-// ---- sim/town.js
-__M[19] = (() => {
-const { C } = __M[12];
-const { SH } = __M[4];
-const { rgba } = __M[7];
-
-const rr = (a, b) => a + (b - a) * Math.random();
-const WALLS = [C.wall, C.wall2, rgba(0x57406e), rgba(0x3d3558)];
-const WIN_COLS = [C.amber, rgba(0xffa04a), rgba(0xffd27a)];
-
-/** The sleeping town behind the tank. Each lit house is one "lamp" worth protecting. */
-class Town {
-  constructor(terrain, cx, rng) {
-    this.cx = cx;
-    this.houses = [];
-    const N = 9;
-    for (let i = 0; i < N; i++) {
-      const x = cx + (i - (N - 1) / 2) * 130 + rng.range(-14, 14);
-      const wd = rng.range(58, 80), ht = rng.range(46, 72);
-      this.houses.push({
-        x, w: wd, h: ht, hp: 130, maxHp: 130, alive: true, wall: rng.pick(WALLS), roofH: rng.range(22, 34), flat: rng.chance(0.25),
-        cols: Math.max(2, Math.floor(wd / 22)), seed: rng.next() * 100, winCol: rng.pick(WIN_COLS), hurt: 0, rubble: null, smolder: 0, chim: rng.chance(0.6),
-      });
-    }
-  }
-  get litCount() { return this.houses.reduce((n, h) => n + (h.alive ? 1 : 0), 0); }
-
-  blast(w, x, y, R, dmg) {
-    for (const h of this.houses) {
-      if (!h.alive) continue;
-      const gy = w.terrain.heightAt(h.x);
-      const dx = Math.max(0, Math.abs(h.x - x) - h.w / 2);
-      const dy = Math.max(0, y - (gy + h.h));
-      const d = Math.hypot(dx, dy);
-      if (d < R) {
-        h.hp -= (dmg * (1 - d / R) + 2) * (w.diff ? w.diff.dmg : 1);
-        h.hurt = 1;
-        w.fx.sparks(h.x, gy + h.h * 0.6, h.x - x, 40, 12, 400, [1, 0.7, 0.3]);
-        if (h.hp <= 0) this.collapse(w, h);
-      }
-    }
-  }
-
-  collapse(w, h) {
-    if (!h.alive) return;
-    h.alive = false; h.smolder = 1;
-    const T = w.terrain, fx = w.fx, gy = T.heightAt(h.x);
-    fx.explosion(h.x, gy + h.h * 0.5, 1.15, { trauma: 0.18 });
-    fx.debrisBurst(h.x, gy + h.h * 0.6, 30, 600, h.wall);
-    fx.dust(h.x, gy, 40, h.w * 0.6, 260, [0.25, 0.18, 0.28]);
-    fx.stop(7); fx.slow(0.35, 0.4);
-    fx.text(h.x, gy + h.h + 60, '灯火熄灭', '#ff9aa8', 26, 1.6);
-    w.sfx('lightsOut', h.x, {});
-    w.lightsLost++;
-    h.rubble = [];
-    for (let i = 0; i < 9; i++) h.rubble.push({ ox: rr(-h.w * 0.5, h.w * 0.5), oy: rr(1, 14), hw: rr(5, 16), hh: rr(3, 8), rot: rr(-0.8, 0.8), c: Math.random() < 0.5 ? h.wall : C.rubble });
-  }
-
-  update(w, dt) {
-    const fx = w.fx, T = w.terrain;
-    for (const h of this.houses) {
-      h.hurt = Math.max(0, h.hurt - dt * 3);
-      if (h.alive && h.hp <= 0) this.collapse(w, h);
-      if (h.alive && h.hp < h.maxHp * 0.5 && Math.random() < 0.15) fx.smoke(h.x + rr(-h.w / 3, h.w / 3), T.heightAt(h.x) + h.h, 0, 30, 10, 1.4, false, [0.15, 0.12, 0.2]);
-      if (!h.alive) {
-        h.smolder = Math.max(0, h.smolder - dt * 0.012);
-        if (Math.random() < 0.35 * h.smolder * fx.k) {
-          const gy = T.heightAt(h.x);
-          fx.fire(h.x + rr(-h.w / 3, h.w / 3), gy + rr(4, 16), rr(-10, 10), 30, 10 + Math.random() * 8, 0.6);
-          if (Math.random() < 0.3) fx.smoke(h.x + rr(-h.w / 3, h.w / 3), gy + 18, 0, 40, 14, 2.4, true, [0.1, 0.07, 0.12]);
-        }
-      }
-    }
-  }
-
-  lights(w, out) {
-    for (const h of this.houses) {
-      const gy = w.terrain.heightAt(h.x);
-      if (h.alive) {
-        const flick = h.hurt > 0 ? 0.5 + 0.5 * Math.sin(w.time * 50) : 1;
-        out.push({ x: h.x, y: gy + h.h * 0.55, z: 60, r: 220, col: [1.0, 0.62, 0.25], i: 2.0 * flick });
-      } else if (h.smolder > 0.15) {
-        out.push({ x: h.x, y: gy + 14, z: 30, r: 150, col: [1.0, 0.35, 0.1], i: 2.2 * h.smolder });
-      }
-    }
-  }
-
-  draw(w, L0, LA) {
-    const cam = w.camera, T = w.terrain;
-    for (const h of this.houses) {
-      if (Math.abs(h.x - cam.x) > cam.halfW + 120) continue;
-      const gy = T.heightAt(h.x - h.w * 0.3) * 0.5 + T.heightAt(h.x + h.w * 0.3) * 0.5;
-      L0.blob(h.x, gy + 2, h.w * 0.62, 6, [0, 0, 0, 0.5], 9);
-      if (!h.alive) {
-        for (const p of h.rubble) L0.rbox(h.x + p.ox, gy + p.oy, p.hw, p.hh, p.rot, 2, p.c, 3, 0, 1);
-        if (h.smolder > 0.1) LA.glow(h.x, gy + 8, h.w * 0.5, 6, 0, 0, SH.ELL, 10, [1, 0.35, 0.1, 1], 0.8 * h.smolder);
-        continue;
-      }
-      const hurtF = h.hurt * 0.5;
-      // body
-      L0.rbox(h.x, gy + h.h / 2, h.w / 2, h.h / 2, 0, 3, h.wall, 6, 0, 1, hurtF);
-      // roof
-      if (h.flat) L0.rbox(h.x, gy + h.h + 4, h.w / 2 + 4, 5, 0, 2, C.roof, 3, 0, 1, hurtF);
-      else L0.tri(h.x, gy + h.h + h.roofH / 2 - 1, h.w / 2 + 7, h.roofH / 2, 0, 2, C.roof, 0, 5, 0, 1, hurtF);
-      if (h.chim) L0.rbox(h.x + h.w * 0.22, gy + h.h + h.roofH * 0.62, 5, 11, 0, 1.5, C.roof2, 3, 0, 1, hurtF);
-      // windows (warm light spills into bloom)
-      const rows = h.h > 58 ? 2 : 1;
-      const flick = h.hurt > 0 ? (Math.sin(w.time * 50) > 0 ? 1 : 0.2) : 0.92 + 0.08 * Math.sin(w.time * 2.1 + h.seed);
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < h.cols; c++) {
-          const wx = h.x - h.w / 2 + (c + 0.5) * (h.w / h.cols);
-          const wy = gy + h.h * (rows === 2 ? 0.34 + r * 0.38 : 0.58);
-          const on = ((c * 7 + r * 3 + Math.floor(h.seed)) % 5) !== 0 || r === 0;
-          if (!on) { L0.rbox(wx, wy, 4.6, 5.8, 0, 1, C.hullTrim, 1.5, 0, 1); continue; }
-          L0.rbox(wx, wy, 4.8, 6, 0, 1, h.winCol, 2, 1.2 * flick, 1);
-          LA.glow(wx, wy, 5.5, 7, 0, 1, SH.RBOX, 8, h.winCol, 0.26 * flick);
-        }
-      }
-      // door + step light
-      L0.rbox(h.x + h.w * 0.0, gy + 10, 5, 10, 0, 1.5, C.roof, 2, 0, 1);
-      LA.glow(h.x, gy + 5, h.w * 0.55, 2.5, 0, 0, SH.ELL, 9, h.winCol, 0.14 * flick);
-      // street lamp
-      const lx = h.x + h.w / 2 + 13;
-      const lgy = T.heightAt(lx);
-      L0.rbox(lx, lgy + 20, 1.5, 20, 0, 1, C.pylon, 1.2, 0, 0);
-      L0.rbox(lx - 3, lgy + 41, 5, 1.2, 0, 1, C.pylon, 1, 0, 0);
-      LA.glowDot(lx - 6, lgy + 40, 2.4, 6, [0.55, 0.9, 1, 1], 1.7);
-      LA.glow(lx - 6, lgy + 8, 14, 3, 0, 0, SH.ELL, 10, [0.4, 0.8, 1, 1], 0.1);
-    }
-  }
-}
-
-// ---------------------------------------------------------------------------------------------
-class Props {
-  constructor(terrain, townX, rng) {
-    this.list = [];
-    const W = terrain.W;
-    let x = 120;
-    while (x < W - 100) {
-      x += rng.range(90, 230);
-      if (Math.abs(x - townX) < 520) continue;
-      const r = rng.next();
-      const type = r < 0.28 ? 'rock' : r < 0.45 ? 'pylon' : r < 0.6 ? 'tree' : r < 0.74 ? 'wall' : r < 0.88 ? 'wreck' : 'trap';
-      this.list.push({ type, x, s: rng.range(0.8, 1.35), seed: rng.next() * 50, back: rng.chance(0.45) });
-    }
-  }
-  draw(w, L0, LA, back) {
-    const cam = w.camera, T = w.terrain;
-    for (const p of this.list) {
-      if (p.back !== back) continue;
-      if (Math.abs(p.x - cam.x) > cam.halfW + 150) continue;
-      const gy = T.heightAt(p.x) - (back ? 0 : 0);
-      const dark = back ? 0.62 : 1;
-      const col = (c) => [c[0] * dark, c[1] * dark, c[2] * dark, 1];
-      const s = p.s * (back ? 0.85 : 1);
-      if (p.type === 'rock') {
-        L0.blob(p.x, gy + 2, 28 * s, 5, [0, 0, 0, 0.45], 8);
-        L0.ell(p.x, gy + 12 * s, 24 * s, 15 * s, 0.05, col(C.rock), 9 * s, 0, 1);
-        L0.ell(p.x + 16 * s, gy + 7 * s, 13 * s, 9 * s, -0.2, col(C.rockLight), 6 * s, 0, 1);
-      } else if (p.type === 'pylon') {
-        const h = 120 * s;
-        L0.rbox(p.x - 8 * s, gy + h / 2, 2.4 * s, h / 2 + 2, 0.07, 1, col(C.pylon), 1.5, 0, 0);
-        L0.rbox(p.x + 8 * s, gy + h / 2, 2.4 * s, h / 2 + 2, -0.07, 1, col(C.pylon), 1.5, 0, 0);
-        for (let i = 1; i < 5; i++) L0.rbox(p.x, gy + i * h / 5, 8 * (1 - i * 0.12) * s, 1.3, 0, 0.6, col(C.pylon), 1.2, 0, 0);
-        L0.rbox(p.x, gy + h, 22 * s, 2.2, 0, 1, col(C.pylon), 1.5, 0, 0);
-        const blink = (Math.floor(w.time * 0.9 + p.seed) % 2) ? 1 : 0.12;
-        LA.glowDot(p.x, gy + h + 5, 2.5, 10, C.red, 3.4 * blink);
-        LA.glowDot(p.x - 20 * s, gy + h, 1.8, 6, C.cyan, 1.2);
-      } else if (p.type === 'tree') {
-        const h = 70 * s;
-        L0.rbox(p.x, gy + h / 2, 3.2 * s, h / 2, 0.04, 1.5, col(C.pylon), 2, 0, 1);
-        L0.rbox(p.x + 12 * s, gy + h * 0.72, 2 * s, 18 * s, -0.9, 1, col(C.pylon), 1.5, 0, 1);
-        L0.rbox(p.x - 11 * s, gy + h * 0.6, 1.8 * s, 15 * s, 0.9, 1, col(C.pylon), 1.5, 0, 1);
-        L0.rbox(p.x + 18 * s, gy + h * 0.95, 1.4 * s, 11 * s, -0.4, 1, col(C.pylon), 1.2, 0, 1);
-      } else if (p.type === 'wall') {
-        L0.blob(p.x, gy + 2, 40 * s, 5, [0, 0, 0, 0.45], 8);
-        L0.rbox(p.x, gy + 22 * s, 30 * s, 22 * s, 0, 2, col(C.wall2), 5, 0, 1);
-        L0.rbox(p.x - 12 * s, gy + 46 * s, 9 * s, 8 * s, 0.1, 2, col(C.wall2), 4, 0, 1);
-        L0.rbox(p.x + 18 * s, gy + 40 * s, 7 * s, 4 * s, -0.2, 2, col(C.wall), 3, 0, 1);
-        L0.rbox(p.x + 2 * s, gy + 18 * s, 6 * s, 9 * s, 0, 1, [0.02, 0.01, 0.04, 1], 2, 0, 1);
-        LA.glow(p.x + 2 * s, gy + 18 * s, 8, 10, 0, 1, SH.RBOX, 12, C.magenta, 0.28);
-      } else if (p.type === 'wreck') {
-        L0.blob(p.x, gy + 2, 38 * s, 5, [0, 0, 0, 0.45], 8);
-        L0.rbox(p.x, gy + 12 * s, 30 * s, 8 * s, 0.05, 4, col(C.metalRust), 4, 0, 0);
-        L0.rbox(p.x - 4 * s, gy + 22 * s, 17 * s, 7 * s, 0.05, 4, col(C.metalRust), 4, 0, 0);
-        L0.circle(p.x - 18 * s, gy + 8 * s, 8 * s, col(C.track), 3, 0, 0);
-        L0.circle(p.x + 18 * s, gy + 8 * s, 8 * s, col(C.track), 3, 0, 0);
-        LA.glowDot(p.x + 26 * s, gy + 14 * s, 2, 8, C.magenta, 1.6);
-      } else {
-        for (const r of [0.7, -0.7, 1.57]) L0.rbox(p.x, gy + 16 * s, 3 * s, 20 * s, r, 1, col(C.pylon), 2, 0, 0);
-      }
-    }
-  }
-}
-
-return { Town, Props };
-})();
-
-// ---- sim/sky.js
-__M[20] = (() => {
-const { hexLin, lerp, clamp, smoothstep } = __M[7];
-
-const KF = [
-  { t: 0.0,  top: 0x24104f, mid: 0x9d2a86, hor: 0xff7a3c, stars: 0.12, sunE: 0.07,  sunX: 0.68, city: 0.8 },
-  { t: 0.22, top: 0x14083a, mid: 0x5b1c7a, hor: 0xe0407a, stars: 0.5,  sunE: -0.05, sunX: 0.70, city: 1.0 },
-  { t: 0.42, top: 0x03040f, mid: 0x0b1245, hor: 0x2a3f8a, stars: 1.0,  sunE: -0.22, sunX: 0.70, city: 1.2 },
-  { t: 0.66, top: 0x02030c, mid: 0x0a1036, hor: 0x1d3470, stars: 1.0,  sunE: -0.22, sunX: 0.30, city: 1.2 },
-  { t: 0.86, top: 0x0c1a48, mid: 0x2a4f8a, hor: 0xe08a70, stars: 0.35, sunE: -0.14, sunX: 0.30, city: 0.9 },
-  { t: 1.0,  top: 0x2c4a9a, mid: 0xe58aa8, hor: 0xffcf70, stars: 0.0,  sunE: 0.11,  sunX: 0.30, city: 0.35 },
-].map((k) => ({ ...k, topL: hexLin(k.top), midL: hexLin(k.mid), horL: hexLin(k.hor) }));
-
-const mix3 = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
-const sc = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
-const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-
-/** phase 0 (dusk) .. 1 (dawn) -> everything the shaders need */
-function computeSky(phase) {
-  phase = clamp(phase, 0, 1);
-  let i = 0;
-  while (i < KF.length - 2 && phase > KF[i + 1].t) i++;
-  const a = KF[i], b = KF[i + 1];
-  const t = clamp((phase - a.t) / (b.t - a.t), 0, 1);
-  const e = t * t * (3 - 2 * t);
-  const top = mix3(a.topL, b.topL, e), mid = mix3(a.midL, b.midL, e), hor = mix3(a.horL, b.horL, e);
-  const sunE = lerp(a.sunE, b.sunE, e), sunX = lerp(a.sunX, b.sunX, e);
-  const stars = lerp(a.stars, b.stars, e), city = lerp(a.city, b.city, e);
-  const sunVis = clamp((sunE + 0.12) / 0.14, 0, 1);
-  const moonVis = smoothstep(0.22, 0.34, phase) * (1 - smoothstep(0.78, 0.9, phase));
-  const mt = clamp((phase - 0.25) / 0.6, 0, 1);
-  const moonPos = [lerp(0.16, 0.86, mt), 0.66 + 0.2 * Math.sin(mt * Math.PI)];
-  const sunPos = [sunX, 0.4 + sunE, 0.085];
-  const moonActive = moonVis > sunVis;
-  const lx = moonActive ? moonPos[0] : sunX;
-  const dirx = lx > 0.5 ? 1 : -1;
-  const sunDir = [dirx * 0.8, 0.28];
-  const sunOrange = [1.0, 0.5, 0.22];
-  const sunLight = add(sc(sunOrange, sunVis * 1.5), sc([0.22, 0.34, 0.72], moonVis * 0.55));
-  const ambS = add(sc(add(sc(top, 0.5), sc(mid, 0.85)), 1.15), [0.018, 0.024, 0.05]);
-  const ambG = add(sc(hor, 0.32), sc(mid, 0.1));
-  const rim = add(sc(hor, 1.15), [0.0, 0.07, 0.11]);
-  return {
-    phase, top, mid, hor, stars, cityLit: city, sunVis, moonVis, sunPos, moonPos,
-    sunDisc: [1.0, 0.45, 0.2], sunLight, sunDir, ambS, ambG, rim,
-    rimA: [0.08, 0.85, 1.0], rimB: [1.0, 0.18, 0.62],
-    gradeLift: [0.9, 0.96, 1.14], gradeGain: [1.09, 1.0, 0.93],
-    rayAmt: 0.065 * sunVis + 0.035 * moonVis,
-    rayUv: moonActive ? [moonPos[0], moonPos[1]] : [sunPos[0], sunPos[1]],
-  };
-}
-
-return { computeSky };
-})();
-
-// ---- sim/ground.js
-__M[22] = (() => {
-const { SH } = __M[4];
-const { rgba, damp, clamp } = __M[7];
-const { C } = __M[12];
-
-const rr = (a, b) => a + (b - a) * Math.random();
-const TRANS = rgba(0x2b3140), TRANS2 = rgba(0x1d2230), CANOPY = rgba(0xd9d2e6), SOLDIER = rgba(0x1a1622), TUR = rgba(0x3a2f45);
-
-function base(w, kind, x, y, hp, r, score) {
-  return { kind, x, y, vx: 0, vy: 0, dir: 1, hp, maxHp: hp, r, score, flash: 0, state: 'fly', t: 0, rot: 0, spin: 0, inCloud: 0, id: ++w.uid, chained: new Set(), speed: 0 };
-}
-
-// ---------------------------------------------------------------------------------------------
-// Transport: slow, tough, drops paratroopers (and from wave 5 a turret crate) near its target
-// ---------------------------------------------------------------------------------------------
-function initTransport(w, e) {
-  e.y0 = rr(400, 450); e.y = e.y0; e.vx = e.dir * e.speed; e.cargo = 5 + Math.min(3, Math.floor(w.wave.n / 3)); e.turretCrate = w.wave.n >= 5 && Math.random() < 0.6;
-  e.dropT = 0;
-}
-function updateTransport(w, e, dt) {
-  const cam = w.camera, t = w.tank;
-  e.x += e.vx * dt;
-  e.y = e.y0 + Math.sin(e.t * 0.7 + e.phase) * 6;
-  e.rot = damp(e.rot, Math.cos(e.t * 0.7) * 0.02 * e.dir, 3, dt);
-  // drop over the town while the tank defends it, otherwise over the tank
-  const target = Math.abs(t.x - w.town.cx) > 900 ? t.x : w.town.cx;
-  e.dropT -= dt;
-  if (e.cargo > 0 && Math.abs(e.x - target) < 320 && e.dropT <= 0) {
-    e.dropT = 0.32; e.cargo--;
-    w.enemies.push(spawnPara(w, e.x - e.dir * 40, e.y - 18, e.vx * 0.3));
-    if (e.cargo === 0 && e.turretCrate) { e.turretCrate = false; w.enemies.push(spawnTurret(w, e.x - e.dir * 30, e.y - 20)); }
-    w.sfx('whistle', e.x, {});
-  }
-  const away = Math.sign(e.x - cam.x) === e.dir;
-  if (away && Math.abs(e.x - cam.x) > cam.halfW + 420) { e.dir = -e.dir; e.vx = -e.vx; if (e.cargo === 0) e.cargo = 3; }
-}
-function drawTransport(w, e, L0, LA) {
-  const d = e.dir, F = e.flash, c = Math.cos(e.rot), s = Math.sin(e.rot);
-  const T = (lx, ly) => ({ x: e.x + c * lx * d - s * ly, y: e.y + s * lx * d + c * ly });
-  const P = (lx, ly, hw, hh, r, rad, col, bevel = 4, emis = 0, mat = 0) => { const p = T(lx, ly); L0.rbox(p.x, p.y, hw, hh, e.rot + r * d, rad, col, bevel, emis, mat, F); };
-  P(-4, 9, 50, 3.5, 0.02, 3, TRANS2, 3);                       // far wing
-  const fin = T(-62, 22); L0.trap(fin.x, fin.y, 16, 15, 6, e.rot, 3, TRANS2, 4, 0, 0, F);
-  P(-64, 10, 20, 2.6, 0, 2, TRANS2, 2);
-  P(0, 0, 72, 17, 0, 15, TRANS, 7);                             // fuselage
-  P(-58, -6, 16, 9, -0.25, 7, TRANS, 5);                         // rear ramp
-  const nose = T(66, 2); L0.ell(nose.x, nose.y, 14, 13, e.rot, TRANS, 7, 0, 0, F);
-  P(58, 8, 9, 5, 0, 5, C.cyan, 4, 0.5, 2);
-  P(-2, 16, 56, 4, -0.02, 3, TRANS2, 3);                         // near (high) wing
-  for (const lx of [-24, 22]) {
-    P(lx, 12, 12, 6, 0, 6, TRANS, 4);
-    const pr = T(lx + 14, 12);
-    LA.glow(pr.x, pr.y, 2.5, 12 * (0.8 + 0.2 * Math.sin(w.time * 38 + lx)), e.rot, 2.5, SH.ELL, 2.5, [0.7, 0.9, 1, 1], 0.28);
-  }
-  const ramp = T(-66, -10);
-  LA.glowDot(ramp.x, ramp.y, 3, 7, [1, 0.3, 0.2, 1], e.cargo > 0 ? 1.4 : 0.4);
-  const tl = T(-70, 30); LA.glowDot(tl.x, tl.y, 2, 6, C.red, 2 * ((Math.floor(w.time * 1.6) % 2) ? 1 : 0.2));
-}
-
-// ---------------------------------------------------------------------------------------------
-// Paratrooper: drifts down, then walks to the nearest lit house and plants a charge
-// ---------------------------------------------------------------------------------------------
-function spawnPara(w, x, y, vx) {
-  const e = base(w, 'para', x, y, 14, 11, 60);
-  e.phase = 'fall'; e.vx = vx; e.sway = Math.random() * 6; e.walkT = 0;
-  return e;
-}
-function nearestHouse(w, x) {
-  let best = null, bd = 1e9;
-  for (const h of w.town.houses) if (h.alive && Math.abs(h.x - x) < bd) { bd = Math.abs(h.x - x); best = h; }
-  return best;
-}
-function updatePara(w, e, dt) {
-  const T = w.terrain, t = w.tank, fx = w.fx;
-  const gy = T.heightAt(e.x);
-  if (e.phase === 'fall') {
-    e.vx = damp(e.vx, w.wind.v * 45, 1.2, dt);
-    e.x += (e.vx + Math.sin(e.t * 1.6 + e.sway) * 18) * dt;
-    e.y -= 58 * dt;
-    e.rot = Math.sin(e.t * 1.6 + e.sway) * 0.18;
-    if (e.y <= gy + 9) { e.phase = 'walk'; e.y = gy + 9; e.rot = 0; fx.dust(e.x, gy, 6, 8, 60); }
-  } else if (e.phase === 'walk') {
-    const h = nearestHouse(w, e.x);
-    if (!h) { e.dir = Math.sign(t.x - e.x) || 1; } else e.dir = Math.sign(h.x - e.x) || 1;
-    e.x += e.dir * 34 * dt; e.y = T.heightAt(e.x) + 9; e.walkT += dt;
-    if (h && Math.abs(h.x - e.x) < h.w / 2 - 4) { e.phase = 'plant'; e.plantT = 3; e.house = h; }
-  } else if (e.phase === 'plant') {
-    e.plantT -= dt;
-    if (e.plantT <= 0) {
-      fx.explosion(e.x, e.y + 4, 0.7, {});
-      w.town.blast(w, e.x, e.y, 70, 75);
-      w.sfx('explosion', e.x, { size: 0.7 });
-      e.state = 'dying'; e.dead = true;
-      return;
-    }
-  }
-  // run them over
-  if (e.phase !== 'fall' && !t.dead && !t.air && Math.abs(e.x - t.x) < 44) {
-    fx.text(e.x, e.y + 40, '碾压', '#ffd27a', 20, 1);
-    fx.sparks(e.x, e.y, 0, 1, 10, 260, [1, 0.6, 0.3]);
-    e.state = 'dying'; e.dead = true; w.score += 80; w.kills++;
-  }
-}
-function drawPara(w, e, L0, LA) {
-  const F = e.flash;
-  if (e.phase === 'fall') {
-    const c = Math.cos(e.rot), s = Math.sin(e.rot);
-    const top = { x: e.x - s * 26, y: e.y + c * 26 };
-    L0.ell(top.x, top.y + 2, 18, 9, e.rot, CANOPY, 5, 0, 1, F);
-    L0.rbox(top.x, top.y - 4, 18, 3, e.rot, 2, rgba(0x8a7fa0), 2, 0, 1, F);
-    for (const k of [-1, 1]) { const ax = top.x + c * 15 * k, ay = top.y + s * 15 * k - 4; const mx = (ax + e.x) / 2, my = (ay + e.y + 6) / 2; L0.rbox(mx, my, 0.45, Math.hypot(ax - e.x, ay - e.y - 6) / 2, Math.atan2(ay - e.y - 6, ax - e.x) - Math.PI / 2, 0.4, rgba(0x6a6080), 0.5, 0, 1); }
-  }
-  // soldier body
-  const bob = e.phase === 'walk' ? Math.abs(Math.sin(e.walkT * 9)) * 1.5 : 0;
-  L0.rbox(e.x, e.y + bob, 3.5, 7, e.rot, 2.5, SOLDIER, 2, 0, 1, F);
-  L0.circle(e.x, e.y + 9 + bob, 3.2, SOLDIER, 2, 0, 1, F);
-  if (e.phase === 'walk') { const sw = Math.sin(e.walkT * 9) * 3; L0.rbox(e.x - sw, e.y - 8, 1.2, 3.5, 0, 1, SOLDIER, 1, 0, 1); L0.rbox(e.x + sw, e.y - 8, 1.2, 3.5, 0, 1, SOLDIER, 1, 0, 1); }
-  if (e.phase === 'plant') {
-    const blink = Math.sin(w.time * (8 + (3 - e.plantT) * 10)) > 0;
-    LA.glowDot(e.x + e.dir * 5, e.y - 4, 2.5, 8, C.red, blink ? 3 : 0.4);
-  } else LA.glowDot(e.x, e.y + 9, 1.4, 4, [1, 0.3, 0.3, 1], 0.6);
-}
-
-// ---------------------------------------------------------------------------------------------
-// Turret: crate on a parachute, deploys on the ground and fires aimed bursts at the tank
-// ---------------------------------------------------------------------------------------------
-function spawnTurret(w, x, y) {
-  const e = base(w, 'turret', x, y, 170, 24, 250);
-  e.phase = 'fall'; e.deployT = 0; e.fireT = 2; e.ang = Math.PI / 2;
-  return e;
-}
-function updateTurret(w, e, dt) {
-  const T = w.terrain, t = w.tank;
-  const gy = T.heightAt(e.x);
-  if (e.phase === 'fall') {
-    e.x += w.wind.v * 30 * dt; e.y -= 70 * dt; e.rot = Math.sin(e.t * 1.3) * 0.12;
-    if (e.y <= gy + 16) { e.phase = 'deploy'; e.y = gy + 16; e.rot = 0; w.fx.dust(e.x, gy, 20, 30, 160); w.fx.addTrauma(0.08); }
-    return;
-  }
-  e.y = T.heightAt(e.x) + 16;
-  if (e.phase === 'deploy') { e.deployT += dt; if (e.deployT > 1.3) e.phase = 'fire'; return; }
-  const want = Math.atan2(t.y + 30 - (e.y + 14), t.x - e.x);
-  e.ang += clamp(want - e.ang, -2 * dt, 2 * dt);
-  e.fireT -= dt;
-  if (e.fireT <= 0 && Math.abs(t.x - e.x) < 1000 && !t.dead) {
-    e.fireT = 2.4; e.burst = 4; e.burstT = 0;
-  }
-  if (e.burst > 0) {
-    e.burstT -= dt;
-    if (e.burstT <= 0) {
-      e.burstT = 0.12; e.burst--;
-      const mx = e.x + Math.cos(e.ang) * 24, my = e.y + 14 + Math.sin(e.ang) * 24, a = e.ang + rr(-0.04, 0.04);
-      w.ebullets.push({ x: mx, y: my, vx: Math.cos(a) * 520, vy: Math.sin(a) * 520, life: 2.5 });
-      w.fx.glow(mx, my, 12, 0.05, [1, 0.5, 0.25], 2.5);
-      w.sfx('ebullet', e.x, {});
-    }
-  }
-}
-function drawTurret(w, e, L0, LA) {
-  const F = e.flash;
-  if (e.phase === 'fall') {
-    const c = Math.cos(e.rot), s = Math.sin(e.rot);
-    L0.ell(e.x - s * 40, e.y + c * 40, 30, 14, e.rot, CANOPY, 6, 0, 1, F);
-    L0.rbox(e.x, e.y, 18, 14, e.rot, 3, TUR, 4, 0, 1, F);
-    LA.glowDot(e.x, e.y, 2, 6, C.red, 1.5);
-    return;
-  }
-  const rise = e.phase === 'deploy' ? Math.min(1, e.deployT / 1.3) : 1;
-  L0.trap(e.x, e.y - 8, 26, 8, 18, 0, 3, TUR, 4, 0, 0, F);
-  L0.circle(e.x, e.y + 4 + 10 * rise, 13, rgba(0x4a3d5a), 6, 0, 0, F);
-  if (rise > 0.5) L0.rbox(e.x + Math.cos(e.ang) * 16, e.y + 4 + 10 * rise + Math.sin(e.ang) * 16, 15, 3.2, e.ang, 3, TRANS2, 2, 0, 0, F);
-  LA.glowDot(e.x, e.y + 14 * rise, 2.4, 7, C.red, 1.5 + Math.sin(w.time * 6));
-}
-
-return { initTransport, updateTransport, drawTransport, spawnPara, updatePara, drawPara, spawnTurret, updateTurret, drawTurret };
-})();
-
 // ---- sim/enemies.js
-__M[21] = (() => {
+__M[20] = (() => {
 const { C } = __M[12];
 const { SH } = __M[4];
 const { damageEnemy, hurtTank } = __M[14];
 const { clamp, damp } = __M[7];
-const { initTransport, updateTransport, drawTransport, updatePara, drawPara, updateTurret, drawTurret } = __M[22];
-const { spawnETank, updateETank, drawETank, updateHeavy, drawHeavy, updateWrecks, drawWrecks } = __M[15];
+const { initTransport, updateTransport, drawTransport, updatePara, drawPara, updateTurret, drawTurret } = __M[21];
+const { spawnETank, updateETank, drawETank, updateHeavy, drawHeavy, updateWrecks, drawWrecks } = __M[22];
 
 const rr = (a, b) => a + (b - a) * Math.random();
 const BOMB_G = 520;
@@ -6037,7 +6036,7 @@ return { WEATHERS, Weather };
 
 // ---- meta.js
 __M[29] = (() => {
-const { TANKS, SKINS, STARTS } = __M[16];
+const { TANKS, SKINS, STARTS } = __M[15];
 const { WAVES } = __M[26];
 
 const KEY = 'nightwatch-flak-meta-v1';
@@ -6137,19 +6136,19 @@ const { RNG } = __M[9];
 const { clamp, damp, smoothstep } = __M[7];
 const { Terrain } = __M[10];
 const { Tank } = __M[11];
-const { Fx } = __M[18];
-const { Town, Props } = __M[19];
-const { computeSky } = __M[20];
-const { spawnEnemy, updateEnemies, updateEnemyShots, drawEnemies } = __M[21];
+const { Fx } = __M[17];
+const { Town, Props } = __M[18];
+const { computeSky } = __M[19];
+const { spawnEnemy, updateEnemies, updateEnemyShots, drawEnemies } = __M[20];
 const { updateShells, updateClouds, updateTracers, updateMissiles, drawShots } = __M[13];
 const { Arsenal, DEFS } = __M[23];
 const { Gunner } = __M[25];
 const { Night } = __M[24];
 const { Airship } = __M[27];
 const { Weather } = __M[28];
-const { drawSkill, skillLights, skillReady, useSkill } = __M[17];
+const { drawSkill, skillLights, skillReady, useSkill } = __M[16];
 const { Meta } = __M[29];
-const { TANKS, SKINS, TANK_ORDER, SKIN_ORDER, START_ORDER } = __M[16];
+const { TANKS, SKINS, TANK_ORDER, SKIN_ORDER, START_ORDER } = __M[15];
 const { PT } = __M[5];
 const { C } = __M[12];
 const { SH } = __M[4];
@@ -6706,7 +6705,7 @@ const { THRESH } = __M[11];
 const { TIER, GRAV } = __M[13];
 const { WAVES } = __M[26];
 const { DEFS } = __M[23];
-const { TANKS, SKILLS, SKINS, STARTS } = __M[16];
+const { TANKS, SKILLS, SKINS, STARTS } = __M[15];
 
 const FONT = "'Orbitron','Rajdhani','Segoe UI','Microsoft YaHei','PingFang SC',sans-serif";
 const CY = '#19f0ff', MG = '#ff2fb4', AM = '#ffb347';
