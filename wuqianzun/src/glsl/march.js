@@ -124,6 +124,7 @@ vec2 lining(vec3 p){
   vec2 fr = simpleFig(fp/sc, h.y, max(step(.7,hash21(cell+1.9)), raise), 0., 0.);
   fr.x *= sc;
   if(fr.y>204.5 && fr.y<205.5) fr.y = 204.;   // the crowd's warmth is not taken: no orange for them
+  if(fr.y>206.5 && fr.y<207.5 && uRaise<0.) fr.y = 201.;   // outside the vote (13) a raised fist is only a sleeve: the white hands are the verdict's
   return fr.x<res.x ? fr : res;
 }
 

@@ -206,7 +206,7 @@ function burst(u) {                                                 // 26: the r
 const FOOTAGE = new Set(__FOOTAGE__);       // shots with a ray-marched render: their frames replace the placeholder
 async function footImg(id, u) {
   const i = Math.floor(u * 24 + 1e-3) + 1, img = new Image();
-  img.src = `anim_foot/${id}/${String(i).padStart(4, '0')}.jpg`;
+  img.src = __FINAL__ ? `final_foot/${id}/${String(i).padStart(4, '0')}.png` : `anim_foot/${id}/${String(i).padStart(4, '0')}.jpg`;
   try { await img.decode(); return img; } catch { return null; }
 }
 const drawImg = (img) => ctx.drawImage(img, 0, 0, W, H);
@@ -376,5 +376,5 @@ window.__init = async () => {
   M.init(); buildTitle();
   return { drawings: Math.round(D.duration * DRAW_FPS) };
 };
-// draw drawing d (12 per second) and hand it back as a JPEG
-window.__draw = async (d) => { await frame(d / DRAW_FPS + 1e-4, d); return cv.toDataURL('image/jpeg', 0.93).slice(23); };
+// draw drawing d (12 per second) and hand it back as a JPEG (review) or a PNG (the formal pass)
+window.__draw = async (d, png = false) => { await frame(d / DRAW_FPS + 1e-4, d); const u = png ? cv.toDataURL('image/png') : cv.toDataURL('image/jpeg', 0.93); return u.slice(u.indexOf(',') + 1); };

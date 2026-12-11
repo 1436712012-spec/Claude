@@ -430,6 +430,8 @@ export function makeMedia(E) {
     });
     ctx.globalCompositeOperation = 'source-over';
     for (let x = 0; x < W; x += 512) for (let y = y0; y < y1; y += 512) ctx.drawImage(NOISE, x, y);
+    ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = 0.5; ctx.drawImage(PAPER, 0, 0); ctx.globalAlpha = 1;   // printed on the archive's paper
+    ctx.globalCompositeOperation = 'source-over';
     ctx.restore();
   }
   function sunDisc(x, y, r, glow) {
@@ -443,6 +445,50 @@ export function makeMedia(E) {
     ctx.fillStyle = fill; ctx.fill(); if (rim) { ctx.strokeStyle = rim; ctx.lineWidth = 0.06; ctx.stroke(); }
     ctx.restore();
   }
+  function statuePath(x, y, s, hunch = 0) {                            // the same outline as statue(), left in the current path (device space)
+    ctx.save(); ctx.translate(x, y); ctx.scale(s, s); ctx.beginPath();
+    ctx.moveTo(-0.32, 0); ctx.lineTo(-0.36, -0.95); ctx.quadraticCurveTo(-0.3 - hunch * 0.2, -1.4, 0.05 + hunch * 0.15, -1.45 + hunch * 0.12); ctx.lineTo(0.34, -1.2); ctx.lineTo(0.32, 0); ctx.closePath();
+    ctx.moveTo(0.2 + hunch * 0.2, -1.65 + hunch * 0.15); ctx.arc(hunch * 0.2, -1.65 + hunch * 0.15, 0.2, 0, TAU);
+    ctx.restore();
+  }
+  // a suited person seen from behind: helmet on a neck ring, broad padded shoulders, arms hanging, two legs.
+  // look > 0 tips the helmet back to look up; look < 0 bows it. Left in the current path, device space.
+  function backPath(x, y, s, { look = 0, hunch = 0, seed = 0, waist = false } = {}) {
+    const r = rng(seed), wv = 1 + (r() - 0.5) * 0.12, sh = -1.36 + hunch * 0.1, hx = hunch * 0.06, hy = -1.6 + hunch * 0.16 - look * 0.03 + Math.max(0, -look) * 0.1;
+    ctx.save(); ctx.translate(x, y); ctx.scale(s * wv, s); ctx.beginPath();
+    if (waist) { ctx.moveTo(0, -0.2); ctx.lineTo(-0.46, -0.2); ctx.lineTo(-0.45, -0.82); }                 // waist-up: one block below the arms, out of frame
+    else {
+      ctx.moveTo(-0.08, 0); ctx.lineTo(-0.27, 0); ctx.lineTo(-0.29, -0.5); ctx.lineTo(-0.31, -0.84);          // left leg, up to the hip
+      ctx.lineTo(-0.4, -0.72); ctx.quadraticCurveTo(-0.46, -0.74, -0.45, -0.82);                           // left hand
+    }
+    ctx.lineTo(-0.42, -1.2); ctx.quadraticCurveTo(-0.42 + hx, sh - 0.02, -0.25 + hx, sh);                   // up the arm to the shoulder
+    ctx.lineTo(-0.11 + hx, sh - 0.06); ctx.lineTo(-0.1 + hx, hy + 0.13);                                    // the neck ring
+    ctx.lineTo(0.1 + hx, hy + 0.13); ctx.lineTo(0.11 + hx, sh - 0.06); ctx.lineTo(0.25 + hx, sh);
+    ctx.quadraticCurveTo(0.42 + hx, sh - 0.02, 0.42, -1.2); ctx.lineTo(0.45, -0.82);
+    if (waist) ctx.lineTo(0.46, -0.2);
+    else { ctx.quadraticCurveTo(0.46, -0.74, 0.4, -0.72); ctx.lineTo(0.31, -0.84); ctx.lineTo(0.29, -0.5); ctx.lineTo(0.27, 0); ctx.lineTo(0.08, 0); ctx.lineTo(0.03, -0.52); ctx.lineTo(-0.03, -0.52); }   // between the legs
+    ctx.closePath();
+    ctx.moveTo(hx + 0.19, hy); ctx.ellipse(hx, hy - look * 0.02, 0.19, 0.2 - Math.abs(look) * 0.02, look * 0.25, 0, TAU);   // the helmet
+    ctx.restore();
+  }
+  // a figure cut the way the woodcut cuts a body: horizontal knife lines whose width follows width(px, py) in [0, 1]
+  // (1 = the line is as wide as its spacing, 0 = no line). Each line is one filled ribbon, so a crowd is cheap.
+  function carvedFigure(x, y, s, { hunch = 0, base, line, width, sp = 6 * S, seed = 1, path = null }) {
+    const r = rng(seed);
+    ctx.save(); (path || (() => statuePath(x, y, s, hunch)))(); ctx.clip();
+    if (typeof base === 'string') { ctx.fillStyle = base; ctx.fillRect(x - s * 0.62, y - s * 1.9, s * 1.24, s * 1.92); } else ctx.drawImage(base, 0, 0);
+    ctx.fillStyle = line;
+    const x0 = x - s * 0.6, x1 = x + s * 0.6, n = Math.max(8, Math.round((x1 - x0) / (5 * S)));
+    for (let yy = y - s * 1.88, k = 0; yy < y + sp; yy += sp, k++) {
+      const ph = r() * 6.28, top = [], bot = [];
+      for (let i = 0; i <= n; i++) {
+        const px = lerp(x0, x1, i / n), wob = Math.sin(px * 0.021 / S + ph) * sp * 0.12, h = sp * 0.5 * clamp(width(px, yy));
+        top.push([px, yy + wob - h]); bot.push([px, yy + wob + h]);
+      }
+      ctx.beginPath(); ctx.moveTo(...top[0]); for (const q of top) ctx.lineTo(...q); for (let i = bot.length - 1; i >= 0; i--) ctx.lineTo(...bot[i]); ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  }
   function develop(u) { const k = clamp(u / 0.8); if (k < 1) { ctx.globalAlpha = 1 - ease(k); ctx.drawImage(PAPER, 0, 0); ctx.globalAlpha = 1; } }
   function auroraField(u, t) {                                         // 28
     const hz = H * 0.6;
@@ -453,29 +499,41 @@ export function makeMedia(E) {
     const r = rng(91);
     for (let row = 0; row < 7; row++) {
       const k = row / 6, y = lerp(hz + 6 * S, H * 1.05, k * k), s = lerp(10, 120, k * k) * S, n = Math.round(lerp(60, 9, k));
-      for (let i = 0; i < n; i++) { const x = (i + 0.5 + (row % 2) * 0.5) / n * W + (r() - 0.5) * s * 0.3; statue(x, y, s, '#0B0820', AU[(i + row) % 4] + 'CC', r() < 0.1 ? 1 : 0); }
+      for (let i = 0; i < n; i++) {
+        const x = (i + 0.5 + (row % 2) * 0.5) / n * W + (r() - 0.5) * s * 0.3, col = AU[(i + row) % 4], hunch = r() < 0.1 ? 1 : 0;
+        if (s < 34 * S) { statue(x, y, s, '#0B0820', col + 'CC', hunch); continue; }
+        const side = Math.sign(W * 0.5 - x) || 1;                        // the light comes from the white disc on the horizon: carve that side
+        const path = () => backPath(x, y, s, { hunch, seed: row * 100 + i });
+        carvedFigure(x, y, s, { hunch, path, base: '#0B0820', line: col, sp: Math.max(4, s / 26), seed: row * 100 + i,
+          width: (px, py) => Math.pow(clamp(((px - x) * side / (s * 0.36) + 0.15) * 1.1), 1.6) * (0.55 + 0.45 * clamp((y - py) / (s * 1.6))) });
+        ctx.save(); path(); ctx.strokeStyle = col + 'CC'; ctx.lineWidth = Math.max(1, s * 0.025); ctx.stroke(); ctx.restore();
+      }
     }
     develop(u);
   }
   function auroraShore(u, t) {                                         // 29: everyone washed out by the light; one man still printed in ink
     auroraSky(t, 0, H);
     sunDisc(W * 0.5, -H * 0.1, 30 * S, H * 1.2);
-    const r = rng(93);
-    for (let i = 0; i < 9; i++) {
-      const x = (i + 0.5) / 9 * W + (r() - 0.5) * 40 * S, y = H * 1.02, s = (250 + 60 * r()) * S;
-      if (i === 5) continue;
-      ctx.save(); ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 40 * S; statue(x, y, s, 'rgba(255,255,255,0.92)', null); ctx.restore();
-    }
-    const x = (5.5) / 9 * W, y = H * 1.02, s = 280 * S;               // "I": a woodcut cut-out, head down
-    ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
-    ctx.beginPath(); ctx.moveTo(-0.32, 0); ctx.lineTo(-0.36, -0.95); ctx.quadraticCurveTo(-0.32, -1.38, 0, -1.4); ctx.quadraticCurveTo(0.32, -1.38, 0.36, -0.95); ctx.lineTo(0.32, 0); ctx.closePath();
-    ctx.moveTo(0.2, -1.5); ctx.arc(0.02, -1.5, 0.2, 0, TAU);
-    ctx.restore();
-    ctx.save(); ctx.clip(); ctx.drawImage(INK, 0, 0);
-    ctx.strokeStyle = COL.paper; ctx.lineWidth = 2 * S;
-    for (let k = 0; k < 26; k++) { const yy = y - s * (0.05 + k * 0.035); ctx.beginPath(); ctx.moveTo(x - s * 0.4, yy); ctx.lineTo(x - s * 0.4 + s * (0.2 + 0.25 * Math.sin(k)), yy); ctx.stroke(); }
-    ctx.restore();
-    ctx.fillStyle = COL.spot; ctx.beginPath(); ctx.arc(x - s * 0.12, y - s * 1.08, 6 * S, 0, TAU); ctx.fill();   // the pocket, still warm
+    const r = rng(93), cx = W * 0.5, cy = -H * 0.1;
+    // waist-up, two rows on the shore; the helmets at about a quarter of the frame. "I" stands in the front row.
+    const rows = [{ n: 6, s: 400, head: 0.24, off: 0.5 }, { n: 4, s: 560, head: 0.3, off: 0 }];
+    let me = null;
+    rows.forEach((row, ri) => {
+      for (let i = 0; i < row.n; i++) {
+        const s = (row.s + 40 * (r() - 0.5)) * S, x = (i + 0.5 + (ri ? 0 : row.off - 0.5)) / row.n * W + (r() - 0.5) * 50 * S, y = H * row.head + 1.6 * s;
+        if (ri === 1 && i === 2) { me = [x, y, s]; continue; }
+        const path = () => backPath(x, y, s, { look: 1, seed: 290 + ri * 10 + i, waist: true });
+        ctx.save(); ctx.shadowColor = '#FFFFFF'; ctx.shadowBlur = 30 * S; path(); ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fill(); ctx.restore();   // the glow round each body
+        const inkC = ['#2B1C63', '#1D2A6B', '#14476A', '#4A1A5C'][(i + ri) % 4];
+        carvedFigure(x, y, s, { path, base: '#F6F4FF', line: inkC, sp: (ri ? 8 : 6) * S, seed: 290 + ri * 10 + i,   // the light eats the carving where it falls hardest
+          width: (px, py) => { const lit = clamp(1.25 - Math.hypot(px - cx, py - cy) / (H * 1.05)); return Math.pow(1 - lit, 2.2) * 0.85; } });
+      }
+    });
+    const [x, y, s] = me;                                               // "I": a woodcut cut-out, head down, the only body the light did not reach
+    { const gx = x - s * 0.47, gy = y - s * 1.08, R = 120 * S, g = ctx.createRadialGradient(gx, gy, 0, gx, gy, R);   // the pocket is on his front: its warmth only shows round his side
+      g.addColorStop(0, 'rgba(217,79,26,0.95)'); g.addColorStop(0.35, 'rgba(217,79,26,0.5)'); g.addColorStop(1, 'rgba(217,79,26,0)'); ctx.fillStyle = g; ctx.fillRect(gx - R, gy - R, 2 * R, 2 * R); }
+    carvedFigure(x, y, s, { path: () => backPath(x, y, s, { look: -1, seed: 295, waist: true }), base: INK, line: COL.paper, sp: 9 * S, seed: 295,
+      width: (px, py) => 0.32 * clamp((x - s * 0.12 - px) / (s * 0.3)) * clamp((py - (y - s * 1.0)) / (s * 0.2)) });
   }
   function auroraCracks(u, t) {                                        // 30: the ice breaking in lines of light, stopping at the statues
     auroraSky(t, 0, H);

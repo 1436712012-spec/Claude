@@ -1,4 +1,6 @@
-// Caption-rhythm animatic: node tools/animatic.mjs [--w 1920] [--out out/animatic] [--deliver path.mp4]
+// Caption-rhythm animatic: node tools/animatic.mjs [--w 1920] [--out out/animatic] [--deliver path.mp4] [--final]
+// --final: the formal compose pass. Footage as PNG straight from the renders, every drawing handed over losslessly,
+// one encode at crf 16 (preset slow). Without it: a quick review reel (JPEG in, JPEG out, crf 19).
 // Reads the shot list and every caption straight from SCRIPT.md, so editing the script and re-running
 // re-times the reel. Picture: src/film/animatic.js in Chromium, 12 drawings a second (the film is on twos).
 // Sound: a temp track from the existing instruments, timed from the same parsed script.
@@ -19,6 +21,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const A = Object.fromEntries(process.argv.slice(2).join(' ').split('--').filter(Boolean).map((s) => { const [k, ...v] = s.trim().split(/\s+/); return [k, v.join(' ') || true]; }));
 const W = +(A.w || 1920), H = 2 * Math.round(W / 2.39 / 2);
 const OUT = A.out || 'out/animatic';
+const FINAL = !!A.final, EXT = FINAL ? 'png' : 'jpg';
 fs.mkdirSync(OUT, { recursive: true });
 const log = (s) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${s}`);
 
@@ -30,9 +33,9 @@ const shot = (id) => shots.find((s) => s.id === id);
 log(`script: ${shots.length} shots, ${text.length} lines of text, ${duration} s`);
 
 // ---------- footage that already exists: the ray-marched woodcut renders, each source covering a stretch of the screen clock ----------
-// 11–20 (checkpoint ②′, with the 18–20 re-render spliced in), 23–26 and 36 (checkpoint ③). 12 is a card and stays 2D.
+// 11–20, 23–26 and 36 (checkpoint ③). 12 is a card and stays 2D.
 const SOURCES = [
-  { file: 'out/cut2b/video_rev.mp4', from: 47, ids: ['11', '13', '14', '15', '16', '17', '18', '19', '20'] },
+  { file: 'out/cut4/video.mp4', from: 47, ids: ['11', '13', '14', '15', '16', '17', '18', '19', '20'] },   // re-render: outside the vote a raised fist is a sleeve
   { file: 'out/cut3a/video.mp4', from: 96, ids: ['23', '24', '25', '26'] },
   { file: 'out/cut3b/video.mp4', from: 146, ids: ['36'] },
 ];
@@ -42,11 +45,11 @@ for (const src of SOURCES) {
   const mtime = Math.round(fs.statSync(src.file).mtimeMs);
   for (const id of src.ids) {
     const s = shot(id), f0 = Math.round((s.a - src.from) * 24), f1 = Math.round((s.b - src.from) * 24);
-    const dir = path.join('dist/anim_foot', id), stamp = path.join(dir, 'source.json'), want = JSON.stringify({ file: src.file, mtime, f0, f1 });
+    const dir = path.join(FINAL ? 'dist/final_foot' : 'dist/anim_foot', id), stamp = path.join(dir, 'source.json'), want = JSON.stringify({ file: src.file, mtime, f0, f1, EXT });
     FOOTAGE.push(id);
     if (fs.existsSync(stamp) && fs.readFileSync(stamp, 'utf8') === want) continue;
     fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
-    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', src.file, '-vf', `trim=start_frame=${f0}:end_frame=${f1},setpts=PTS-STARTPTS`, '-q:v', '2', path.join(dir, '%04d.jpg')]);
+    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', src.file, '-vf', `trim=start_frame=${f0}:end_frame=${f1},setpts=PTS-STARTPTS`, ...(FINAL ? [] : ['-q:v', '2']), path.join(dir, `%04d.${EXT}`)]);
     fs.writeFileSync(stamp, want);
     log(`footage ${id}: frames ${f0}–${f1} of ${src.file}`);
   }
@@ -55,7 +58,7 @@ for (const src of SOURCES) {
 // ---------- picture ----------
 let credit = '';
 try { credit = JSON.parse(fs.readFileSync('credits.local.json', 'utf8')).credit || ''; } catch { /* no credit file: the seal reads only 重建 */ }
-await build({ entryPoints: ['src/film/animatic.js'], bundle: true, format: 'iife', outfile: 'dist/animatic.js', logLevel: 'error', define: { __EDIT__: JSON.stringify(E), __CREDIT__: JSON.stringify(credit), __FOOTAGE__: JSON.stringify(FOOTAGE) } });
+await build({ entryPoints: ['src/film/animatic.js'], bundle: true, format: 'iife', outfile: 'dist/animatic.js', logLevel: 'error', define: { __EDIT__: JSON.stringify(E), __CREDIT__: JSON.stringify(credit), __FOOTAGE__: JSON.stringify(FOOTAGE), __FINAL__: JSON.stringify(FINAL) } });
 const fontCss = [400, 600, 700, 900].map((w) => `<link rel="stylesheet" href="/node_modules/@fontsource/noto-serif-sc/${w}.css">`).join('');
 fs.writeFileSync('dist/animatic.html', `<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">${fontCss}<style>html,body{margin:0;background:#000}canvas{display:block}</style></head><body><canvas id="c"></canvas><script src="/dist/animatic.js"></script></body></html>`);
 const srv = await serve('.');
@@ -72,13 +75,14 @@ if (!A.soundOnly) {
     for (const t of only) { const d = Math.round(t * 12); const b64 = await p.evaluate((d) => window.__draw(d), d); fs.writeFileSync(path.join(OUT, `s${String(t).replace('.', '_')}.jpg`), Buffer.from(b64, 'base64')); }
     await b.close(); srv.close(); log('stills done'); process.exit(0);
   }
-  const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', '12', '-c:v', 'mjpeg', '-i', '-',
-    '-vf', 'fps=24', '-c:v', 'libx264', '-preset', 'medium', '-crf', '19', '-pix_fmt', 'yuv420p', video]);
+  const enc = FINAL ? ['-preset', 'slow', '-crf', '16', '-profile:v', 'high', '-x264-params', 'keyint=48:min-keyint=12'] : ['-preset', 'medium', '-crf', '19'];
+  const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', '12', '-c:v', FINAL ? 'png' : 'mjpeg', '-i', '-',
+    '-vf', 'fps=24', '-c:v', 'libx264', ...enc, '-pix_fmt', 'yuv420p', video]);
   ff.stderr.on('data', (d) => log('ffmpeg: ' + String(d).trim()));
   const done = new Promise((res, rej) => ff.on('close', (c) => (c ? rej(new Error('ffmpeg ' + c)) : res())));
   const t0 = Date.now();
   for (let d = 0; d < drawings; d++) {
-    const buf = Buffer.from(await p.evaluate((d) => window.__draw(d), d), 'base64');
+    const buf = Buffer.from(await p.evaluate(([d, png]) => window.__draw(d, png), [d, FINAL]), 'base64');
     if (!ff.stdin.write(buf)) await new Promise((r) => ff.stdin.once('drain', r));
     if (d % 240 === 0) log(`drawing ${d}/${drawings} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
   }
