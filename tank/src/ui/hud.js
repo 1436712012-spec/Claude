@@ -232,7 +232,8 @@ export class Hud {
     if (od) this.glowText('OVERDRIVE', W / 2, oy - 18, 15, '#7af0ff', 'center', 800, 14, 6);
     else if (c.meter >= 100) { ctx.globalAlpha = 0.6 + 0.4 * Math.sin(g.time * 9); this.glowText('按 E 释放过载', W / 2, oy - 18, 15, '#fff', 'center', 800, 14, 4); ctx.globalAlpha = 1; }
     else this.glowText('过载', W / 2, oy - 16, 11, 'rgba(160,200,255,0.8)', 'center', 600, 4, 3);
-    this.drawSkillBadge(g, ox - 46, oy + 2);
+    // the skill badge: left of the overdrive meter on desktop; on touch that spot is taken by the gun-heat label
+    this.drawSkillBadge(g, this.touch ? ox + ow + 42 : ox - 46, oy + 2);
 
     // combo
     if (c.n >= 2) {

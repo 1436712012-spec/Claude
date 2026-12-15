@@ -8,6 +8,7 @@ export const ESHELL_G = 560;
 const HULL = rgba(0x16111a), HULL2 = rgba(0x221a28), HULL3 = rgba(0x30243a), TRIM = rgba(0x0a070c), TRACK = rgba(0x0c0a10), WHEEL = rgba(0x231a2a);
 const ASH = rgba(0x19141c), ASH2 = rgba(0x2a2226), CANOPY = rgba(0xcfc4dc), CANOPY2 = rgba(0xa79bb8);
 const RED = [1, 0.14, 0.2, 1], HOT = [1, 0.45, 0.18, 1], EMBER = [1, 0.36, 0.12, 1];
+const M = 1; // matte: metal picks up the town's warm point-light specular and washes the dark paint out to beige
 const HB = 30; // hull centre height above the track bottom: e.y = ground + HB
 
 /**
@@ -68,7 +69,9 @@ export function updateETank(w, e, dt) {
   } else if (e.mode === 'aim') {
     e.aimT += dt;
     // track the player until the last moment, then the lock freezes: that is the window to dodge
-    if (e.aimT < e.aimMax - 0.38) { e.lockX = t.x + t.vx * 0.3; e.lockY = t.y + 26; }
+    // aim at the ground under the player: the shell crosses the tank on the way down, and if the player has
+    // moved it lands exactly on the marker
+    if (e.aimT < e.aimMax - 0.38) { e.lockX = t.x + t.vx * 0.3; e.lockY = T.heightAt(e.lockX) + 4; }
     e.el = damp(e.el, solve(e, e.lockX, e.lockY), 7, dt);
     e.beep -= dt;
     if (e.beep <= 0) { e.beep = e.aimT > e.aimMax - 0.38 ? 0.09 : 0.26; w.sfx('lock', e.x, { hi: e.aimT > e.aimMax - 0.38 }); }
@@ -107,10 +110,10 @@ function updateDrop(w, e, dt) {
   const h = e.y - HB - gy;
   e.x += w.wind.v * 22 * dt;
   e.rot = Math.sin(e.t * 1.3 + e.phase) * 0.07 * Math.min(1, h / 220);
-  if (h > 170) e.vy = damp(e.vy, -150, 2, dt);
+  if (h > 150) e.vy = damp(e.vy, -210, 2, dt);
   else {
     if (!e.retro) { e.retro = true; w.sfx('retro', e.x, {}); fx.shock(e.x, e.y - HB, 200, 0.03, 0.35); }
-    e.vy = damp(e.vy, -42, 6, dt);
+    e.vy = damp(e.vy, -58, 6, dt);
     for (const sx of [-34, 34]) fx.fire(e.x + sx, e.y - HB - 4, rr(-25, 25), -rr(220, 340), rr(10, 16), 0.22);
     if (Math.random() < 0.7) fx.dust(e.x + rr(-70, 70), gy + 2, 2, 34, 220);
     fx.light(e.x, e.y - HB - 20, 40, 240, [1, 0.6, 0.3], 3.2, 0.05);
@@ -128,13 +131,22 @@ function updateDrop(w, e, dt) {
   }
 }
 
-/** barrel elevation (0 = level, toward e.dir) that lobs a shell onto (x, y); high arc at range, low arc close in */
+/**
+ * barrel elevation (0 = level, toward e.dir, relative to the hull) that drops a shell onto (x, y).
+ * Solved from the muzzle (which moves with the elevation, hence two passes) and corrected for the hull's
+ * tilt on a slope. A fast low arc at normal range; a high lob only from far away.
+ */
 function solve(e, x, y) {
-  const p = pivot(e), X = Math.max(20, (x - p.x) * e.dir), Y = y - p.y, v = e.v0, g = ESHELL_G;
-  const disc = v ** 4 - g * (g * X * X + 2 * Y * v * v);
-  if (disc < 0) return Math.PI / 4;
-  const r = Math.sqrt(disc);
-  return clamp(Math.atan((v * v + (X > 320 ? r : -r)) / (g * X)), 0.04, 1.45);
+  let el = e.el;
+  for (let k = 0; k < 3; k++) {
+    const p = pivot(e), a = (e.dir > 0 ? el : Math.PI - el) + e.rot;
+    const mx = p.x + Math.cos(a) * 60, my = p.y + Math.sin(a) * 60;
+    const X = Math.max(20, (x - mx) * e.dir), Y = y - my, v = e.v0, g = ESHELL_G;
+    const disc = v ** 4 - g * (g * X * X + 2 * Y * v * v);
+    const world = disc < 0 ? Math.PI / 4 : Math.atan((v * v + (X > 760 ? 1 : -1) * Math.sqrt(disc)) / (g * X));
+    el = clamp(world - e.rot * e.dir, 0.04, 1.45);
+  }
+  return el;
 }
 
 const lp = (e, lx, ly) => { const c = Math.cos(e.rot), s = Math.sin(e.rot), sq = 1 - 0.32 * e.squash; return { x: e.x + c * lx * e.dir - s * ly * sq, y: e.y - HB + s * lx * e.dir + c * ly * sq }; };
@@ -143,6 +155,7 @@ const barAng = (e) => (e.dir > 0 ? e.el : Math.PI - e.el) + e.rot;
 function muzzle(e) { const p = pivot(e), a = barAng(e), L = 60 - e.recoil * 12; return { x: p.x + Math.cos(a) * L, y: p.y + Math.sin(a) * L, a }; }
 
 function fire(w, e) {
+  e.el = solve(e, e.lockX, e.lockY); // settle the last few hundredths of a radian the damped barrel has left
   const fx = w.fx, m = muzzle(e), T = w.terrain;
   const b = { x: m.x, y: m.y, vx: Math.cos(m.a) * e.v0, vy: Math.sin(m.a) * e.v0, life: 7, heavy: true, g: ESHELL_G, age: 0, src: e.id };
   // where it will come down: the ground marker the player reads while it is in the air
@@ -303,7 +316,7 @@ export function updateWrecks(w, dt) {
 
 // ---------------------------------------------------------------------------------------------
 function hullParts(L0, LA, e, F, colA, colB, colC, glowK, tm) {
-  const d = e.dir, rot = e.rot, P = (lx, ly, hw, hh, r, rad, col, bevel = 3, emis = 0) => { const p = lp(e, lx, ly); L0.rbox(p.x, p.y, hw, hh * (1 - 0.32 * e.squash), rot + r * d, rad, col, bevel, emis, 0, F); };
+  const d = e.dir, rot = e.rot, P = (lx, ly, hw, hh, r, rad, col, bevel = 3, emis = 0) => { const p = lp(e, lx, ly); L0.rbox(p.x, p.y, hw, hh * (1 - 0.32 * e.squash), rot + r * d, rad, col, bevel, emis, M, F); };
   // tracks, links and road wheels with red hubs
   P(0, 10, 57, 10, 0, 10, TRACK, 4);
   for (let i = 0; i < 16; i++) {
@@ -312,23 +325,23 @@ function hullParts(L0, LA, e, F, colA, colB, colC, glowK, tm) {
   }
   for (let i = 0; i < 6; i++) {
     const p = lp(e, -45 + i * 18, 9.5);
-    L0.circle(p.x, p.y, 7, WHEEL, 3, 0, 0, F);
-    if (glowK > 0) LA.glowDot(p.x, p.y, 1.8, 4, RED, 1.2 * glowK);
+    L0.circle(p.x, p.y, 7, WHEEL, 3, 0, M, F);
+    if (glowK > 0) LA.glowDot(p.x, p.y, 1.2, 2, RED, 0.8 * glowK);
   }
-  const sp = lp(e, 52, 12); L0.circle(sp.x, sp.y, 8.5, WHEEL, 3, 0, 0, F);
+  const sp = lp(e, 52, 12); L0.circle(sp.x, sp.y, 8.5, WHEEL, 3, 0, M, F);
   // segmented side plates (the scorpion's body), hull, sloped glacis
   for (let i = 0; i < 5; i++) P(-38 + i * 17, 24, 9.5, 5.2, 0.05, 2, i % 2 ? colB : colC, 2.5);
   const hp = lp(e, -2, 32);
-  L0.trap(hp.x, hp.y, 52, 7 * (1 - 0.32 * e.squash), 40, rot, 3, colA, 4, 0, 0, F);
+  L0.trap(hp.x, hp.y, 52, 7 * (1 - 0.32 * e.squash), 40, rot, 3, colA, 4, 0, M, F);
   P(42, 32, 15, 4, -0.45, 2, colB, 3);
   P(-44, 32, 10, 4, 0.5, 2, colA, 2.5);
   if (glowK > 0) {
     // enemy markings: emissive red, so the tank reads as hostile under any light
-    P(0, 19.5, 50, 1.2, 0, 1, [1, 0.16, 0.22, 1], 1, 3 * glowK);
-    P(36, 34, 9, 1, -0.45, 0.8, [1, 0.16, 0.22, 1], 1, 2.6 * glowK);
-    for (let i = 0; i < 5; i++) { const q = lp(e, -38 + i * 17, 24); LA.glowDot(q.x, q.y, 1.6, 5, RED, 1.4 * glowK); }
-    // additive red seams along the hull top and skirt: they cut through the town's warm haze
-    for (const [lx, ly, hw] of [[-2, 39.5, 40], [0, 19.5, 52]]) { const q = lp(e, lx, ly); LA.glow(q.x, q.y, hw, 1.4, e.rot, 1.4, SH.RBOX, 6, RED, 1.5 * glowK); }
+    // a dark silhouette drawn in a few thin red lines (skirt, hull lip, glacis)
+    P(0, 19.5, 50, 0.8, 0, 0.8, [1, 0.16, 0.22, 1], 1, 1.8 * glowK);
+    P(-2, 39.5, 40, 0.6, 0, 0.6, [1, 0.16, 0.22, 1], 1, 1.4 * glowK);
+    P(36, 34, 9, 0.7, -0.45, 0.6, [1, 0.16, 0.22, 1], 1, 1.6 * glowK);
+    { const q = lp(e, 0, 19.5); LA.glow(q.x, q.y, 50, 0.8, e.rot, 0.8, SH.RBOX, 2.5, RED, 0.45 * glowK); }
   }
   return P;
 }
@@ -354,25 +367,25 @@ export function drawETank(w, e, L0, LA) {
   // barrel behind the turret
   const pv = pivot(e), a = barAng(e), rec = e.recoil * 12;
   const bc = Math.cos(a), bs = Math.sin(a);
-  L0.rbox(pv.x + bc * (30 - rec), pv.y + bs * (30 - rec), 30, 3.4, a, 2, HULL2, 2, 0, 0, F);
-  L0.rbox(pv.x + bc * (58 - rec), pv.y + bs * (58 - rec), 5.5, 4.8, a, 1.5, TRIM, 2, 0, 0, F);
+  L0.rbox(pv.x + bc * (30 - rec), pv.y + bs * (30 - rec), 30, 3.4, a, 2, HULL2, 2, 0, M, F);
+  L0.rbox(pv.x + bc * (58 - rec), pv.y + bs * (58 - rec), 5.5, 4.8, a, 1.5, TRIM, 2, 0, M, F);
   // angular turret set back on the hull, hatch, red eye
   const tp = lp(e, -6, 44);
-  L0.trap(tp.x, tp.y, 27, 8.5 * (1 - 0.32 * e.squash), 18, rot, 3, HULL3, 4, 0, 0, F);
-  const hh = lp(e, -12, 53); L0.circle(hh.x, hh.y, 5, HULL2, 2.5, 0, 0, F);
+  L0.trap(tp.x, tp.y, 27, 8.5 * (1 - 0.32 * e.squash), 18, rot, 3, HULL3, 4, 0, M, F);
+  const hh = lp(e, -12, 53); L0.circle(hh.x, hh.y, 5, HULL2, 2.5, 0, M, F);
   const aiming = e.mode === 'aim', lockOn = aiming && e.aimT > e.aimMax - 0.38;
   const eye = lp(e, 17, 46);
-  { const q = lp(e, -6, 52.5); LA.glow(q.x, q.y, 18, 1.2, rot, 1.2, SH.RBOX, 5, RED, 1.3); } // turret roof seam
-  LA.glowDot(eye.x, eye.y, 3.4, 12, RED, aiming ? (lockOn ? 6 : 3.5) : 1.4 + 0.6 * Math.sin(w.time * 3 + e.id));
+  { const q = lp(e, -6, 52.5); L0.rbox(q.x, q.y, 17, 0.6, rot, 0.6, [1, 0.16, 0.22, 1], 1, 1.4, M, 0); } // turret roof seam
+  LA.glowDot(eye.x, eye.y, 2.4, 5, RED, aiming ? (lockOn ? 3.2 : 2.2) : 1.1 + 0.4 * Math.sin(w.time * 3 + e.id));
   // scorpion-tail antenna curling over the turret, a blinking sting
   let prev = lp(e, -24, 50);
   for (let i = 1; i <= 6; i++) {
     const u = i / 6, ax = -24 + (-50 + 24) * 2 * u * (1 - u) + (-8 + 24) * u * u, ay = 50 + (98 - 50) * 2 * u * (1 - u) + (104 - 50) * u * u;
     const p = lp(e, ax, ay);
-    L0.rbox((p.x + prev.x) / 2, (p.y + prev.y) / 2, Math.hypot(p.x - prev.x, p.y - prev.y) / 2 + 0.6, 1.3 - u * 0.5, Math.atan2(p.y - prev.y, p.x - prev.x), 0.6, i % 2 ? HULL3 : HULL2, 0.8, 0, 0, F);
+    L0.rbox((p.x + prev.x) / 2, (p.y + prev.y) / 2, Math.hypot(p.x - prev.x, p.y - prev.y) / 2 + 0.6, 1.3 - u * 0.5, Math.atan2(p.y - prev.y, p.x - prev.x), 0.6, i % 2 ? HULL3 : HULL2, 0.8, 0, M, F);
     prev = p;
   }
-  LA.glowDot(prev.x, prev.y, 2.4, 9, RED, Math.sin(w.time * 7 + e.id) > 0 ? 3.2 : 0.6);
+  LA.glowDot(prev.x, prev.y, 2, 5, RED, Math.sin(w.time * 7 + e.id) > 0 ? 2 : 0.4);
   // headlights (and their beams at night)
   const hl = lp(e, 55, 27);
   LA.glowDot(hl.x, hl.y, 2.6, 7, [1, 0.92, 0.75, 1], 2.2);
@@ -382,11 +395,11 @@ export function drawETank(w, e, L0, LA) {
   }
   // rangefinder laser painting the player while it aims
   if (aiming) {
-    const t = w.tank, m = muzzle(e), tx = e.lockX, ty = e.lockY;
+    const t = w.tank, m = muzzle(e), tx = e.lockX, ty = e.lockY + 22; // paint the hull, not the ground under it
     const fl = lockOn ? (Math.sin(w.time * 60) > 0 ? 1 : 0.3) : 0.55 + 0.25 * Math.sin(w.time * 25);
     LA.glowLine(eye.x, eye.y, tx, ty, lockOn ? 1.3 : 0.9, 5, lockOn ? [1, 0.55, 0.55, 1] : RED, 1.6 * fl);
     LA.push(tx, ty, 26 - 12 * Math.min(1, e.aimT / e.aimMax), 1.4, 0, 0, SH.RING, 2.5, 1, 0.2, 0.25, 1, 2 * fl, 3, 0, 0);
-    LA.glowDot(m.x, m.y, 4, 10, RED, 1.2 * fl);
+    LA.glowDot(m.x, m.y, 3, 5, RED, 0.8 * fl);
     if (!t.dead) LA.glowDot(tx, ty, 3, 6, RED, 2 * fl);
   }
 }

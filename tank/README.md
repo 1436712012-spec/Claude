@@ -150,7 +150,7 @@ src/sim     地形、坦克、基础武器、武器库(arsenal)、自动炮手(g
 src/audio   WebAudio 合成
 src/ui      HUD（含武器栏、三选一、触控界面）、设置面板
 tools/      build.mjs 单文件打包；shot / planes / sky / title / arms 无头截图工具
-tests/      interaction / touch / modes（难度·无尽）/ boss / evo（进化与组合技）/ weather / tanks（战车·技能·星屑·机库）/ contextloss
+tests/      interaction / touch / modes（难度·无尽）/ boss / evo（进化与组合技）/ weather / tanks（战车·技能·星屑·机库）/ etank（敌方坦克）/ dist（单文件构建）/ contextloss
 ```
 
 ## 测试
@@ -165,6 +165,8 @@ node tests/boss.mjs                      # 飞艇入场、部件击毁、核心�
 node tests/evo.mjs /tmp/evo              # 三种进化 + 两个组合技各自触发并截图
 node tests/weather.mjs /tmp/wx           # 天气排期、沙暴阵风与隐没、雨夜打滑、雷暴落雷/暴露/充能、雷入奇点
 node tests/tanks.mjs                     # 三台战车属性、二段跳、三种技能、星屑结算/购买/存档/修复、起始武器、机库流程
+node tests/etank.mjs                     # 敌方坦克：开进与保持距离、锁定与落点、躲避、拦截、顶甲、踩扁、冲撞、击毁残骸、伞降、排期、自动炮手
+node tests/dist.mjs                      # 打包后的单文件能启动并正常游玩（开发服务器下没问题、打包后才出错的情况只有它能发现）
 ```
 
 URL 参数：`?fps=1` 显示帧率；`?autostart=1&bot=1` 机器人自动游玩；`?arms=all&lv=3`（或 `arms=tesla,rail`）直接给武器；
@@ -180,6 +182,8 @@ URL 参数：`?fps=1` 显示帧率；`?autostart=1&bot=1` 机器人自动游玩�
 - 难度 / 无尽 8 项、飞艇 Boss 10 项、进化与组合技 5 个场景、天气 5 项全部通过，并逐张检查了截图。
 - 机器人整局浸泡（第 1–8 波，含三种天气与 Boss）零报错。
 - 战车 / 技能 / 星屑 / 机库 12 项全部通过；三台战车的技能实战截图与机库各界面截图逐张检查过（据此调暗了天穹裂的爆光）。
+- 敌方坦克 14 项全部通过；锁定激光、飞行中的落点圈、伞降、击毁残骸都截图检查过（据此把车身改为哑光并收细红色描线，避免在小镇暖光下发白或糊成一团红光）。
+- 单文件构建测试会加载 `dist/` 里的成品并实际开局；它能复现此前一次只在打包版出现的启动崩溃（模块循环引用）。
 
 **未验证**：
 - **真实手机与真实 GPU 的帧率**（软件渲染只有几帧每秒；iOS Safari 的全屏/横屏锁定行为各机型不同）。

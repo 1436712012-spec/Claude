@@ -6,6 +6,7 @@ import { Fx } from './fx.js';
 import { Town, Props } from './town.js';
 import { computeSky } from './sky.js';
 import { spawnEnemy, updateEnemies, updateEnemyShots, drawEnemies } from './enemies.js';
+import { splash } from './combat.js';
 import { updateShells, updateClouds, updateTracers, updateMissiles, drawShots } from './weapons.js';
 import { Arsenal, DEFS } from './arsenal.js';
 import { Gunner } from './gunner.js';
@@ -186,6 +187,10 @@ export class Game {
     this.weather.set(wk, this.time);
     if (wk !== 'clear') this.banner.sub += ' · ' + this.weather.info.name;
   }
+
+  /** test helpers: a radial hit at a point; an enemy tank dropped under canopies */
+  splashAt(x, y, R, dmg) { return splash(this, x, y, R, dmg, {}); }
+  spawnDrop(side) { return spawnEnemy(this, 'etank', side, { drop: true }); }
 
   /** test helper: spawn an aircraft at an exact position */
   spawnDirect(kind, x, y, dir) {
