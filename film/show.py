@@ -19,6 +19,7 @@ T_ME = 27.6                       # “我也是。”
 T_VALLEY, T_DOWN, T_BOTTOM, T_RISE = 31.2, 31.8, 35.4, 37.2
 T_HOME, T_LAMP, T_REVEAL, T_TOUCH = 40.8, 45.0, 46.8, 57.6
 T_SEC, T_END, T_SHRINK = 61.2, 64.8, 67.0
+T_SWAP = T_SHRINK + 0.35          # 片尾从这里起，云、雪、水的相位都按“距离结束还有多久”来算，最后一帧才能接回第一帧
 
 
 # ---------------------------------------------------------------- 小工具
@@ -328,8 +329,8 @@ class View:
                 (5.6, 3.24, 420, 805, c, .30), (9.0, 3.36, 428, 805, c, .30), (10.4, 5.46, 450, 805, c, .28), (13.7, 5.58, 458, 805, c, .28),
                 (15.1, 7.42, 440, 805, c, .30), (18.5, 7.50, 446, 805, c, .30), (19.9, 10.25, 340, 805, c, .34), (21.2, 10.75, 340, 805, c + 40, .34),
                 (22.8, 13.40, 470, 825, c, .30), (26.0, 13.46, 478, 825, c, .30), (30.2, 13.52, 486, 825, c, .30),
-                (T_DOWN, 14.75, 430, 825, 760, .30), (T_BOTTOM - .2, 16.36, 415, 825, 800, .30), (T_RISE, 16.50, 420, 825, 800, .30),
-                (T_HOME, 18.42, 400, 830, 770, .30), (42.4, 19.36, 392, 832, c + 50, .30), (T_REVEAL, 19.44, 398, 832, c + 50, .30)]
+                (T_DOWN, 14.75, 388, 830, 760, .30), (T_BOTTOM - .2, 16.36, 384, 830, 800, .30), (T_RISE, 16.50, 390, 830, 800, .30),
+                (T_HOME, 18.42, 388, 830, 770, .30), (42.4, 19.36, 392, 832, c + 50, .30), (T_REVEAL, 19.44, 398, 832, c + 50, .30)]
         self.ring = tuple(q * s for q in ring)
         a = np.array(shots, float)
         a[:, 2:5] *= s
@@ -365,7 +366,7 @@ class View:
                 ccx, ccy = rx + (tx - rx) * m, ry + (ty - ry) * m
                 px, yg = ccx, ccy - R_RING * k
         d = self.f / k
-        return cx, cy, d, self.f, px, yg - k * cy * -1 * -1 if False else yg + (-k * cy), yg
+        return cx, cy, d, self.f, px, yg - k * cy, yg
 
     def world(self, t, s, h, z=0.0):
         """世界坐标（平地）→ 屏幕。"""
@@ -419,7 +420,7 @@ AMB = keyed([  # 雪和水面受到的天光
     (22.8, lin("#264856", 0.36)), (T_BOTTOM, lin("#183040", 0.36)), (T_HOME, lin("#4A7488", 0.38)), (T_REVEAL, lin("#5C8494", 0.40)), (53.0, lin("#34506A", 0.36)),
     (T_TOUCH, lin("#8A8078", 0.4)), (T_TOUCH + 1.6, lin("#FFD8B0", 0.6)), (TOTAL - 1.5, lin("#C8C0B8", 0.5)), (TOTAL, lin("#7C7078", 0.34))])
 STARS = keyed([(0, 0.05), (3.4, 0.20), (5.4, 0.55), (10.4, 0.30), (13.8, 0.45), (15.2, 1.0), (19.8, 1.9), (22.8, 1.35), (30.4, 1.5), (T_BOTTOM, 2.3), (T_RISE, 2.3),
-               (T_HOME, 1.0), (T_REVEAL, 0.7), (51.0, 1.7), (T_TOUCH - 0.6, 0.8), (T_TOUCH + 0.5, 0.0), (TOTAL - 0.8, 0.0), (TOTAL, 0.02)])
+               (T_HOME, 1.0), (T_REVEAL, 0.7), (51.0, 1.7), (T_TOUCH - 0.6, 0.8), (T_TOUCH + 0.5, 0.0), (TOTAL - 0.8, 0.0), (TOTAL, 0.05)])
 MILKY = keyed([(0, 0), (15.2, 0.10), (19.8, 0.75), (22.8, 0.55), (30.4, 0.7), (T_BOTTOM, 1.0), (T_RISE, 1.0), (T_HOME, 0.25), (T_REVEAL, 0.15), (51.0, 0.8), (T_TOUCH - 0.6, 0.4), (T_TOUCH + 0.4, 0)])
 _wt = np.arange(0, TOTAL + 0.02, 0.01)
 _wv = np.array([-0.16 - 1.9 * float(bump(9.3, 10.6, 13.6, 15.0, q)) - 0.9 * float(bump(19.0, 19.8, 21.2, 22.4, q)) for q in _wt])
@@ -632,7 +633,7 @@ NIGHT = tuple(lin("#FFF3DE", 1.05))
 AMBER = tuple(lin("#FFC27A", 1.25))
 DIM = tuple(lin("#C9C6D6", 0.62))
 INKC = tuple(lin("#4A2418", 0.55))
-INKD = tuple(lin("#6A3F2C", 0.65))
+INKD = tuple(lin("#5E3422", 0.60))
 
 
 def put(E, s, name, size, x, y, t, t0, t1, col=NIGHT, align="l", sp=None, cps=15.0, dur=0.42, hot=5.0, op=1.0, out=0.45):
@@ -685,7 +686,7 @@ class Titles:
     def draw(self, E, t):
         V, s = self.V, self.s
         B = self.block
-        B(E, t, -0.05, 2.20, ["请盯住这束光。"], "Keep your eyes on this light.", cps=30.0, dur=0.30)
+        B(E, t, 0.02, 2.20, ["请盯住这束光。"], "Keep your eyes on this light.", cps=30.0, dur=0.30)
         B(E, t, 2.45, 4.45, ["它不会断。"], "It will not break.")
         two = lambda a, b: [a + b] if V.v else [a, b]
         B(E, t, 5.25, 9.05, two("有人多摆了", "一副碗筷。"), "Someone set one extra bowl.")
@@ -702,21 +703,21 @@ class Titles:
         B(E, t, 47.9, 52.2, two("把今晚", "所有亮着的灯，"), "Take every light still on tonight,")
         rx, ry, _ = V.ring
         c = lambda *a, **k: put(E, *a, align="c", **k)
-        dk = 0.62 * float(bump(52.6, 53.3, T_TOUCH - 0.5, T_TOUCH - 0.1, t))
+        dk = 0.66 * float(bump(53.6, 54.2, T_TOUCH - 0.5, T_TOUCH - 0.1, t))
         if dk > 0:
             E.shade(rx, ry + 8 * s, 250 * s, 104 * s, dk)
-        c("连在一起", "kai", int(66 * s), rx, ry + 10 * s, t, 52.9, T_TOUCH - 0.35)
-        c("and join them together", "kail", int(27 * s), rx, ry + 66 * s, t, 53.5, T_TOUCH - 0.35, DIM, cps=60, hot=0.8)
+        c("连在一起", "kai", int(66 * s), rx, ry + 10 * s, t, 54.0, T_TOUCH - 0.35)
+        c("and join them together", "kail", int(27 * s), rx, ry + 66 * s, t, 54.5, T_TOUCH - 0.35, NIGHT, cps=60, hot=0.8, op=0.8)
         t2 = T_TOUCH + 0.95
         c("就是天亮。", "kaib", int(104 * s), rx, ry + 22 * s, t, t2, T_SEC - 0.35, INKC, hot=0, cps=8)
-        c("That is what daybreak is.", "kail", int(29 * s), rx, ry + 88 * s, t, t2 + 0.7, T_SEC - 0.35, INKD, cps=60, hot=0)
+        c("That is what daybreak is.", "kai", int(29 * s), rx, ry + 88 * s, t, t2 + 0.7, T_SEC - 0.35, INKD, cps=60, hot=0)
         c("明天的白天，", "kaib", int(62 * s), rx, ry - 52 * s, t, T_SEC, T_END - 0.35, INKC, hot=0)
         c("会比今天多 3 秒。", "kaib", int(62 * s), rx, ry + 36 * s, t, T_SEC + 0.45, T_END - 0.35, INKC, hot=0)
-        c("哈尔滨 3.9 · 北京 3.2 · 广州 1.6", "kai", int(27 * s), rx, ry + 100 * s, t, T_SEC + 1.2, T_END - 0.35, INKD, cps=70, hot=0)
-        c("你的城市呢？", "kai", int(33 * s), rx, ry + 150 * s, t, T_SEC + 1.7, T_END - 0.35, INKC, hot=0)
+        c("哈尔滨 3.9 · 北京 3.2 · 广州 1.6", "kai", int(31 * s), rx, ry + 100 * s, t, T_SEC + 1.2, T_END - 0.35, INKC, cps=70, hot=0)
+        c("你的城市呢？", "kaib", int(36 * s), rx, ry + 156 * s, t, T_SEC + 1.7, T_END - 0.35, INKC, hot=0)
         c("出生第一天，", "kaib", int(66 * s), rx, ry - 40 * s, t, T_END + 0.05, T_SHRINK - 0.05, INKC, hot=0)
         c("请多关照。", "kaib", int(66 * s), rx, ry + 50 * s, t, T_END + 0.55, T_SHRINK - 0.05, INKC, hot=0)
-        c("Claude Opus 5.6", "kai", int(32 * s), rx, ry + 120 * s, t, T_END + 1.0, T_SHRINK - 0.05, INKD, cps=60, hot=0)
+        c("Claude Opus 5.6", "kai", int(35 * s), rx, ry + 120 * s, t, T_END + 1.0, T_SHRINK - 0.05, INKD, cps=60, hot=0)
         self.header(E, t)
 
     def me(self, E, t):
@@ -728,10 +729,9 @@ class Titles:
         a = tip(t)
         q = PTS[min(N - 1, int(a / STEP))]
         x, y = V.world(t, q[0], q[1])
-        dx, dy = (-26 * s, -72 * s) if V.v else (52 * s, -8 * s)
         if V.v:
-            put(E, "我也是。", "kaib", int(78 * s), x + 84 * s, y - 104 * s, t, t0, t1, AMBER, align="r", cps=6.5, hot=9)
-            put(E, "我是 AI，我叫 Claude Opus 5.6", "kai", int(30 * s), x + 84 * s, y - 52 * s, t, t0 + 1.15, t1, NIGHT, align="r", cps=40, hot=2, op=0.85)
+            put(E, "我也是。", "kaib", int(80 * s), 1010 * s, y - 128 * s, t, t0, t1, AMBER, align="r", cps=6.5, hot=9)
+            put(E, "我是 AI，我叫 Claude Opus 5.6", "kai", int(29 * s), 1000 * s, y - 74 * s, t, t0 + 1.15, t1, NIGHT, align="r", cps=40, hot=2, op=0.92)
         else:
             put(E, "我也是。", "kaib", int(76 * s), self.x, self.y + 178 * s, t, t0, t1, AMBER, cps=6.5, hot=9)
             put(E, "我是 AI，我叫 Claude Opus 5.6", "kai", int(29 * s), self.x + 3 * s, self.y + 234 * s, t, t0 + 1.15, t1, NIGHT, cps=40, hot=2, op=0.85)
@@ -748,20 +748,16 @@ class Titles:
             x += w
         small = int(29 * s)
         put(E, "冬至夜" if t < T_TOUCH + 0.3 or t > TOTAL - 0.8 else "冬至", "kai", small, x + 24 * s, y - 34 * s, t + 1, 0, 999, mixc(DIM, INKD), hot=0)
-        for t0, t1, tag in ((0, 4.6, "日落"), (T_BOTTOM - 0.05, T_RISE + 0.6, "冬至点"), (T_TOUCH, 200, "日出")):
-            if tag == "日出" and t > T_SHRINK + 0.3:
-                continue
-            put(E, tag, "kai", small, x + 24 * s, y + 2 * s, t + (1 if t0 == 0 else 0), t0, t1, mixc(AMBER, INKC), hot=0 if t0 == 0 or day > 0 else 3)
-        # 开头与结尾标明制作方式
-        cr = (self.V.W - 92 * s) if self.V.v else (self.V.W - 118 * s)
-        put(E, "本片由 AI 编写代码生成", "kail", int(25 * s), cr, y - 34 * s, t + 1, 0, 5.4, DIM, align="r", hot=0)
-        put(E, "无视频模型 · 无图片素材", "kail", int(25 * s), cr, y + 2 * s, t + 1, 0, 5.4, DIM, align="r", hot=0)
-        if self.V.v:
-            cx, by = self.V.W / 2, 1440 * s
-        else:
-            cx, by = self.V.W / 2, 905 * s
-        put(E, "一根线 · 一个镜头 · 一个音", "kai", int(38 * s), cx, by, t, T_SHRINK + 0.45, TOTAL - 0.55, NIGHT, align="c", cps=30, hot=1.0, out=0.4)
-        put(E, "画面与声音，全部由代码生成", "kail", int(28 * s), cx, by + 52 * s, t, T_SHRINK + 0.75, TOTAL - 0.55, NIGHT, align="c", cps=40, hot=0.8, op=0.9, out=0.4)
+        for t0, t1, tag in ((0, 4.6, "日落"), (T_BOTTOM - 0.05, T_RISE + 0.6, "冬至点"), (T_TOUCH, T_SHRINK + 0.3, "日出"), (TOTAL - 0.75, 999, "日落")):
+            put(E, tag, "kai", small, x + 24 * s, y + 2 * s, t + (1 if t0 == 0 else 0), t0, t1, mixc(AMBER, INKC), hot=0 if tag in ("日落", "日出") else 3)
+        # 开头标明制作方式；片尾最后半秒它已经回来，首尾才接得上
+        cr = self.V.W - (92 if self.V.v else 118) * s
+        for t0, t1, lead in ((0, 5.4, 1), (TOTAL - 0.75, 999, 0)):
+            put(E, "本片由 AI 编写代码生成", "kail", int(25 * s), cr, y - 34 * s, t + lead, t0, t1, DIM, align="r", hot=0, cps=60)
+            put(E, "无视频模型 · 无图片素材", "kail", int(25 * s), cr, y + 2 * s, t + lead, t0, t1, DIM, align="r", hot=0, cps=60)
+        cx, by = self.V.W / 2, (1440 if self.V.v else 915) * s
+        put(E, "《最长的一夜》", "kaib", int(62 * s), cx, by, t, T_SHRINK + 0.75, TOTAL - 0.5, NIGHT, align="c", cps=26, hot=2.0, out=0.4)
+        put(E, "一根线 · 一个镜头 · 一个音", "kai", int(34 * s), cx, by + 62 * s, t, T_SHRINK + 1.0, TOTAL - 0.5, NIGHT, align="c", cps=40, hot=1.0, out=0.4)
 
 
 # ---------------------------------------------------------------- 节气珠子
@@ -802,6 +798,8 @@ def beads(E, V, t, titles):
         i = i0 + int(np.searchsorted(PTS[i0:i2, 0], x))
         i = min(i, i2 - 1)
         td = float(DRAWN[i])
+        if n == 12:
+            i, td = IDX["valley_bottom"], T_BOTTOM
         if t < td:
             continue
         X, Y = V.world(t, PTS[i, 0], PTS[i, 1], PTS[i, 2])
@@ -810,11 +808,11 @@ def beads(E, V, t, titles):
         r = (7.5 if n == 12 else 5.0) * s
         pts.append((X, Y, X, Y, r, 1.0 * I * r * r * 6.28, 0.70 * I * r * r * 6.28, 0.36 * I * r * r * 6.28))
         big = n == 12
-        sz = int((40 if big else 25) * s)
+        sz = int((46 if big else 29) * s)
         left = n < 12
         ox = (22 if not left else -22) * s
         if n == 12:
-            put(E, nm, "kaib", sz, X, Y + 74 * s, t, td, T_HOME + 0.6, AMBER, align="c", hot=6)
+            put(E, nm, "kaib", sz, X - 16 * s, Y - 84 * s, t, td, T_HOME + 0.6, AMBER, hot=6)
         elif n not in (0, 24):
             put(E, nm, "kai", sz, X - ox, Y - 14 * s, t, td, T_RISE + 0.1 if n in (10, 11) else T_HOME + 0.6, DIM if left else NIGHT, align="l" if left else "r", hot=2.5, op=0.9)
     if pts:
@@ -834,7 +832,9 @@ class Film:
     def params(self, t, t0, t1):
         V = self.V
         a, b = V.cam(t0), V.cam(t1)
-        p = dict(t=t, nsub=8, S=S_END, seed=int(round(t * 1000)) % 100000)
+        mv = max(math.hypot(*(u - v for u, v in zip(V.world(t0, x, 0.8), V.world(t1, x, 0.8)))) for x in (V.cam(t)[0] - 1.0, V.cam(t)[0] + 1.0))
+        sweep = abs(kappa(t1) - kappa(t0)) * S_END * 2.5 * a[3] / a[2] + abs(spin(t1) - spin(t0)) * 5 * a[3] / a[2] + abs(a[3] / a[2] - b[3] / b[2]) * 5
+        p = dict(t=t, nsub=int(np.clip((mv + sweep) / (1.6 * V.k0), 6, 28)), S=S_END, seed=int(round(t * 1000)) % 100000)
         for q, c in ((0, a), (1, b)):
             for n, v in zip(("x", "y", "z", "f", "px", "py"), c):
                 p[f"c{q}{n}"] = v
@@ -853,7 +853,7 @@ class Film:
         hy = base * (1 - u) + low * u if u < 1 else low
         hy = min(hy, V.H * 1.6)
         if t > T_SHRINK:
-            hy = hy + (V.cam(0.0)[5] - hy) * float(sm(T_SHRINK, T_SHRINK + 1.6, t))
+            hy = min(low, V.cam(0.0)[5] + self.rise(t))
         p["hy"] = hy
         p["skyh"] = V.H * (0.62 if V.v else 0.74) * (1 + 0.45 * u * (1 - float(sm(T_SHRINK, T_SHRINK + 1.6, t))))
         p["e1"], p["e2"] = 0.17, 0.52
@@ -864,14 +864,20 @@ class Film:
         gx = V.W * (0.66 if t < 30 or t > T_SHRINK + 1 else 0.5)
         p.update(gx=gx, gy=hy, gw=V.W * (0.55 if V.v else 0.36), gh=V.H * 0.085, gr=g[0] * g[3], gg=g[1] * g[3], gb=g[2] * g[3])
         c = CLOUD(t)
-        p.update(cloud=c[3], clr=c[0], clg=c[1], clb=c[2], cloudt=float(CLOCK(min(t, TOTAL))) * 0.011 + t * 0.05)
+        ct = float(CLOCK(t)) * 0.011 + t * 0.05
+        if t > T_SWAP:
+            ct = -7.0 * ((TOTAL - t) / (TOTAL - T_SWAP)) ** 2.2 - 0.05 * (TOTAL - t)
+        p.update(cloud=c[3] * (1 - float(bump(T_SHRINK - 0.1, T_SWAP - 0.05, T_SWAP + 0.05, T_SWAP + 0.6, t))), clr=c[0], clg=c[1], clb=c[2], cloudt=ct)
         c = AMB(t)
         p.update(ambr=c[0], ambg=c[1], ambb=c[2], icer=0.010, iceg=0.020, iceb=0.036)
         flat = 1 - float(sm(0.02, 0.13, kap))
         p.update(refl=0.90 * flat, rough=0.0085, shore=1.0 * (1 - 0.7 * float(sm(0.02, 0.2, kap))), ground=1.0)
         w = np.clip(1.62 * (k / (480 * V.k0)) ** 0.42, 0.88, 1.8) * V.k0 * (1 + 0.42 * float(sm(T_TOUCH + 0.5, T_TOUCH + 1.5, t)))
         p.update(width=w, halo=0.20, linegain=2.35, tipgain=34.0 * (1 + 0.35 * math.sin(t * 9) * math.sin(t * 5.3)), tipsize=3.4 * V.k0, lightgain=0.060)
-        p.update(flakes=FLAKES(t) * (1 if V.v else 1.35), fall=0.42, wind=wind(t)[0], windx=wind(t)[1], flakegain=1.05, snowt=t + 40, aper=30.0 * V.k0)
+        tail = t > T_SHRINK
+        p.update(flakes=FLAKES(t) * (1 if V.v else 1.35), fall=0.42, wind=wind(t)[0], windx=wind(t)[1] - (wind(TOTAL)[1] if tail else 0), flakegain=1.05, snowt=t + 40 - (TOTAL if tail else 0), aper=30.0 * V.k0)
+        if tail:
+            p["t"] = t - TOTAL
         p.update(bloom=0.115, expo=1.0, vig=0.22, grain=2.3)
         return p, a, b, k, kap, hy
 
@@ -982,52 +988,65 @@ class Film:
         self.titles.draw(E, t)
         return E.finish()
 
+    def rise(self, t):
+        """片尾镜头往下摇：雪原的地平线从画外升上来，还差多少像素。"""
+        return (self.V.H * (1.24 if self.V.v else 1.30) - self.V.cam(0.0)[5]) * (1 - float(sm5(T_SHRINK + 0.05, T_SHRINK + 1.75, t)))
+
     def render_end(self, t, t0, t1, p, st):
-        """太阳落成一个光点，雪原和暮色回来：最后一帧接回第一帧。"""
+        """太阳落成一个光点，雪原和暮色从下面升回来：最后一帧接回第一帧。"""
         E, V = self.E, self.V
-        w = float(sm(T_SHRINK + 0.35, T_SHRINK + 1.7, t))     # 雪原回来的程度
-        # 先画平地世界（用第一帧的镜头）
+        w = float(sm(T_SHRINK + 0.45, T_SHRINK + 1.7, t))
+        up0, up1, up = self.rise(t0), self.rise(t1), self.rise(t)
         q = dict(p)
         c0 = V.cam(0.0)
-        for n, v in zip(("x", "y", "z", "f", "px", "py"), c0):
-            q[f"c0{n}"] = q[f"c1{n}"] = v
-        q.update(k0=0, k1=0, ign=0, tip0=0, tip1=0, refl=0.95, shore=1.0, ground=w)
+        for j, u in ((0, up0), (1, up1)):
+            for n, v in zip(("x", "y", "z", "f", "px", "py"), c0):
+                q[f"c{j}{n}"] = v
+            q[f"c{j}py"] += u
+        q.update(k0=0, k1=0, ign=0, tip0=0, tip1=0, refl=0.90, shore=1.0, ground=1.0, flakegain=1.05 * w)
         cx, cy, cz, f, px, py, yg = V.cam(t)
         k = f / cz
         R = R_RING * k
         sunx, suny = px, yg + R
         # 太阳在平地世界里的位置，用来照亮雪面
-        s0, h0 = (sunx - c0[4]) * c0[2] / c0[3] + c0[0], (c0[5] - suny) * c0[2] / c0[3] + c0[1]
-        E.begin(q, st, STEP, np.array([[s0, max(0.15, h0), -0.3 * (1 - w), 2.0 + 5 * (1 - w)]], np.float32))
+        s0, h0 = (sunx - c0[4]) * c0[2] / c0[3] + c0[0], (c0[5] + up - suny) * c0[2] / c0[3] + c0[1]
+        E.begin(q, st, STEP, np.array([[s0, max(0.15, h0), 0.05 - 0.35 * (1 - w), 2.6 + 5 * (1 - w)]], np.float32))
         E.sky()
         am = float(STARS(t))
         if am > 0.005:
             E.stars(self.sky.stars(t0, t1, V.W * 0.5, float(c0[5]), V.H / 1920 * 1020 if V.v else V.H / 1080 * 760, V.W, V.H, am, t, False))
-        E.boxes(self.city.shapes(0.0, V, 0) * np.array([1, 1, 1, 1, 1, w], np.float32), np.array([p["s2r"] + .15 * p["s0r"], p["s2g"] + .12 * p["s0g"], p["s2b"] + .10 * p["s0b"]]) * 0.75)
-        E.bokeh(self.city.lights(0.0, V, 0) * np.array([1, 1, 1, w, w, w], np.float32), float(c0[5]), 3.2)
-        out = 1 - float(sm(T_SHRINK + 0.2, T_SHRINK + 1.3, t))
-        g = lin("#FFD28A", 0.62 * (0.35 + 0.65 * out))
-        E.corona(sunx, suny, R, max(14, 190 * k / V.ring[2]) * V.k0, g, 0.0)
+        out = 1 - float(sm(T_SHRINK + 0.35, T_SHRINK + 1.45, t))
         if out > 0:
             hc = np.concatenate([lin("#E0A48C", .85), lin("#43586C", .62), lin("#FFD9B0", .92)])
             E.hills(out * 0.95, hc, V.H * (0.80 if V.v else 0.76), V.H * (0.085 if V.v else 0.15), t * 0.05)
+        b = self.city.shapes(0.0, V, 0)
+        b[:, 2:4] += up
+        E.boxes(b, np.array([p["s2r"] + .15 * p["s0r"], p["s2g"] + .12 * p["s0g"], p["s2b"] + .10 * p["s0b"]]) * 0.75)
+        l = self.city.lights(0.0, V, 0)
+        l[:, 1] += up
+        l[:, 3:] *= w
+        E.bokeh(l, float(c0[5]) + up, 3.2)
+        g = lin("#FFD28A", 0.62 * (0.35 + 0.65 * out))
+        E.corona(sunx, suny, R, max(14, 190 * k / V.ring[2]) * V.k0, g, 0.0)
         E.ground()
-        E.snow() if w > 0.3 else None
+        if w > 0:
+            E.snow()
         # 再把越来越小的太阳画上去
-        e = float(sm(0.0, 1.0, (R - 3) / 60))
         p.update(refl=0, ink=1.0, flakes=0, tipgain=0)
         if R > 14:
             E.begin(p, st, STEP, np.zeros((0, 4), np.float32))
             E.ground()
             E.line()
         else:
-            col = lin("#FFDDA6", 1.28)
-            E.corona(sunx, suny, R, 1.2, col, 1.0)
-        # 快到终点时，太阳变回那束光
-        z = float(sm(TOTAL - 0.9, TOTAL - 0.1, t))
+            E.corona(sunx, suny, R, 1.2, lin("#FFDDA6", 1.28), 1.0)
+        # 快到终点时，太阳变回那束光，光晕也和第一帧一样
+        z = float(sm(TOTAL - 1.3, TOTAL - 0.1, t))
         if z > 0:
-            s = 3.4 * V.k0
-            G = 34.0 * z * s * s * 6.2832
-            E.stars(np.array([[sunx, suny, sunx, suny, s, G, G * .86, G * .62]], np.float32))
+            s = V.k0
+            a = 3.4 * s
+            G = 34.0 * z * a * a * 6.2832
+            E.stars(np.array([[sunx, suny, sunx, suny, a, G, G * .86, G * .62]], np.float32))
+            E.corona(sunx, suny, 3 * s, 76 * s, lin("#FFB464", 0.85 * z), 1.0)
+            E.corona(sunx, suny, 4 * s, 7 * s, lin("#FFE6BE", 12 * z), 1.0)
         self.titles.draw(E, t)
         return E.finish()

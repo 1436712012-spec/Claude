@@ -711,19 +711,14 @@ void rc_ground(Ctx* c) {
           float tex = 1 + 0.12f * (cov - 0.5f) + 0.10f * (cc - 0.5f);
           float edge = 1 + 2.2f * w * (1 - w);
           r = mix(r, p.sunr * lim * tex * edge, w);
-          g = mix(g, p.sung * std::pow(lim, 2.5f) * tex * edge, w);
-          b = mix(b, p.sunb * lim * lim * lim * lim * lim * tex, w);
+          g = mix(g, p.sung * std::pow(lim, 3.4f) * tex * edge, w);
+          b = mix(b, p.sunb * std::pow(lim, 6.5f) * tex, w);
         }
       }
       // 远处融进天色
       float far = 0;
-      if (kap < 0.02f) far = smooth(14.f, 90.f, dist - cz) * 0.80f;
-      float cvr = p.ground;
-      if (far > 0) {
-        float sk[3];
-        sky_color(c, x, p.hy - 1, sk);
-        r = mix(r, sk[0], far); g = mix(g, sk[1], far); b = mix(b, sk[2], far);
-      }
+      if (kap < 0.02f) far = smooth(9.f, 62.f, dist - cz);
+      float cvr = p.ground * (1 - far);
       o[0] = mix(o[0], r, cvr); o[1] = mix(o[1], g, cvr); o[2] = mix(o[2], b, cvr);
     }
   }
