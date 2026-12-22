@@ -43,8 +43,23 @@ def petals(t):
     if p is None: return None
     with OpenEXR.File(p, separate_channels=True) as q: ch = q.parts[0].channels; k = [x for x in ch if 'Combined' in x]; a = np.stack([ch[next(x for x in k if x.endswith(e))].pixels for e in ('.R', '.G', '.B', '.A')], -1).astype(np.float32)
     return a if a.shape[1] == W else cv2.resize(a, (W, H), interpolation=cv2.INTER_CUBIC)
+_eq = np.array([[*o['q'], .004] for o in EMP], np.float32); _er = np.array([o['rad'] for o in EMP]); _ed = np.hypot(_eq[:, 0], _eq[:, 1]); BORN = .03 + .80 * (_ed / _ed.max()) ** .85 + np.random.default_rng(6).uniform(0, .10, len(EMP))
+def waking(F, t, cam):
+    """百花齐放：由银心向外一圈圈绽开。每朵花从自己的花心旋开、略微过冲再收住；金色花苞不参与"""
+    if t > BORN.max() + .75: return F
+    c0 = camera(max(t, 5 / 24)); (sa, za), (sb, _) = c0.project(_eq), cam.project(_eq); R = c0.foc * _er / np.maximum(za, .05) * 1.18; o = np.zeros_like(F)
+    def one(src, dst, r, g, a, gain):
+        h = int(np.ceil(r * max(g, .2) * 1.12)) + 2; x0, y0, x1, y1 = max(int(dst[0]) - h, 0), max(int(dst[1]) - h, 0), min(int(dst[0]) + h + 1, W), min(int(dst[1]) + h + 1, H)
+        if x0 >= x1 or y0 >= y1: return
+        x, y = np.meshgrid(np.arange(x0, x1) - dst[0], np.arange(y0, y1) - dst[1]); u, v = (x * np.cos(a) - y * np.sin(a)) / g, (x * np.sin(a) + y * np.cos(a)) / g; k = np.clip((r * 1.06 - np.hypot(u, v)) / (r * .10), 0, 1)[..., None]
+        q = cv2.remap(F, (u + src[0]).astype(np.float32), (v + src[1]).astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT) * k.astype(np.float32); al = np.clip(q[..., 3:], 0, 1); q[..., :3] *= gain; o[y0:y1, x0:x1] = o[y0:y1, x0:x1] * (1 - al) + q
+    for i in np.argsort(-za):
+        n = (t - BORN[i]) / .62
+        if n <= 0: continue
+        e = 1 - np.exp(-5.2 * n) * np.cos(4.6 * n) if n < 1.2 else 1.; one(sa[i], sb[i], R[i], max(float(e), .02), 1.1 * float(np.exp(-4.5 * n)), 1 + 1.6 * float(np.exp(-n * .62 / .13)))
+    hq = np.array([[HOME[0], HOME[1], .004]], np.float32); (ha, hz), (hb, _) = c0.project(hq), cam.project(hq); one(ha[0], hb[0], max(c0.foc * size(max(t, 5 / 24)) / hz[0] * 1.5, 3), 1., 0., 1.); return o
 def render(t):
-    cam = camera(t); img = frame(); Rf = reach(t); gold = np.array([1.0, .56, .155], np.float32); F = petals(t) if t > .3 else None
+    cam = camera(t); img = frame(); Rf = reach(t); gold = np.array([1.0, .56, .155], np.float32); F = petals(t); F = None if F is None else waking(F, t, cam)
     rows('galaxy', 'gal_plane', img, cam.pack(), TEX, TW, TW, .15, float(HOME[0]), float(HOME[1]), float(Rf))
     dh = np.hypot(P3[:, 0] - HOME[0], P3[:, 1] - HOME[1]); q = (ss(.03, -.10, dh - Rf) * .80).astype(np.float32)[:, None]; lum = GC.sum(1, keepdims=True) * .42; dk = t - KILL[TI]; tk = (TK * (1 - ss(0, .30, dk)) * ss(-.4, .9, t + .5)).astype(np.float32)[:, None]
     put(img, cam, P3, (GC * (1 - q) + lum * gold * q * 1.15) * (1 - .30 * q) * (1 - .55 * tk) + TC * tk * (.0030 + lum * 1.0), .60)

@@ -1,7 +1,7 @@
 """地球：真实地貌(Natural Earth) + 真实夜光(VIIRS 2025-03 月合成) + 物理大气"""
 import os, numpy as np, cv2, ctypes as C
 from core import *; from core import _arg, _pool
-DATA = os.environ.get('FILM_DATA', '/tmp/claude-0/s/397428368590/scratchpad/data')
+DATA = os.environ.get('FILM_DATA', os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data'))
 F3 = C.c_float * 3
 class EP(C.Structure):
     _fields_ = [(k, F3) for k in ('pos', 'r', 'd', 'f')] + [(k, C.c_float) for k in ('foc', 'cx', 'cy')] + [(k, F3) for k in ('sun', 'sunc', 'moon', 'moonc')] + \
@@ -12,6 +12,11 @@ def atm_lut(Rt=1.0165, Hr=.001256, Hm=.000190, LH=128, LM=256, n=256):
     for t in k:
         h = np.maximum(np.sqrt(r * r + (L * t)**2 + 2 * r * mu * L * t) - 1, 0); od[..., 0] += np.exp(-h / Hr); od[..., 1] += np.exp(-h / Hm); od[..., 2] += np.maximum(0, 1 - np.abs(h - 3.1 * Hr) / (1.9 * Hr))
     return np.ascontiguousarray(od * (L / n)[..., None], np.float32)
+def spread(n, shape):
+    """每盏灯的点亮时刻：由乌巢向外传开；城心先亮，再一粒一粒往外点满"""
+    h, w = shape; b = cv2.resize(n, (w, h), interpolation=cv2.INTER_AREA); la, lo = np.meshgrid(60 - 72 * (np.arange(h) + .5) / h, 60 + 100 * (np.arange(w) + .5) / w, indexing='ij'); d = np.hypot((la - 35.3), (lo - 114.3) * np.cos(np.radians(la))) * 111 / 2600
+    r = np.random.default_rng(12); big = cv2.resize(r.normal(0, 1, (70, 100)).astype(np.float32), (w, h), interpolation=cv2.INTER_CUBIC); fine = r.random((h, w)).astype(np.float32); fine = np.minimum(fine, cv2.resize(r.random((h // 3, w // 3)).astype(np.float32), (w, h), interpolation=cv2.INTER_NEAREST) + .25)
+    wide = np.log1p(cv2.GaussianBlur(b, (0, 0), 5) * 3); rk = np.clip(wide / np.percentile(wide, 99.95), 0, 1); loc = b / (cv2.GaussianBlur(b, (0, 0), 9) + 1.5); loc = np.clip(loc / 2.2, 0, 1); return np.clip(.03 + .36 * np.clip(d + .10 * big, 0, 1.3) ** .9 + .24 * (1 - rk ** .7) + .15 * (1 - loc) + .30 * fine ** 1.3 - .06, .03, .91).astype(np.float32)
 _T = None
 def textures():
     global _T
@@ -27,10 +32,10 @@ def textures():
         glow = cv2.GaussianBlur(cv2.resize(n, None, fx=.25, fy=.25, interpolation=cv2.INTER_AREA), (0, 0), 4.5)
         gn = np.load(f'{DATA}/night_global.npy'); gn = cv2.resize(np.clip(gn - .6, 0, 200), (5400, 2100), interpolation=cv2.INTER_AREA)
         np.savez(c, g=g, n=n.astype(np.float32), birth=birth, glow=glow.astype(np.float32), gn=gn.astype(np.float32))
-    z = np.load(c); from PIL import Image
-    cl = np.asarray(Image.open(f'{DATA}/../npm/tg/package/example/clouds/clouds.png').convert('RGBA'), np.float32); cl = (cl[..., 3] / 255. if cl[..., 3].std() > 1 else cl[..., 0] / 255.)
+    z = np.load(c); from PIL import Image; birth = spread(z['n'], z['birth'].shape)
+    cl = np.asarray(Image.open(f'{DATA}/clouds.png').convert('RGBA'), np.float32); cl = (cl[..., 3] / 255. if cl[..., 3].std() > 1 else cl[..., 0] / 255.)
     la = np.load(f'{DATA}/land_asia.npy'); to = lambda a: np.ascontiguousarray(a.astype(np.float32) / 255.)
-    _T = dict(lut=atm_lut(), land=to(la), night=z['n'], birth=z['birth'], glow=z['glow'], gland=to(z['g']), gnight=z['gn'], ct=np.ascontiguousarray(cl)); return _T
+    _T = dict(lut=atm_lut(), land=to(la), night=z['n'], birth=birth, glow=z['glow'], gland=to(z['g']), gnight=z['gn'], ct=np.ascontiguousarray(cl)); return _T
 def ll(lat, lon, r=1.0): a, o = np.radians(lat), np.radians(lon); return r * np.array([np.cos(a) * np.cos(o), np.cos(a) * np.sin(o), np.sin(a)])
 def draw(img, cam, sun, sunc, moon, moonc, grow=0, light=1, cloud=.5, ctime=0, airglow=1, aa=1):
     T = textures(); h, w = img.shape[:2]; tr = np.zeros((h, w), np.float32); nz = lambda v: np.array(v, float) / np.linalg.norm(v); acc = 0; trs = 0

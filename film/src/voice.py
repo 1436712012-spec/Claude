@@ -4,7 +4,7 @@ from scipy import signal
 import numpy as np, onnxruntime as ort, soundfile as sf
 from kokoro_onnx.tokenizer import Tokenizer
 
-VDIR = os.environ.get('VOICE_DIR', '/tmp/claude-0/s/397428368590/scratchpad/voice')
+VDIR = os.environ.get('VOICE_DIR', os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data', 'voice'))
 
 # (id, 文本, 语速, 说话人)  —— "|" 表示句内气口，分别合成后再拼，气口长度由时间线控制
 LINES = [

@@ -20,7 +20,7 @@ def render(t):
     if adapt > 0:
         rows('space', 'milkyway', img, P(z, 0, 0, ANG, OFF, SEED, .40 * ss(.35, 1, adapt) ** 1.6, rot))
         c, s = np.cos(rot), np.sin(rot); x = UV[:, 0] * c + UV[:, 1] * s; y = -UV[:, 0] * s + UV[:, 1] * c
-        th = 10 ** (1.5 * (1 - adapt) - 1.7) * 1.6; g = 1 / (1 + (th / FL) ** 2.2) if adapt < 1 else 1
+        th = 10 ** (1.5 * (1 - adapt) - 1.7) * 1.6 * (1 - ss(8.2, 12.6, t)); g = 1 / (1 + (th / FL) ** 2.2)          # 阈值一路降到零，最暗的星最后浮出来
         splat(img, np.stack([W / 2 + x * z * W / 2, H / 2 + y * z * W / 2], -1), COL * (FL * g * min(1, adapt * 3))[:, None] * 1.25, .62 + .10 * np.log1p(FL))
     b = ss(.6, 2.4, t) * (3.4 - 2.55 * adapt)                    # 太阳本身亮度几乎不变，只是周围太亮了
     splat(img, np.array([[W / 2, H / 2]]), np.array([[1.0, .90, .74]]) * b * 3.2, .85); return img

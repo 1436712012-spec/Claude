@@ -59,7 +59,20 @@ def sprites():
     if not SPR: SPR.extend(exr.rgba(f'{CACHE}/sprites/ark_rear{i}.exr') for i in range(3))
     return SPR
 def frame_at(t, spr=None, aa=2, w=W, h=H): img, m, cam, D = render(t, aa, w, h); return ships(img, t, cam, D, spr)
-def still(t, fi): import shutter; return look.finish(shutter.accum(lambda x: frame_at(x, sprites(), 1), t, 6), fi, **GRADE)
+def still(t, fi):
+    """快门内 6 次曝光；近船在画面里跑得快，船单独再按屏幕速度加密"""
+    import shutter
+    def spot(x):
+        cam, D = camera(x); o = []
+        for i in range(6):
+            P0, s_ = ship(i, x); z = P0[1] + D
+            if s_ > -.1 and z > .3: q, _ = cam.project(np.array([P0])); (-300 < q[0][0] < W + 300 and -300 < q[0][1] < H + 300) and o.append((i, q[0]))
+        return dict(o)
+    a, b = spot(t - .225 / 24), spot(t + .225 / 24); v = max([float(np.hypot(*(a[i] - b[i]))) for i in a if i in b] + [0]); m = int(np.clip(np.ceil(v / 6 / 2.2), 1, 8)); acc = 0
+    for i in range(6):
+        x = t + ((i + .5) / 6 - .5) * .45 / 24; img, _, cam, D = render(x, 1)
+        for j in range(m): y = x + ((j + .5) / m - .5) * .45 / 24 / 6; acc = acc + ships(img.copy(), y, *camera(y), sprites()) / np.float32(6 * m)
+    return look.finish(np.ascontiguousarray(acc, np.float32), fi, **GRADE)
 if __name__ == '__main__':
     import time
     for a in sys.argv[2:]: q = time.time(); im = frame_at(float(a), sprites(), 1, 960, 402); print(a, round(time.time() - q, 2), im.max(), im.mean()); look.save(f'{sys.argv[1]}/s05_{a}.png', look.finish(im, 0, **GRADE))
