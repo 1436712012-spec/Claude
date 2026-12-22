@@ -1,0 +1,36 @@
+// 大气：瑞利 + 米氏 + 臭氧单次散射，太阳透过率查表；行星半径=1
+#pragma once
+#include "common.isph"
+struct Atm { uniform float Rt; uniform float Hr; uniform float Hm; uniform float br[3]; uniform float bm; uniform float bo[3]; uniform float g; };
+static const uniform int LH = 128; static const uniform int LM = 256;
+// 查表：到太空的光学厚度 (瑞利, 米氏, 臭氧)。被行星挡住返回 0 透过率（带日面软边）
+inline f3 sun_T(const uniform float * uniform lut, const uniform Atm &A, float r, float mu) {
+    float rr = max(r, 1.00001f); float mh = -sqrt(max(0.f, 1 - 1 / (rr * rr)));
+    float vis = smooth(-.0075f, .0075f, mu - mh); float x = sqrt(sat((rr - 1) / (A.Rt - 1))); float y = sqrt(sat((mu - mh) / (1 - mh)));
+    f3 od = tex3(lut, LM, LH, y * (LM - 1.f) / LM + .5f / LM, x * (LH - 1.f) / LH + .5f / LH);
+    f3 e; e.x = exp(-(od.x * A.br[0] + od.y * A.bm * 1.1f + od.z * A.bo[0])); e.y = exp(-(od.x * A.br[1] + od.y * A.bm * 1.1f + od.z * A.bo[1])); e.z = exp(-(od.x * A.br[2] + od.y * A.bm * 1.1f + od.z * A.bo[2]));
+    return e * vis;
+}
+struct Scat { f3 L; f3 T; };
+// 沿视线积分：两盏平行光（恒星 + 月光/伴星光）
+inline Scat scatter(const uniform float * uniform lut, const uniform Atm &A, f3 ro, f3 rd, float t0, float t1, const uniform float S[3], const uniform float Sc[3], const uniform float M[3], const uniform float Mc[3], uniform int N, float jit) {
+    Scat o; o.L = U3(0, 0, 0); o.T = U3(1, 1, 1); float od_r = 0; float od_m = 0; float od_o = 0; float dt = (t1 - t0) / N;
+    f3 s = U3(S[0], S[1], S[2]); f3 m = U3(M[0], M[1], M[2]); float cs = dot(rd, s); float cm = dot(rd, m);
+    uniform float g = A.g; uniform float g2 = g * g;
+    float pr = .0596831f * (1 + cs * cs); float pm = .1193662f * ((1 - g2) * (1 + cs * cs)) / ((2 + g2) * pow(max(1 + g2 - 2 * g * cs, 1e-4f), 1.5f));
+    float pr2 = .0596831f * (1 + cm * cm); float pm2 = .1193662f * ((1 - g2) * (1 + cm * cm)) / ((2 + g2) * pow(max(1 + g2 - 2 * g * cm, 1e-4f), 1.5f));
+    f3 bR = U3(A.br[0], A.br[1], A.br[2]);
+    for (uniform int i = 0; i < N; i++) {
+        float t = t0 + dt * (i + jit); f3 p = ro + rd * t; float r = len(p); float h = max(r - 1, 0.f); float ir = 1 / r;
+        float dr = exp(-h / A.Hr) * dt; float dm = exp(-h / A.Hm) * dt; float oz = max(0.f, 1 - abs(h - 3.1f * A.Hr) / (1.9f * A.Hr)) * dt;
+        od_r += dr * .5f; od_m += dm * .5f; od_o += oz * .5f;
+        f3 T; T.x = exp(-(od_r * A.br[0] + od_m * A.bm * 1.1f + od_o * A.bo[0])); T.y = exp(-(od_r * A.br[1] + od_m * A.bm * 1.1f + od_o * A.bo[1])); T.z = exp(-(od_r * A.br[2] + od_m * A.bm * 1.1f + od_o * A.bo[2]));
+        f3 ts = sun_T(lut, A, r, dot(p, s) * ir); f3 tm = sun_T(lut, A, r, dot(p, m) * ir);
+        f3 e = ts * U3(Sc[0], Sc[1], Sc[2]) * (bR * (dr * pr) + A.bm * dm * pm + bR * (dr * .018f)) + tm * U3(Mc[0], Mc[1], Mc[2]) * (bR * (dr * pr2) + A.bm * dm * pm2 + bR * (dr * .02f));
+        o.L = o.L + e * T; od_r += dr * .5f; od_m += dm * .5f; od_o += oz * .5f; o.T = T;
+    }
+    return o;
+}
+inline bool hit_sphere(f3 ro, f3 rd, float R, varying float &a, varying float &b) { float B = dot(ro, rd); float c = dot(ro, ro) - R * R; float D = B * B - c; float q = sqrt(max(D, 0.f)); a = -B - q; b = -B + q; return D > 0 && b > 0; }
+// 气辉：高度 h、厚度 w 的发光薄壳，路径长由弦差给出，边缘自然最亮
+inline float shell(float b2, bool hitp, float h, float w) { float s = 0; for (uniform int i = 0; i < 4; i++) { float r0 = 1 + h + w * (i * .5f - 1.f); float r1 = r0 + w * .5f; float k = (i == 1 || i == 2) ? .38f : .12f; s += k * (sqrt(max(r1 * r1 - b2, 0.f)) - sqrt(max(r0 * r0 - b2, 0.f))); } return hitp ? s : 2 * s; }

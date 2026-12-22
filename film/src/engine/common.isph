@@ -1,0 +1,116 @@
+// 公共库：向量、哈希、噪声、纹理采样
+#pragma once
+typedef float<3> f3;
+// fast 数学库的 exp 在极小自变量下会溢出成 NaN，这里统一夹住
+#define exp(x) exp(max((x), -80.f))
+#define pow(a, b) pow(max((a), 1e-12f), (b))
+// PI 由 ISPC 预定义
+
+inline f3 F3(float x, float y, float z) { f3 r; r.x = x; r.y = y; r.z = z; return r; }
+#define U3 F3
+inline float dot(f3 a, f3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline float len(f3 a) { return sqrt(dot(a, a)); }
+inline f3 norm(f3 a) { return a * rcp(max(len(a), 1e-20f)); }
+inline f3 cross(f3 a, f3 b) { return F3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); }
+inline float sat(float x) { return clamp(x, 0.f, 1.f); }
+inline float smooth(float a, float b, float x) { float t = sat((x - a) / (b - a)); return t * t * (3 - 2 * t); }
+inline float mixf(float a, float b, float t) { return a + (b - a) * t; }
+inline f3 mix3(f3 a, f3 b, float t) { return a + (b - a) * t; }
+inline f3 exp3(f3 a) { return F3(exp(a.x), exp(a.y), exp(a.z)); }
+inline float fractf(float x) { return x - floor(x); }
+
+inline unsigned int hashi(int x, int y, int z) {
+    unsigned int h = (unsigned int)x * 374761393u + (unsigned int)y * 668265263u + (unsigned int)z * 1274126177u;
+    h = (h ^ (h >> 15)) * 2246822519u; h = (h ^ (h >> 13)) * 3266489917u; return h ^ (h >> 16);
+}
+inline float hash1(int x, int y, int z) { return (hashi(x, y, z) & 0xffffffu) * (1.f / 16777216.f); }
+
+inline float grad(unsigned int h, float x, float y, float z) {
+    unsigned int k = h & 15u;
+    float u = k < 8u ? x : y;
+    float v = k < 4u ? y : ((k == 12u || k == 14u) ? x : z);
+    return ((k & 1u) ? -u : u) + ((k & 2u) ? -v : v);
+}
+// 3D 梯度噪声，约 [-1,1]
+inline float gnoise(f3 p) {
+    float fx = floor(p.x), fy = floor(p.y), fz = floor(p.z);
+    int X = (int)fx, Y = (int)fy, Z = (int)fz;
+    float x = p.x - fx, y = p.y - fy, z = p.z - fz;
+    float u = x * x * x * (x * (x * 6 - 15) + 10), v = y * y * y * (y * (y * 6 - 15) + 10), w = z * z * z * (z * (z * 6 - 15) + 10);
+    float a = mixf(grad(hashi(X, Y, Z), x, y, z), grad(hashi(X + 1, Y, Z), x - 1, y, z), u);
+    float b = mixf(grad(hashi(X, Y + 1, Z), x, y - 1, z), grad(hashi(X + 1, Y + 1, Z), x - 1, y - 1, z), u);
+    float c = mixf(grad(hashi(X, Y, Z + 1), x, y, z - 1), grad(hashi(X + 1, Y, Z + 1), x - 1, y, z - 1), u);
+    float d = mixf(grad(hashi(X, Y + 1, Z + 1), x, y - 1, z - 1), grad(hashi(X + 1, Y + 1, Z + 1), x - 1, y - 1, z - 1), u);
+    return mixf(mixf(a, b, v), mixf(c, d, v), w);
+}
+inline float fbm(f3 p, uniform int oct, uniform float gain) {
+    float s = 0; float a = .5f;
+    for (uniform int i = 0; i < oct; i++) {
+        s += a * gnoise(p); a *= gain;
+        p = F3(1.6f * p.x + 1.2f * p.y + 3.1f, -1.2f * p.x + 1.6f * p.y + 1.7f, 2.02f * p.z + 5.3f);
+    }
+    return s;
+}
+inline float ridged(f3 p, uniform int oct, uniform float gain) {
+    float s = 0; float a = .5f; float w = 1;
+    for (uniform int i = 0; i < oct; i++) {
+        float n = 1 - abs(gnoise(p)); n *= n; s += a * n * w; w = sat(n * 1.6f); a *= gain;
+        p = F3(1.6f * p.x + 1.2f * p.y + 3.1f, -1.2f * p.x + 1.6f * p.y + 1.7f, 2.02f * p.z + 5.3f);
+    }
+    return s;
+}
+// 细胞噪声：返回 F1 距离与该细胞的随机数
+inline float worley(f3 p, varying float &id) {
+    int X = (int)floor(p.x), Y = (int)floor(p.y), Z = (int)floor(p.z); float best = 9; id = 0;
+    for (uniform int k = -1; k <= 1; k++) for (uniform int j = -1; j <= 1; j++) for (uniform int i = -1; i <= 1; i++) {
+        int cx = X + i, cy = Y + j, cz = Z + k; unsigned int h = hashi(cx, cy, cz);
+        float dx = cx + (h & 1023u) * (1.f / 1023) - p.x, dy = cy + ((h >> 10) & 1023u) * (1.f / 1023) - p.y, dz = cz + ((h >> 20) & 1023u) * (1.f / 1023) - p.z;
+        float d = dx * dx + dy * dy + dz * dz; if (d < best) { best = d; id = (h & 0xffffu) * (1.f / 65536); }
+    }
+    return sqrt(best);
+}
+// 单通道双线性采样（夹边）
+inline float tex1(const uniform float * uniform T, uniform int w, uniform int h, float u, float v) {
+    float x = clamp(u * w - .5f, 0.f, w - 1.001f), y = clamp(v * h - .5f, 0.f, h - 1.001f);
+    int ix = (int)x, iy = (int)y; float fx = x - ix, fy = y - iy; int o = iy * w + ix;
+    #pragma ignore warning(perf)
+    float r = mixf(mixf(T[o], T[o + 1], fx), mixf(T[o + w], T[o + w + 1], fx), fy);
+    return r;
+}
+inline f3 tex3(const uniform float * uniform T, uniform int w, uniform int h, float u, float v) {
+    float x = clamp(u * w - .5f, 0.f, w - 1.001f), y = clamp(v * h - .5f, 0.f, h - 1.001f);
+    int ix = (int)x, iy = (int)y; float fx = x - ix, fy = y - iy; int o = (iy * w + ix) * 3;
+    float a = (1 - fx) * (1 - fy), b = fx * (1 - fy), c = (1 - fx) * fy, d = fx * fy; f3 r;
+    #pragma ignore warning(perf)
+    r.x = a * T[o] + b * T[o + 3] + c * T[o + 3 * w] + d * T[o + 3 * w + 3];
+    #pragma ignore warning(perf)
+    r.y = a * T[o + 1] + b * T[o + 4] + c * T[o + 3 * w + 1] + d * T[o + 3 * w + 4];
+    #pragma ignore warning(perf)
+    r.z = a * T[o + 2] + b * T[o + 5] + c * T[o + 3 * w + 2] + d * T[o + 3 * w + 5];
+    return r;
+}
+// 等经纬环境贴图（水平循环）
+inline f3 env3(const uniform float * uniform T, uniform int w, uniform int h, f3 d) {
+    float u = atan2(d.y, d.x) * (.5f / PI) + .5f, v = acos(clamp(d.z, -1.f, 1.f)) / PI;
+    float x = u * w - .5f, y = clamp(v * h - .5f, 0.f, h - 1.001f); x = x < 0 ? x + w : x;
+    int ix = (int)x, iy = (int)y; float fx = x - ix, fy = y - iy; int ix1 = ix + 1; ix1 = ix1 >= w ? ix1 - w : ix1; ix = ix >= w ? ix - w : ix;
+    int o0 = (iy * w + ix) * 3, o1 = (iy * w + ix1) * 3; float a = (1 - fx) * (1 - fy), b = fx * (1 - fy), c = (1 - fx) * fy, e = fx * fy; f3 r;
+    #pragma ignore warning(perf)
+    r.x = a * T[o0] + b * T[o1] + c * T[o0 + 3 * w] + e * T[o1 + 3 * w];
+    #pragma ignore warning(perf)
+    r.y = a * T[o0 + 1] + b * T[o1 + 1] + c * T[o0 + 3 * w + 1] + e * T[o1 + 3 * w + 1];
+    #pragma ignore warning(perf)
+    r.z = a * T[o0 + 2] + b * T[o1 + 2] + c * T[o0 + 3 * w + 2] + e * T[o1 + 3 * w + 2];
+    return r;
+}
+
+// 统一出口：用位运算剔除 NaN/Inf（fast-math 下 isnan 会被优化掉），再累加进画布
+inline float fin(float x) { unsigned int b = intbits(x); return b >= 0x47000000u ? 0.f : x; }    // 负数、NaN、Inf、>32768 一律归零
+inline void put3(uniform float * uniform out, int o, f3 c) {
+    #pragma ignore warning(perf)
+    out[o] += fin(c.x);
+    #pragma ignore warning(perf)
+    out[o + 1] += fin(c.y);
+    #pragma ignore warning(perf)
+    out[o + 2] += fin(c.z);
+}
