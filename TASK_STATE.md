@@ -19,10 +19,17 @@ Opus 5.6 发布当天的爆款短片项目。发布窗口：2026-12-22（冬至�
 - [x] 剧本、分镜、线稿 `film/line.py`、编排 `film/show.py`
 - [x] 渲染引擎 `film/core/render.cpp` + `film/engine.py`，配乐 `film/music.py`
 - [x] 封面 `film/cover.py`：B站 4:3、抖音和小红书 3:4，各有夜色和日出两版
-- [ ] 成片 `film/make.py`：竖版 1080x1920、横版 1920x1080（渲染中）
-- [ ] 全尺寸质检：画面、文字、声画同步、响度、循环
-- [ ] 各平台发布包
-- [ ] 推送并创建草稿 PR
+- [x] 成片 `film/make.py`：竖版 1080x1920、横版 1920x1080，69.6 秒，30 帧
+- [x] 全尺寸质检：画面、文字、声画同步、响度、循环；修了节气标签错位、地平线突变、片尾楼影颜色
+- [x] 发布台 `publish/`：各平台标题、简介、话题、评论回复和按城市算秒数，已做成私有页面
+- [x] 调研报告 `docs/research.md`
+- [x] 推送并创建草稿 PR
+
+## 下一步
+
+- 主人发布后看数据：B站点击弱就换日出版封面和备用标题
+- 如果评论里很多人问制作方法，做第二条“这根线是怎么画出来的”
+- 可选：把“看你那里的最长一夜”做成网页应用，参加 B站 AI 创造公开赛 S2（先核对官方规则）
 
 ## 重新生成
 
@@ -31,6 +38,7 @@ Opus 5.6 发布当天的爆款短片项目。发布窗口：2026-12-22（冬至�
     python3 make.py V ../out/zuichang-de-yiye-shu.mp4 --audio score.wav
     python3 make.py H ../out/zuichang-de-yiye-heng.mp4 --audio score.wav
     python3 cover.py ../out/covers
+    # 只改几秒：python3 make.py V 新.mp4 --patch 旧.mp4 --ranges 31.5-42.9
 
 ## 已排除
 

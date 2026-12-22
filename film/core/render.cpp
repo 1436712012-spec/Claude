@@ -718,6 +718,8 @@ void rc_ground(Ctx* c) {
       // 远处融进天色
       float far = 0;
       if (kap < 0.02f) far = smooth(9.f, 62.f, dist - cz);
+      // 地面弯起来以后按擦地角淡出：天际线从一团雾慢慢收成星球的边，不会突然变硬
+      if (kap > 0) far = std::max(far, (1 - smooth(0.f, 0.02f, h.cosi)) * smooth(0.f, 8e-5f, kap));
       float cvr = p.ground * (1 - far);
       o[0] = mix(o[0], r, cvr); o[1] = mix(o[1], g, cvr); o[2] = mix(o[2], b, cvr);
     }

@@ -807,14 +807,16 @@ def beads(E, V, t, titles):
         I = (2.2 if n == 12 else 0.55 + (0.12 * (n - 12) if up else 0.05 * (12 - n))) * (1 + 3 * math.exp(-(t - td) / 0.18)) * fade
         r = (7.5 if n == 12 else 5.0) * s
         pts.append((X, Y, X, Y, r, 1.0 * I * r * r * 6.28, 0.70 * I * r * r * 6.28, 0.36 * I * r * r * 6.28))
-        big = n == 12
-        sz = int((46 if big else 29) * s)
-        left = n < 12
-        ox = (22 if not left else -22) * s
+        sz = int((46 if n == 12 else 29) * s)
         if n == 12:
-            put(E, nm, "kaib", sz, X - 16 * s, Y - 84 * s, t, td, T_HOME + 0.6, AMBER, hot=6)
+            put(E, nm, "kaib", sz, X, Y - 98 * s, t, td, T_HOME + 0.6, AMBER, align="c", hot=6)
         elif n not in (0, 24):
-            put(E, nm, "kai", sz, X - ox, Y - 14 * s, t, td, T_RISE + 0.1 if n in (10, 11) else T_HOME + 0.6, DIM if left else NIGHT, align="l" if left else "r", hot=2.5, op=0.9)
+            # 坡陡时字放在线的外侧；谷底坡缓，字移到自己那颗珠子的正上方，免得压到邻居头上
+            (xa, ya), (xb, yb) = (V.world(t, *PTS[min(max(i + q, i0), i2 - 1), :3]) for q in (-10, 10))
+            flat = 1 - float(sm(0.60, 0.92, abs(yb - ya) / max(1e-3, abs(xb - xa))))
+            off = (22 - flat * (text_w(nm, "kai", sz, sz * 0.045) / 2 / s + 19)) * s
+            put(E, nm, "kai", sz, X + off if n < 12 else X - off, Y - (14 + 16 * flat) * s, t, td, T_RISE + 0.1 if n in (10, 11) else T_HOME + 0.6,
+                DIM if n < 12 else NIGHT, align="l" if n < 12 else "r", hot=2.5, op=0.9)
     if pts:
         E.stars(np.array(pts, np.float32))
 
@@ -1021,7 +1023,9 @@ class Film:
             E.hills(out * 0.95, hc, V.H * (0.80 if V.v else 0.76), V.H * (0.085 if V.v else 0.15), t * 0.05)
         b = self.city.shapes(0.0, V, 0)
         b[:, 2:4] += up
-        E.boxes(b, np.array([p["s2r"] + .15 * p["s0r"], p["s2g"] + .12 * p["s0g"], p["s2b"] + .10 * p["s0b"]]) * 0.75)
+        # 白天升上来的楼和山影同色，天暗下去再变回剪影
+        dusk = float(sm(T_SHRINK + 0.8, TOTAL - 0.5, t))
+        E.boxes(b, np.array([p["s2r"] + .15 * p["s0r"], p["s2g"] + .12 * p["s0g"], p["s2b"] + .10 * p["s0b"]]) * 0.75 * dusk + np.array(lin("#8A7C88", 0.62)) * (1 - dusk))
         l = self.city.lights(0.0, V, 0)
         l[:, 1] += up
         l[:, 3:] *= w
