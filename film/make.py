@@ -1,9 +1,11 @@
-"""渲染成片：python3 make.py V|H 输出.mp4 [--fps 30] [--scale 1] [--audio score.wav] [--from 0] [--to 69.6] [--crf 17]
+"""渲染成片：python3 make.py V|H 输出.mp4 [--film show] [--fps 30] [--scale 1] [--audio score.wav] [--from 0] [--to 69.6] [--crf 17]
 
+--film show 是《最长的一夜》，--film apart 是《六句话，一句是假的》。
 把时间切成许多小段，4 个进程各自渲染并写成近无损的中间文件，最后拼接、压缩、配上声音。
 只改了几秒时不必整片重来：--patch 旧片.mp4 --ranges 31.5-42.9,47-51，只重渲这几段，在关键帧处替换，其余画面和声音原样保留。
 """
 import argparse
+import importlib
 import os
 import shutil
 import subprocess
@@ -16,10 +18,9 @@ import numpy as np
 _F = None
 
 
-def _init(size, fps):
+def _init(size, fps, film):
     global _F
-    import show
-    _F = show.Film(*size, fps=fps)
+    _F = importlib.import_module(film).Film(*size, fps=fps)
 
 
 def _chunk(a):
@@ -70,7 +71,7 @@ def patch(a, size, tmp):
     edges = [0] + cuts + [total]
     jobs = [(1000 * j + i, n, min(n + 24, hi), a.fps, size, tmp, False) for j, (lo, hi) in enumerate(spans) for i, n in enumerate(range(lo, hi, 24))]
     print("重渲", [f"{lo / a.fps:.2f}-{hi / a.fps:.2f}s" for lo, hi in spans], sum(hi - lo for lo, hi in spans), "帧", flush=True)
-    with Pool(os.cpu_count(), _init, (size, a.fps)) as p:
+    with Pool(os.cpu_count(), _init, (size, a.fps, a.film)) as p:
         list(p.imap_unordered(_chunk, jobs))
     with open(os.path.join(tmp, "all.txt"), "w") as f:
         for i, (lo, hi) in enumerate(zip(edges, edges[1:])):
@@ -93,6 +94,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("orient", choices="VH")
     ap.add_argument("out")
+    ap.add_argument("--film", default="show", choices=("show", "apart"))
     ap.add_argument("--fps", type=int, default=30)
     ap.add_argument("--scale", type=float, default=1.0)
     ap.add_argument("--audio")
@@ -105,7 +107,7 @@ def main():
     ap.add_argument("--ranges", help="例如 31.5-42.9,47-51")
     a = ap.parse_args()
     import engine
-    import show
+    film = importlib.import_module(a.film)
     engine._lib()
     size = (1080, 1920) if a.orient == "V" else (1920, 1080)
     size = tuple(int(round(q * a.scale / 2)) * 2 for q in size)
@@ -116,12 +118,12 @@ def main():
         shutil.rmtree(tmp)
         print(f"{a.out}：{os.path.getsize(a.out) / 1e6:.1f} MB，共 {time.time() - s:.0f}s")
         return
-    f0, f1 = int(round(a.t0 * a.fps)), int(round((show.TOTAL if a.t1 is None else a.t1) * a.fps))
+    f0, f1 = int(round(a.t0 * a.fps)), int(round((film.TOTAL if a.t1 is None else a.t1) * a.fps))
     step = max(8, (f1 - f0) // 28)
     tmp = tempfile.mkdtemp(prefix="yiye-", dir=os.environ.get("TMPDIR"))
     jobs = [(i, n, min(n + step, f1), a.fps, size, tmp, bool(a.dump)) for i, n in enumerate(range(f0, f1, step))]
     s = time.time()
-    with Pool(os.cpu_count(), _init, (size, a.fps)) as p:
+    with Pool(os.cpu_count(), _init, (size, a.fps, a.film)) as p:
         for k, i in enumerate(p.imap_unordered(_chunk, jobs)):
             e = time.time() - s
             print(f"\r{k + 1}/{len(jobs)} 段，{e:.0f}s，预计共 {e / (k + 1) * len(jobs):.0f}s", end="", flush=True)
