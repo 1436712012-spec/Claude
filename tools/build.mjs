@@ -1,9 +1,9 @@
-// 把源码、字体、海岸线打成一个自包含页面，供离线渲染使用
+// 把源码、字体、海岸线打成一个自包含页面，供离线渲染使用。node tools/build.mjs [covers]：带 covers 时另出 dist/cover.html（封面用，不影响正在渲染的 film.html）
 import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), rd = f => fs.readFileSync(path.join(root, f), 'utf8');
-const js = ['core', 'meshes', 'shaders', 'art', 'gfx', 'film', 'shots', 'main'].map(f => rd(`src/${f}.js`)).join('\n');
+const cov = process.argv[2] === 'covers', page = `dist/${cov ? 'cover' : 'film'}.html`, js = ['core', 'meshes', 'shaders', 'art', 'gfx', 'film', 'shots', 'main', ...(cov ? ['covers'] : [])].map(f => rd(`src/${f}.js`)).join('\n');
 const font = (n, f, w = 400) => `@font-face{font-family:${n};font-weight:${w};src:url(data:font/woff2;base64,${fs.readFileSync(path.join(root, 'assets', f)).toString('base64')}) format('woff2')}`;
 const css = [font('Stencil', 'stencil.woff2'), font('Hud', 'hud.woff2', 600), font('Song', 'song.woff2', 900), font('SongL', 'song-l.woff2', 600)].join('\n');
 fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
-fs.writeFileSync(path.join(root, 'dist/film.html'), `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>万灯长明</title><style>${css}\nhtml,body{margin:0;background:#000}canvas{display:block}</style></head><body><canvas id="c"></canvas><script>const ASSETS={land:${rd('assets/land.json')}};\n${js}\n</script></body></html>`);
-console.log('built', (fs.statSync(path.join(root, 'dist/film.html')).size / 1024).toFixed(0) + 'KB');
+fs.writeFileSync(path.join(root, page), `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>万灯长明</title><style>${css}\nhtml,body{margin:0;background:#000}canvas{display:block}</style></head><body><canvas id="c"></canvas><script>const ASSETS={land:${rd('assets/land.json')}};\n${js}\n</script></body></html>`);
+console.log('built', (fs.statSync(path.join(root, page)).size / 1024).toFixed(0) + 'KB');

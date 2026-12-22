@@ -30,8 +30,9 @@ def low(prog, v=95, oct=1, tuba=True, leg=1.0):
     for (b, c), (e, _) in zip(prog, prog[1:]):
         r = root(c, oct); r = r + 12 if r < 28 else r; cb.note(b, (e - b) * leg, r, v); vc.note(b, (e - b) * leg, r + 12, v)
         if tuba: tu.note(b, (e - b) * leg, r + 12 if r < 33 else r, v); tb.note(b, (e - b) * leg, r + 12, v - 4)
-def riff(o, b, base, v=90, dens=2, tune=(0, 0, 7, 5, 3, 2)):  # 八分/十六分固定音型，重音走灯语
-    base = nn(base)
+THIRD = {2: 3, 4: 3, 7: 3}  # D、E、G 上是小三度，其余（F、降B、C、A、降E）是大三度，跟着和弦走
+def riff(o, b, base, v=90, dens=2, tune=None):  # 八分/十六分固定音型，重音走灯语
+    base = nn(base); tune = tune or (0, 0, 7, 5, THIRD.get(base % 12, 4), 2)
     for i in range(4 * dens):
         x = i / dens; k = max(j for j in range(6) if M[j] <= x + 1e-6); on = abs(M[k] - x) < 1e-6; o.note(b + x, 1 / dens * .96, base + tune[k], v if on else v * .70)
 def cresc(b, e, a, z, *ps):
@@ -70,7 +71,7 @@ for b, v in ((28, 127), (30, 92), (32, 118), (34, 84), (35, 90), (36, 108), (37,
 roll(36, 37.9, 'A2', 50, 110); snr(36, 38, 34, 96); [cym(b, v) for b, v in ((28, 118), (38, 124), (39, 90))]; cym(28, 90, 52); swell(36.2, 38, .7)
 
 # ═══ 三、零件特写与守灯人 50–70 ═══
-for b, r, v in ((50, 'D2', 92), (54, 'F2', 94), (58, 'Bb1', 84)): riff(o1, b, nn(r) + 12, v); riff(o4, b, nn(r) + 12, v * .9); riff(o2, b, nn(r) + 24, v * .82, 4)
+for b, r, v in ((50, 'D2', 92), (54, 'F2', 94), (58, 'G1', 84)): riff(o1, b, nn(r) + 12, v); riff(o4, b, nn(r) + 12, v * .9); riff(o2, b, nn(r) + 24, v * .82, 4)
 for b, v in ((50, 74), (54, 80), (58, 62)): taiko(b, v)
 bed([(50, 'Dm'), (54, 'F'), (58, 'Gm'), (62, 'Bb'), (66, 'Gm'), (68, 'As'), (70, '')], [(va, 'F3', 2), (v2, 'D4', 2), (vc, 'D3', 1)], 84); low([(50, 'Dm'), (54, 'F'), (58, 'Gm'), (62, 'Bb'), (66, 'Gm'), (68, 'As'), (70, '')], 82, tuba=False)
 bed([(51.5, 'Dm'), (54, 'F'), (57.9, '')], [(tb, 'D3', 3), (hn, 'A3', 2)], 92); tu.note(51, 2.8, 'D2', 90); tu.note(54, 3.8, 'F2', 90)
@@ -155,6 +156,10 @@ for b in range(176, 200):
 for b in (176, 180, 184, 188): taiko(b, 124); [tk.note(b + i / 4, .3, 'G2', 62 + 18 * (i % 4 == 0)) for i in range(16)]; snr(b, b + 4, 66, 74); [(sn.note(b + x, .5, 55, 120), oc.note(b + x, .6, 38, 112)) for x in (1, 3)]; cym(b, 118); [timp(b + x, root(chordat(b, prog), 2) if root(chordat(b, prog), 2) >= 36 else 38, 112) for x in (0, 2)]
 tk.note(192, 3, 'D2', 127); cym(192, 116); timp(192, 'Bb1', 116); [tk.note(196 + i / 4, .3, 'D2' if i % 2 == 0 else 'F2', 70 + i * 3.6) for i in range(16)]; snr(196, 200, 54, 124, 4); roll(196, 199.9, 'A1', 60, 124); [tk.note(200, 2, 'D2', 127), timp(200, 'D2', 124), cym(200, 124), cym(200, 120, 52)]
 for q in ALL: q.dyn((175.9, 127), (191.9, 127), (192, 96 if q in (ch, v1, v2, hn, vc, cb) else 24), (195.9, 108 if q in (ch, v1, v2, hn, vc, cb) else 40), (196.1, 104), (199.9, 127), (201.45, 127), (201.52, 1))
+
+# 震音弦乐：从起锚第二句一路托到贯穿，专门把三度唱清楚
+bed([(156, 'Dm'), (160, 'Gm'), (164, 'FA'), (166, 'C'), (172, 'A'), (174.9, '')], [(t2, 'E4', 3)], 96); bed(prog, [(t2, 'E4', 3), (t1, 'F5', 2)], 104)
+t2.dyn((155.9, 1), (156.2, 56), (164, 88), (174.7, 118), (174.95, 1), (175.95, 1), (176, 116), (191.9, 116), (192, 60), (199.9, 120), (201.45, 120), (201.52, 1)); t1.dyn((175.95, 1), (176, 96), (191.9, 100), (192, 40), (199.9, 112), (201.45, 112), (201.52, 1))
 
 # ═══ 十、天亮 201.5–245：D 大调，速度降到三分之二 ═══
 W = lambda x: 210 + 1.5 * x      # 新的一拍 = 15 帧

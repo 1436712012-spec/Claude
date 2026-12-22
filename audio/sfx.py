@@ -42,10 +42,11 @@ def formant(f, b=1.0): return sum(g * np.exp(-(np.log2(f / F) / w) ** 2) for F, 
 def horn(f, d, r, grunt=0., bright=1., vib=0., att=.045, rel=.11, rough=.10, ring=0., chirp=-.05):  # 雾笛：泛音 × 共振峰；尾声可带一声下坠
     n = int((d + rel * 7) * SR); t = np.arange(n) / SR; e = (1 - np.exp(-t / att)) * np.where(t < d, 1, np.exp(-(t - d) / rel)); fall = np.clip((t - d + .03) / .30, 0, 1)
     p = f * (1 + chirp * np.exp(-t / (att * 1.3))) * (1 - grunt * fall ** 1.2) * (1 + vib * np.sin(2 * np.pi * 5.1 * t + r.random() * 6)) * (1 + slow(n, 7, r, .0018)); ph = 2 * np.pi * np.cumsum(p) / SR; o = np.zeros(n)
-    for k in range(1, int(min(44, 6800 / f)) + 1): o += formant(f * k, bright) * e ** (1 + .06 * k) * np.sin(k * ph + r.random() * 6.283)
+    for k in range(1, int(min(44, 6800 / f)) + 1): o += formant(f * k, bright) * (.25 if k % 5 == 0 else 1) * e ** (1 + .06 * k) * np.sin(k * ph + r.random() * 6.283)
     o *= 1 + flt(r.standard_normal(n).astype(np.float32), 'lp', 38) * rough * 6
     if ring: o = o * (1 - ring) + o * ring * 1.6 * np.sin(2 * np.pi * f * 1.414 * t)
     return nrm(sat(nrm(o) + band(n, 500, 3600, r) * .16 * e, 1.5))
+def pulse(f, n, ph=0): return saw(f, n, ph) - saw(f, n, ph + .4)  # 占空比 40% 的脉冲波：第 5、10 次谐波为零，低音不会把小调染成大调
 def pair(f, d, r, **k): a, b, c = horn(f, d, r, **k), horn(f * 1.4983, d, r, **k), horn(f * 2.003, d, r, **k); return nrm(a + b * .72 + c * .34)
 def whoosh(d, pk, f0, f1, r, q=.8, p0=-1., p1=1., c=2.4):  # 掠过：pk 为最近点
     t = tt(d); n = len(t); u = t / d; a = np.where(u < pk, (u / pk) ** c, ((1 - u) / (1 - pk)) ** (c * .8)); f = f0 + (f1 - f0) * np.exp(-((u - pk) / .20) ** 2); x = nrm(sweep(unit(pink(n, r)), 'bp', f, q, n=2) * a); s = 1 / (1 + np.exp(-(u - pk) * 11)); return pan(x, p0 + (p1 - p0) * s)
@@ -109,7 +110,7 @@ def city(B, r):
         z = .45 + .55 * (i / 10) ** 1.5; p = [-.5, .6, -.2, .35, -.7, .1, .7, -.4, .5, -.15, 0][i]; t = tt(c + .02); n = len(t); f = [100, 50, 150, 100.6, 75, 200, 99.5, 149.6, 50.3, 125, 100][i]
         x = sum(np.sin(2 * np.pi * f * h * t + r.random() * 6.28) * h ** -1.05 for h in range(1, 10)) * (1 + slow(n, .7, r, .3)) + band(n, 300, 1700, r) * 1.6 * (1 + slow(n, 2.2, r, .5)); B.put(0, fade(nrm(x), 1.3, .012), -31, p, k=-9)
         B.put(c, powerdown(f * 2.2, .8, r), -25 + 6 * z, p, k=-3); B.put(c, clunk(z, r), -15 + 9 * z, p * .8, h=-9, k=-4)
-    B.put(.55, whoosh(2.6, .43, 55, 260, r, p0=.6, p1=.1), -19, k=-4); B.put(1.667, boom(.7, r, 66, 27, 3.0, 0), -13, k=-6); B.put(6.25, boom(1, r, 84, 27, 1.6, .3), -7, k=-7)
+    B.put(.55, whoosh(2.6, .43, 55, 260, r, p0=.6, p1=.1), -19, k=-4); B.put(1.667, boom(.7, r, 66, 27, 3.0, 0), -13, k=-6); B.put(6.25, boom(1, r, 84, 27, 1.2, .3), -7, k=-15)
 
 # ═════ 02 灯塔点亮、雾笛、光束扫过镜头 ═════
 @group
@@ -282,9 +283,9 @@ def synth(B, r):
         for i in range(n):
             b = b0 + i / 4; u = i / n; c = rootat(b)
             if not c: continue
-            acc = any(abs((b - b0) % 4 - q) < 1e-6 for q in M); m = nn(c.split()[0] + '2'); m = m - 12 if m > 45 else m; d = T(.25) * .98; t = tt(d); k = len(t); y = saw(hz(m), k, r.random()) + .7 * saw(hz(m) * 1.006, k, r.random()) + .5 * saw(hz(m) * 2.003, k, r.random()); fc = c0 * (c1 / c0) ** u * (1.5 if acc else .8); y = sweep(y, 'lp', 120 + fc * np.exp(-t / .06), 1.6, 2, 48); B.put(T(b), fade(nrm(y) * np.exp(-t / .12), .002, .008), lv0 + (lv1 - lv0) * u - (0 if acc else 5), (-1) ** i * .22, h=-16)
+            acc = any(abs((b - b0) % 4 - q) < 1e-6 for q in M); m = nn(c.split()[0] + '2'); m = m - 12 if m > 45 else m; d = T(.25) * .98; t = tt(d); k = len(t); y = pulse(hz(m), k, r.random()) + .7 * pulse(hz(m) * 1.006, k, r.random()) + .5 * pulse(hz(m) * 2.003, k, r.random()); fc = c0 * (c1 / c0) ** u * (1.5 if acc else .8); y = sweep(y, 'lp', 120 + fc * np.exp(-t / .06), 1.6, 2, 48); B.put(T(b), fade(nrm(y) * np.exp(-t / .12), .002, .008), lv0 + (lv1 - lv0) * u - (0 if acc else 5), (-1) ** i * .22, h=-16)
     # 宽铺底：冲锋与天亮
-    for b0, b1, g, fc in ((176, 201.5, -16, 3600), (210, 216, -14, 4200), (222, 243.9, -18, 2400), (249, 257, -18, 1800)):
+    for b0, b1, g, fc in ((176, 201.5, -13.5, 3600), (210, 216, -14, 4200), (222, 243.9, -18, 2400), (249, 257, -18, 1800)):
         for (b, c), (e, _) in zip(CHORDS, CHORDS[1:]):
             if not c or b < b0 or b >= b1: continue
             d = T(min(e, b1) - b); n = int((d + .5) * SR); o = np.zeros((n, 2), np.float32)
