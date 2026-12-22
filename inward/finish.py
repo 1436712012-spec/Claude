@@ -32,7 +32,7 @@ class Line:
             if q < .004: continue
             z = (1 - q) * (len(lv) - 1); j = min(int(z), len(lv) - 2); m = lv[j] + (lv[j + 1] - lv[j]) * (z - j); Y0, X0 = y + int(round((1 - a) * 5 - (1 - b) * 7)), x; y0, x0, y1, x1 = max(Y0, 0), max(X0, 0), min(Y0 + m.shape[0], H), min(X0 + m.shape[1], W); cut = np.s_[y0 - Y0:y1 - Y0, x0 - X0:x1 - X0]; e = q ** .7 * amp
             d = dark[y0 - top:y1 - top, x0:x1]; np.maximum(d, shade[cut] * e, out=d); todo.append((np.s_[y0:y1, x0:x1], m[cut], glow[cut], e))
-        if todo: im[top:top + dark.shape[0]] *= (1 - .44 * dark)[..., None]                                    # one soft shade under the whole line, so that it holds on bright rooms
+        if todo: im[top:top + dark.shape[0]] *= (1 - .37 * dark)[..., None]                                    # one soft shade under the whole line, so that it holds on bright rooms
         for at, m, glow, e in todo:
             p = im[at]
             for c, dx in ((0, -1), (1, 0), (2, 1)): mm = np.roll(m, dx, 1) * e; p[..., c] += mm * (INK[c] - p[..., c]) + glow * e * .16 * INK[c] * (1 - p[..., c])
@@ -44,7 +44,7 @@ def script(cut):
         k = (c["start"] + i) % 8; t = i * DUR; tag = Line(f"第{NUM[k]}层  {NAMES[k]}", ZH, 30, .34, Y, k); (a, b), en = RULES[k]
         if i == 0:
             Z = c.get("y", Y); a, b, en = c["hook"]; out += [(Line(a, ZH, 58, .20, Z + 74, 3), t + .10, t + 4.6), (Line(b, ZH, 58, .16, Z + 158, 4), t + 1.05, t + 4.6), (Line(en, EN, 31, .04, Z + 232, 5), t + 1.5, t + 4.5)]
-            if cut != "A": (a, b), en = RULES[k]; out += [(Line(b, ZH, 50, .18, Y + 74, 6), t + 5.0, t + 7.3)]
+            if cut != "A": (a, b), en = RULES[k]; out += [(Line(a + b if cut == "C" else b, ZH, 50, .18, Y + 74, 6), t + 4.9, t + 7.3)]
             else: out += [(tag, t + 4.9, t + 7.3)]
         else: out += [(tag, t + .45, t + 6.6), (Line(a, ZH, 50, .18, Y + 74, 7 + k), t + 1.10, t + 6.6), (Line(b, ZH, 50, .18, Y + 150, 17 + k), t + 2.55, t + 6.6), (Line(en, EN, 29, .04, Y + 218, 27 + k), t + 3.0, t + 6.5)]
     return out

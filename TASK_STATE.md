@@ -10,8 +10,8 @@
 |---|---|---|
 | 八层场景、嵌套引擎 | 完成 | `inward/inward.py`、`inward/layers.json`、`inward/shaders/` |
 | 60 秒配乐，逐层转调，首尾相接 | 完成 | `inward/score.py` → `build/inward.wav` |
-| 正式渲染，1800 帧，60 段 | 进行中 | `build/inward_reels/` |
-| 字幕与三个开头版本 | 脚本完成，等渲染 | `inward/finish.py` |
+| 正式渲染，1800 帧，60 段 | 完成，跳帧与循环接缝已查 | `build/inward_reels/` |
+| 字幕与三个开头版本、三张封面 | 编码中 | `inward/finish.py` → `build/deliver/wangli_*` |
 | 互动网页 | 完成 | `inward/web/`，单文件版 `build/deliver/inward_play.html` |
 
 ## 《同尘》：1677 万粒光
@@ -20,11 +20,11 @@
 |---|---|---|
 | 粒子引擎、七个场景、配乐 | 完成 | `film/engine/`、`film/audio/` |
 | 竖版 A、B、C，1080×1920，79 秒 | 完成 | `build/deliver/tongchen_*_9x16.mp4` |
-| 横版 4K 母版 | 暂停，让位给《往里》 | `build/master_h.reels/`，可续渲 |
+| 横版 4K 母版 | 后台时限到，被停止；只完成第 1 段，共 30 段 | `build/master_h.reels/`，可续渲 |
 
 ## 下一步
 
-1. 60 段渲完后运行 `finish.py` 出 A、B、C 三版，检查帧数、接缝、字幕。
+1. 检查 A、B、C 三版的帧数、响度、字幕后交付。
 2. 恢复《同尘》4K 渲染，再运行 `film/finish/deliver.sh h`。
 3. 发布包：封面、标题、文案、排期（`build/deliver/发布包.md`，不进公开仓库）。
 
