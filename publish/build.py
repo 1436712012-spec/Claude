@@ -2,7 +2,7 @@
 
 坐标表来自 pyecharts 2.0.8 的 datasets/city_coordinates.json（MIT，格式为 {名字: [经度, 纬度]}）。
 输出 cities.json：[名字, 12 月 23 日比 22 日多出的秒数, 夏至比冬至多出的分钟数]；
-两张题图 dawn.jpg、night.jpg；标题字体子集 wenkai.woff2（霞鹜文楷，SIL OFL 1.1，需要 fonttools 和 brotli）。
+三张题图 dawn.jpg、night.jpg、six.jpg；标题字体子集 wenkai.woff2（霞鹜文楷，SIL OFL 1.1，需要 fonttools 和 brotli）。
 """
 import json
 import os
@@ -48,8 +48,8 @@ def names(table):
 def font():
     """只留标题里用到的字。"""
     html = open(os.path.join(HERE, "index.html"), encoding="utf8").read()
-    used = re.findall(r"<h[12][^>]*>(.*?)</h[12]>", html) + re.findall(r"\('when'\)\.textContent='(.*?)'", html) + re.findall(r"id:'\w+',n:'(.*?)'", html)
-    text = "".join(sorted(set("".join(used)) | set("0123456789.−秒")))
+    used = re.findall(r"<h[12][^>]*>(.*?)</h[12]>", html) + re.findall(r"\[(?:bj\([\d,]+\)|1/0),'(.*?)'", html) + re.findall(r"id:'\w+',n:'(.*?)'", html) + re.findall(r'id="film\d".*?<b>(.*?)</b>', html)
+    text = "".join(sorted(set("".join(used)) | set("0123456789.−秒号")))
     subprocess.check_call([sys.executable, "-m", "fontTools.subset", "/usr/share/fonts/truetype/lxgw-wenkai/LXGWWenKai-Bold.ttf", "--text=" + text,
                            "--flavor=woff2", "--output-file=" + os.path.join(HERE, "wenkai.woff2")])
     print("标题字体", len(text), "字", os.path.getsize(os.path.join(HERE, "wenkai.woff2")), "字节")
@@ -70,6 +70,6 @@ if __name__ == "__main__":
     with open(os.path.join(HERE, "cities.json"), "w", encoding="utf8") as f:
         f.write("[\n" + ",\n".join(json.dumps(r, ensure_ascii=False, separators=(",", ":")) for r in rows) + "\n]\n")
     print(len(rows), "处；最多", max(rows, key=lambda r: r[1]), "最少", min(rows, key=lambda r: r[1]))
-    for n in ("dawn", "night"):
-        subprocess.check_call(["ffmpeg", "-v", "error", "-y", "-i", os.path.join(sys.argv[2], f"bili-4x3-{n}.png"), "-vf", "scale=1200:-2:flags=lanczos",
+    for n, src in (("dawn", "bili-4x3-dawn"), ("night", "bili-4x3-night"), ("six", "liu-bili-4x3")):
+        subprocess.check_call(["ffmpeg", "-v", "error", "-y", "-i", os.path.join(sys.argv[2], src + ".png"), "-vf", "scale=1200:-2:flags=lanczos",
                                "-q:v", "3", os.path.join(HERE, n + ".jpg")])
