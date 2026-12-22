@@ -114,13 +114,20 @@ def circ_sum(x, h):
     return circ(x, h)
 
 
+def open_up(x):
+    """Most people will hear this from a telephone, which has nothing below 400 Hz. The deep tones get overtones that a small speaker can carry, the bottom steps back a little, and wherever the middle grows thin it is lifted. On the ring, without phase."""
+    from scipy.ndimage import uniform_filter1d; n = x.shape[1]; f = np.fft.rfftfreq(n, 1 / SR); up = lambda c, o: 1 / (1 + (c / np.maximum(f, 1e-3)) ** (2 * o)); dn = lambda c, o: 1 - up(c, o); F = lambda y, w: np.fft.irfft(np.fft.rfft(y, axis=1) * w, n, axis=1); rms = lambda y, s_: np.sqrt(uniform_filter1d((y ** 2).mean(0), int(s_ * SR), mode="wrap"))
+    deep = F(x, up(70, 2) * dn(250, 2)); e = rms(deep, .12) + 1e-5; h = np.tanh(1.8 * deep / e) * e; h = F(h + .5 * np.abs(deep), up(360, 3) * dn(2400, 1)); x = x + .85 * h
+    full = rms(x, 3.0); mid = F(x, up(450, 2) * dn(5200, 1)); m = rms(mid, 1.2); want = full * 10 ** (-6.5 / 20); g = np.clip(want / np.maximum(m, 1e-6), 1, 10 ** (9 / 20)); g = uniform_filter1d(g, int(.9 * SR), mode="wrap"); return F(x, 1 - .34 * dn(170, 1)) + mid * (g - 1)
+
+
 def stems(out):
     global N, T0, LEN
     import pyloudnorm as pyln, subprocess; from scipy.io import wavfile; os.makedirs(out, exist_ok=True); m = pyln.Meter(SR); LEN = 7.5; N = int(7.5 * SR); T0 = lambda k: 0.0; H_ = halls(); M = int(.15 * SR)
     def save(x, name, br): wavfile.write(f"{out}/{name}.wav", SR, np.clip(x.T, -1, 1).astype("f4")); subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", f"{out}/{name}.wav", "-b:a", br, f"{out}/{name}.mp3"], check=True); os.remove(f"{out}/{name}.wav")
     def mixdown(): x = buses["dry"].astype("f8"); return x + sum(circ_sum(buses[b], h) * g for b, (h, g) in H_.items() if b in buses)
     for k in range(K):
-        buses.clear(); music(k); x = room(k, 8.1); e = np.sqrt(np.clip(np.minimum(tt(8.1), 8.1 - tt(8.1)) / .6, 0, 1)); add(x * e, -.3, GAIN[k], WET[k], HALL[k]); y = mixdown(); y = hp(np.concatenate([y, y, y], 1), 30)[:, N:2 * N]; y *= 10 ** ((-18 - m.integrated_loudness(np.concatenate([y, y], 1).T)) / 20); save(np.concatenate([y[:, -M:], y, y[:, :M]], 1), f"s{k}", "112k")
+        buses.clear(); music(k); x = room(k, 8.1); e = np.sqrt(np.clip(np.minimum(tt(8.1), 8.1 - tt(8.1)) / .6, 0, 1)); add(x * e, -.3, GAIN[k], WET[k], HALL[k]); y = mixdown(); y = open_up(hp(np.concatenate([y, y, y], 1), 30)[:, N:2 * N]); y *= 10 ** ((-18 - m.integrated_loudness(np.concatenate([y, y], 1).T)) / 20); save(np.concatenate([y[:, -M:], y, y[:, :M]], 1), f"s{k}", "112k")
     LEN = 24.0; N = int(24 * SR); buses.clear(); ch = lambda k, q: [st(n + key[k]) for n in q]                                                     # touched: three seconds each
     [add(knock(200, .2, .8, .3 - .1 * i), 0 + .22 * i, .8, .8) for i in range(9)]; add(murmur(1.6, .5)[:, ::-1], .3, .7, .7); add(squeak(.42, .9), 3, 1.1, .6, "pool"); add(squeak(.30, .6), 3.5, .9, .6, "pool"); add(bell(st(key[2] - 24), 2.8, 1.0), 6, .9, .7); [add(bell(f, 1.6, .5, .3 * i - .4), 9 + .11 * i, .7, .5) for i, f in enumerate((1870, 2210, 2640, 1870))]; add(sum(choir(f, 1.4, .25, 1.0, "a", 5) for f in ch(4, (0, 4, 7, 12))), 12, .30, .7); [add(piano(f, .6, 2.8), 15, .4, .3) for f in ch(5, (-12, -11, -6, 1))]; add(whale([(0, 170), (.5, 380), (1.1, 300), (1.9, 130)], 2.1, .9), 18, .9, .8, "sea"); [add(musicbox(f * 2, .6), 21 + .12 * i, .7, .25) for i, f in enumerate(ch(7, (0, 4, 7, 12, 16)))]
     y = mixdown(); y *= .7 / np.abs(y).max(); save(y, "touch", "112k"); print(sorted(os.listdir(out)), sum(os.path.getsize(f"{out}/{f}") for f in os.listdir(out)) // 1024, "KB")
@@ -147,7 +154,7 @@ def main(out):
     mix = buses["dry"].astype("f8")
     for b, (h, g) in halls().items():
         if b in buses: mix += circ(buses[b], h) * g
-    big = np.concatenate([mix, mix, mix], 1); big = hp(big, 28); mix = big[:, N:2 * N]
+    big = np.concatenate([mix, mix, mix], 1); big = hp(big, 28); mix = open_up(big[:, N:2 * N])
     import pyloudnorm as pyln; from scipy.ndimage import maximum_filter1d, uniform_filter1d; from scipy.signal import resample_poly
     lufs = lambda x: pyln.Meter(SR).integrated_loudness(x.T)
     # gentle levelling, then a look-ahead limiter, all on the ring
