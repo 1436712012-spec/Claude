@@ -29,7 +29,8 @@ def paint(f, solid, light, cx, cy, size):
 class Titles:
     def __init__(s, cut, W, H, langs):
         s.W, s.H = W, H; short = min(W, H); tall = H > W; zh = short * (.0480 if tall else .0410); en = zh * .70; slot = dict(low=.738 if tall else .880, top=.232 if tall else .135); s.items = []
-        for n, (t0, t1, where, a, b) in enumerate(CUTS[cut]["cues"]):
+        for n, (t0, t1, where, a, b, *k) in enumerate(CUTS[cut]["cues"]):
+            zh = short * (.0480 if tall else .0410) * (k[0] if k and tall else 1); en = zh * .70 / (k[0] if k and tall else 1) ** .7
             if where == "sky":                                       # an inscription in the night sky, the way a painter signs a scroll
                 big = zh * (1.34 if tall else 1.42); x = W * (.128 if tall else .088); y = H * (.112 if tall else .150); cols = a.split("|"); deep = max(map(len, cols)) * 1.24 * big
                 if "zh" in langs:

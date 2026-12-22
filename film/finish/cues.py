@@ -1,5 +1,6 @@
 """Words on screen. Times are film time (seconds from the single light); a cut may start anywhere in the loop.
-slot: "low" sits under the picture's circle, "top" above it, "sky" is a column written down the left of the night. A space in the Chinese line is a breath, not a character."""
+slot: "low" sits under the picture's circle, "top" above it, "sky" is a column written down the left of the night. A space in the Chinese line is a breath, not a character.
+A sixth value enlarges the opening line on phones, where it has one second to stop a thumb."""
 
 SPLITS = [1.0, 1.6, 2.2, 2.8, 3.4, 4.0, 4.6, 5.2]          # the eight divisions, one grain becoming eight
 COUNT_IN, COUNT_OUT = 0.25, 8.35
@@ -26,7 +27,7 @@ CUTS = {
     ]),
     # The phone cut: the same take entered at the closed eye, so the first second is an eye opening.
     "B": dict(start=65.7, cues=[
-        (66.15, 69.2, "low", "这只眼睛里|有 16,777,216 粒光", "16,777,216 grains of light in one eye."),
+        (66.15, 69.2, "low", "这只眼睛里|有 16,777,216 粒光", "16,777,216 grains of light in one eye.", 1.20),
         (69.5, 72.1, "low", "每一粒 是一种颜色", "Every grain is a different colour."),
         (73.6, 75.5, "low", "和其光 同其尘", "SAME DUST"),
         (75.9, 78.5, "low", "它们 来自同一束光", "They all came from one light."),
@@ -36,8 +37,8 @@ CUTS = {
     ]),
     # The maker's cut: the same entrance, and the words say how it was made.
     "C": dict(start=65.7, cues=[
-        (66.15, 69.2, "low", "没有摄影机 没有素材|这只眼睛 是代码算出来的", "No camera. No footage. This eye is code."),
-        (69.5, 72.1, "low", "一千六百七十七万粒光|每粒一种颜色", "16,777,216 grains of light, one colour each."),
+        (66.15, 69.2, "low", "这只眼睛|不是拍的 也不是画的", "Not filmed. Not painted.", 1.24),
+        (69.5, 72.1, "low", "是 AI 写代码|一粒一粒算出来的", "An AI wrote the code that placed every grain.", 1.12),
         (73.6, 75.5, "low", "和其光 同其尘", "SAME DUST"),
         (75.9, 78.5, "low", "从一粒光 重新开始", "Start again, from a single grain."),
         (5.9, 8.35, "top", "你的屏幕能显示的|每一种颜色", "Every colour your screen can show."),
