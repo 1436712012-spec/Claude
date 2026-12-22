@@ -2,7 +2,7 @@
 import os, struct, subprocess, tempfile, wave
 import numpy as np
 from scipy import signal
-SR = 48000; BEAT = 60 / 144; FPS = 24; DUR = 2610 / FPS; N = int(DUR * SR) + 1
+SR = 48000; BEAT = 60 / 144; FPS = 24; DUR = int(os.environ.get('FRAMES', 2610)) / FPS; N = int(DUR * SR) + 1
 SF2 = '/usr/share/sounds/sf2/MuseScore_General_Full.sf2'
 NOTE = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
 def nn(s):  # 'D4' 'Bb3' 'F#5' → MIDI 音高
