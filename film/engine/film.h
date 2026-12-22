@@ -26,15 +26,15 @@ struct Film {
     need(0, web);
     static const float split[8] = {1.0f, 1.6f, 2.2f, 2.8f, 3.4f, 4.0f, 4.6f, 5.2f};
     static T3 pos{{0.f, {0.10f, 0.10f, 3.6f}}, {1.6f, {0.55f, 0.30f, 2.9f}}, {2.8f, {0.72f, 0.36f, 1.35f}}, {3.7f, {0.66f, 0.30f, 0.66f}}, {4.4f, {0.98f, 0.60f, 1.15f}}, {5.2f, {2.05f, 1.42f, 2.75f}},
-                  {6.4f, {2.80f, 1.95f, 3.35f}}, {8.6f, {3.00f, 1.95f, 3.20f}}, {11.f, {2.35f, 1.35f, 2.45f}}, {13.5f, {1.62f, 0.82f, 1.74f}}, {17.f, {1.30f, 0.58f, 1.36f}}, {20.f, {1.20f, 0.62f, 1.28f}}};
-    static T3 tgt{{0.f, {0, 0, 0}}, {2.2f, {0, 0, 0}}, {3.7f, {-0.35f, -0.12f, -0.6f}}, {4.9f, {0, 0, 0}}, {9.f, {0, 0, 0}}, {20.f, {0, 0, 0}}};
+                  {6.4f, {2.80f, 1.95f, 3.35f}}, {8.6f, {3.00f, 1.95f, 3.20f}}, {10.6f, {2.35f, 1.25f, 2.42f}}, {12.4f, {1.22f, 0.36f, 1.16f}}, {14.0f, {0.84f, -0.12f, 0.70f}}, {15.6f, {0.66f, -0.02f, 0.40f}}, {17.f, {0.50f, 0.12f, 0.32f}}, {20.f, {0.34f, 0.17f, 0.22f}}};
+    static T3 tgt{{0.f, {0, 0, 0}}, {2.2f, {0, 0, 0}}, {3.7f, {-0.35f, -0.12f, -0.6f}}, {4.9f, {0, 0, 0}}, {9.f, {0, 0, 0}}, {11.f, {0, -0.03f, 0}}, {12.6f, {-0.12f, -0.22f, -0.10f}}, {14.4f, {0.02f, 0.02f, 0.0f}}, {16.f, {0.08f, 0.06f, 0.025f}}, {20.f, {0.08f, 0.06f, 0.025f}}};
     static TF roll{{0, 0.f}, {2.2f, 0.10f}, {3.7f, 0.24f}, {5.4f, 0.0f}, {20.f, -0.25f}};
     static TF tau{{8.6f, -1.f}, {9.4f, 0.0f}, {12.f, 6.6f}, {15.f, 11.5f}, {18.f, 15.0f}, {20.f, 16.5f}};
-    static TF fc{{0, 3.6f}, {1.6f, 2.6f}, {2.8f, 0.95f}, {3.7f, 0.55f}, {4.4f, 1.2f}, {5.2f, 2.7f}, {8.6f, 3.6f}, {11.f, 2.9f}, {13.5f, 1.9f}, {17.f, 1.45f}, {20.f, 1.4f}};
+    static TF fc{{0, 3.6f}, {1.6f, 2.6f}, {2.8f, 0.95f}, {3.7f, 0.55f}, {4.4f, 1.2f}, {5.2f, 2.7f}, {8.6f, 3.6f}, {10.6f, 2.8f}, {12.4f, 1.3f}, {14.f, 0.95f}, {15.6f, 0.72f}, {17.f, 0.53f}, {20.f, 0.34f}};
     web.splits(t, split, 0.55f, 0.07f);
     web.begin(t, t < 8.6f ? -1.f : std::min(22.f, tau.at(t)), ss(9.4f, 12.5f, t), lookAt(pos.at(t), tgt.at(t), roll.at(t)));
     web.fade = lerp(1.35f, 60.f, sss(4.6f, 5.9f, t)); web.solid = 1.f - ss(8.6f, 10.5f, t); web.even = 1.f - ss(4.6f, 5.8f, t);
-    web.gain = lerp(1.f, 0.62f, ss(12.5f, 17.f, t));
+    web.gain = lerp(1.f, 0.40f, ss(11.2f, 15.f, t)); web.voids = lerp(0.20f, 0.075f, ss(11.5f, 14.5f, t));
     Look L; L.focal = 1.5f; L.aperture = 10; L.focus = std::max(0.3f, fc.at(t));
     L.absorb = 3.2f * ss(4.2f, 5.2f, t) * (1 - ss(8.6f, 10.8f, t)); L.zn = 0.25f; L.zf = 9;
     L.exposure = 1.0f + 0.35f * ss(4.6f, 5.6f, t) * (1 - ss(8.6f, 10.8f, t));
@@ -56,30 +56,37 @@ struct Film {
   // ---- 4: moonrise, sea, whale ----------------------------------------------------------------
   void openIds() { if (!web.id[0].p) { web.id[0].open("id_r.u8"); web.id[1].open("id_g.u8"); web.id[2].open("id_b.u8"); } }
   // Sea, mountains and tree share one world and one camera move, so the water never breaks.
+  // Flight plan: skim the water behind the cranes, bank round the islets, climb between the cliffs, clear the pass, and there is the pillar.
+  // Close on the seed while it wakes; then back away as fast as the branches come.
   View landCam(float t) const {
-    static T3 pos{{27.f, {0, 0.24f, -0.35f}}, {31.f, {0, 0.36f, 0.0f}}, {34.5f, {0.02f, 0.40f, 0.45f}}, {38.f, {0.10f, 0.42f, 0.95f}}, {41.f, {0.09f, 0.55f, 1.4f}}, {43.f, {0.05f, 0.75f, 1.9f}},
-                  {45.5f, {-0.05f, 1.1f, 3.2f}}, {47.5f, {-0.15f, 1.45f, 4.6f}}, {49.5f, {-0.12f, 1.85f, 6.3f}}, {51.3f, {-0.05f, 2.25f, 8.0f}}, {53.f, {-0.15f, 2.5f, 9.6f}}, {54.6f, {-0.2f, 2.5f, 10.9f}}, {56.5f, {-0.08f, 2.36f, 11.55f}}, {59.f, {-0.02f, 2.27f, 11.80f}}, {64.f, {0.06f, 2.24f, 12.10f}}};
-    static TF pit{{27.f, 0.06f}, {31.f, 0.115f}, {34.f, 0.150f}, {36.5f, 0.200f}, {40.f, 0.19f}, {43.f, 0.13f}, {46.5f, 0.03f}, {51.f, -0.01f}, {54.f, 0.05f}, {58.f, 0.165f}, {64.f, 0.195f}};
-    static TF yaw{{27.f, 0.012f}, {42.f, 0.012f}, {47.f, 0.03f}, {52.f, 0.02f}, {55.f, 0.07f}, {59.f, 0.150f}, {64.f, 0.150f}};
-    v3 P = pos.at(t); float p = pit.at(t); return lookAt(P, P + v3{std::tan(yaw.at(t)), std::tan(p), 1}, 0);
+    static T3 pos{{27.f, {0, 0.24f, -0.35f}}, {31.f, {0, 0.36f, 0.0f}}, {34.5f, {0.02f, 0.40f, 0.45f}}, {38.f, {0.10f, 0.42f, 0.95f}}, {41.f, {0.09f, 0.52f, 1.35f}}, {43.f, {0.02f, 0.50f, 2.05f}},
+                  {44.3f, {-0.18f, 0.35f, 3.10f}}, {45.6f, {-0.40f, 0.29f, 4.60f}}, {46.8f, {-0.12f, 0.44f, 6.10f}}, {48.f, {0.30f, 0.88f, 7.50f}}, {49.2f, {0.06f, 1.52f, 8.90f}}, {50.4f, {-0.50f, 2.12f, 10.15f}}, {51.7f, {-0.70f, 2.50f, 11.25f}}, {53.1f, {-0.44f, 2.48f, 12.05f}},
+                  {54.4f, {-0.16f, 2.40f, 12.62f}}, {55.5f, {-0.05f, 2.36f, 12.70f}}, {57.f, {-0.02f, 2.33f, 12.30f}}, {58.7f, {0.0f, 2.28f, 11.78f}}, {60.4f, {0.04f, 2.24f, 11.92f}}, {62.5f, {0.08f, 2.22f, 12.22f}}, {64.f, {0.10f, 2.22f, 12.42f}}};
+    static TF pit{{27.f, 0.06f}, {31.f, 0.115f}, {34.f, 0.150f}, {36.5f, 0.200f}, {40.f, 0.19f}, {43.f, 0.150f}, {44.3f, 0.150f}, {45.6f, 0.165f}, {46.8f, 0.150f}, {48.f, 0.085f}, {49.2f, 0.010f}, {50.4f, -0.050f}, {51.7f, -0.075f}, {53.1f, -0.085f}, {54.4f, -0.070f}, {55.5f, 0.000f}, {57.f, 0.095f}, {58.7f, 0.150f}, {60.4f, 0.170f}, {62.5f, 0.192f}, {64.f, 0.200f}};
+    static TF yaw{{27.f, 0.012f}, {42.f, 0.012f}, {43.f, 0.0f}, {44.3f, -0.050f}, {45.6f, 0.030f}, {46.8f, 0.140f}, {48.f, 0.060f}, {49.2f, -0.110f}, {50.4f, -0.130f}, {51.7f, 0.040f}, {53.1f, 0.260f}, {54.4f, 0.245f}, {55.5f, 0.205f}, {57.f, 0.155f}, {58.7f, 0.116f}, {60.4f, 0.106f}, {62.5f, 0.103f}, {64.f, 0.103f}};
+    static TF rol{{42.f, 0.f}, {43.5f, 0.015f}, {44.6f, 0.030f}, {45.6f, -0.050f}, {46.8f, -0.115f}, {48.f, -0.020f}, {49.2f, 0.105f}, {50.4f, 0.095f}, {51.7f, -0.040f}, {53.1f, -0.080f}, {54.4f, -0.025f}, {55.8f, 0.f}, {57.f, 0.f}};
+    v3 P = pos.at(t); float p = pit.at(t), h = 0.0022f * ss(43.f, 45.f, t) * (1 - ss(52.f, 55.f, t)), y = yaw.at(t) + h * std::sin(t * 7.1f) + h * 0.7f * std::sin(t * 12.7f + 1); p += h * std::sin(t * 8.9f + 2);   // a breath of hand-held
+    return lookAt(P, P + v3{std::tan(y), std::tan(p), 1}, t < 42 ? 0.f : t > 57 ? 0.f : rol.at(t));
   }
+  float zpass[80];                                          // when does the lens pass depth z? (index: z * 5)
+  Film() { for (int j = 0; j < 80; j++) { float t = 40; while (t < 56 && landCam(t).p.z < j * 0.2f) t += 0.02f; zpass[j] = t; } }
   static float moonEl(float t) {
     static TF el{{27.5f, -0.24f}, {29.f, -0.17f}, {32.f, 0.045f}, {34.5f, 0.180f}, {37.f, 0.235f}, {42.f, 0.255f}, {48.f, 0.262f}, {54.f, 0.262f}, {59.f, 0.238f}, {64.f, 0.236f}}; return el.at(t);
   }
-  static float moonX(float t) { return 4.3f * ss(51.f, 59.f, t); }      // drifts until it stands behind the crown
+  static float moonX(float t) { return 3.45f * ss(51.f, 58.5f, t); }      // drifts until it stands behind the crown
   Look setSea(float t) {
     need(2, sea); openIds(); sea.ids = web.id; View v = landCam(t);
-    sea.warm = 1 - ss(29.5f, 34.f, t); sea.calm = ss(28.f, 31.5f, t); sea.begin(t, v, moonEl(t));
+    sea.warm = 1 - ss(29.5f, 34.f, t); sea.pw = aspect < 1 ? 0.80f : 1.32f; sea.calm = ss(28.f, 31.5f, t); sea.begin(t, v, moonEl(t));
     Look L; L.focal = 1.42f; L.focus = lerp(3.2f, 4.9f, ss(31.f, 34.f, t)); L.aperture = 2.2f;
-    L.light = dirToView(v, sea.moonDir); L.shadow = 9.0f * ss(33.6f, 34.4f, t); L.shC = toView(v, v3{-0.1f, 1.2f, SeaScene::WZ}); L.shR = 2.6f;
+    L.light = dirToView(v, sea.moonDir); L.shadow = 9.0f * ss(33.6f, 34.4f, t) * (1 - ss(35.9f, 36.7f, t)); L.shC = toView(v, v3{-0.1f, 1.2f, SeaScene::WZ}); L.shR = 2.6f;
     L.occ = 1.0f; L.occBias = 0.010f; L.occSoft = 0.02f; L.occFill = 2; L.exposure = 1.15f; L.bloom = 0.17f; L.halation = 0.025f; L.streak = 0.03f; L.sat = 1.10f; L.zf = 60; L.contrast = 1.05f;
     return L;
   }
   // ---- 5: blue-green mountains -----------------------------------------------------------------
   Look setMount(float t) {
     need(3, mnt); openIds(); mnt.w.ids = web.id; View v = landCam(t);
-    mnt.flock = ss(44.5f, 46.5f, t); mnt.w.moonX = moonX(t); mnt.begin(t, v, moonEl(t));
-    Look L; L.focal = 1.42f; L.focus = lerp(5.5f, 7.0f, ss(43.f, 48.f, t)); L.focus = lerp(L.focus, 2.1f, ss(54.f, 58.f, t)); L.aperture = 2.2f;
+    mnt.w.pw = aspect < 1 ? 0.80f : 1.32f; mnt.flock = ss(43.6f, 46.2f, t); mnt.w.moonX = moonX(t); mnt.begin(t, v, moonEl(t));
+    Look L; L.focal = 1.42f; L.focus = lerp(5.5f, 3.6f, ss(43.f, 45.5f, t)); L.focus = lerp(L.focus, 4.5f, ss(47.f, 50.f, t)); L.aperture = 2.2f;
     L.occ = 1.0f; L.occBias = 0.012f; L.occSoft = 0.02f; L.occFill = 2; L.exposure = 1.15f; L.bloom = 0.17f; L.halation = 0.025f; L.streak = 0.02f; L.sat = 1.12f; L.zf = 60; L.contrast = 1.05f;
     return L;
   }
@@ -87,8 +94,8 @@ struct Film {
   // ---- 6: the tree -----------------------------------------------------------------------------
   Look setTree(float t) {
     need(4, tree); openIds(); tree.m.w.ids = web.id; View v = landCam(t);
-    tree.m.flock = 0; tree.m.w.moonX = moonX(t); tree.begin(t, v, moonEl(t));
-    Look L; L.focal = 1.42f; L.focus = lerp(7.0f, len(tree.root - v.p), ss(51.f, 55.f, t)); L.aperture = lerp(2.2f, 5.0f, ss(53.f, 57.f, t));
+    tree.m.flock = 0; tree.m.w.pw = aspect < 1 ? 0.80f : 1.32f; tree.m.w.moonX = moonX(t); tree.begin(t, v, moonEl(t));
+    Look L; L.focal = 1.42f; L.focus = lerp(4.5f, len(tree.root - v.p), ss(51.f, 54.f, t)); L.aperture = lerp(2.2f, 3.4f, ss(53.f, 57.f, t));
     L.occ = 1.0f; L.occBias = 0.006f; L.occSoft = 0.012f; L.occFill = 2; L.exposure = 1.15f; L.bloom = 0.17f; L.halation = 0.025f; L.streak = 0.02f; L.sat = 1.12f; L.zf = 60; L.contrast = 1.05f;
     return L;
   }
@@ -157,27 +164,30 @@ struct Film {
     }
     if (t < 50.2f) { L = setMount(t); mnt.front = 99; return scene(3); }
     if (t < 59.0f) {                                        // everything the camera has flown past turns round, overtakes it and becomes the seed
-      Look A = setMount(t), B = setTree(t); mnt.front = 99; L = mixLook(A, B, sss(51.f, 55.f, t)); mo.t = t;
+      Look A = setMount(t), B = setTree(t); mnt.front = 99; L = mixLook(A, B, sss(51.f, 55.f, t)); mo.t = t; tree.m.w.share = lerp((float)tree.m.w.nsea / mnt.w.nsea, 1.f, sss(50.2f, 54.4f, t));
       return [this](int i, Grain& g) {
         Grain b; I ka = load_u8i(mnt.w.k + i), kb = load_u8i(tree.m.w.k + i), id = iota(i); M same = ka == kb;
         tree.eval(i, b); if ((uint16_t)same.m == 0xFFFF) { g = b; return; }
-        Grain a; mnt.eval(i, a); F zw = sel(ka == I(0), load(mnt.w.a + N + i), load(mnt.w.a + 2 * (size_t)N + i)); zw = sel(ka == I(13), F(12.f), zw);
-        F go = fmax(F(45.9f) + (zw - F(3.2f)) * F(1 / 0.85f), F(50.2f)); go = fmin(go, 52.0f) + rnd(id, 55) * F(1.5f);
+        Grain a; mnt.eval(i, a); M wtr = ka == I(0); F zw = load(mnt.w.a + 2 * (size_t)N + i) + F(0.15f), go = gather(zpass, toi(clampf(zw * F(5.f), 0.f, 79.f)));
+        go = sel(wtr | (ka == I(13)), F(50.2f) + rnd(id, 61) * F(1.2f), go); go = fmin(fmax(go, 50.2f), 52.0f) + rnd(id, 55) * F(1.5f);
         F x = sat((F(mo.t) - go) * F(1 / 2.7f)), e = x * x * (F(3.f) - F(2.f) * x), m = e * (F(1.f) - e) * F(4.f); fly(i, a, b, e, F(0.75f), g);
         F r = rnd(id, 56), sd = sel(rnd(id, 57) < F(0.5f), F(-1.f), F(1.f)); g.p.x += m * sd * (F(0.35f) + F(0.55f) * r); g.p.y -= m * (F(0.25f) + F(0.45f) * rnd(id, 58));
         g.c = g.c * mix(F(1.f), sstep(F(0.25f), F(1.3f), g.p.z), sstep(F(0.f), F(0.05f), e)) * mix(F(1.f), F(0.35f), m);
         g.p = sel(same, b.p, g.p); g.c = sel(same, b.c, g.c); g.occ = sel(same, b.occ, g.occ); g.rad = sel(same, b.rad, g.rad);
       };
     }
-    if (t < 61.4f) { L = setTree(t); return scene(4); }
+    tree.m.w.share = 1; if (t < 61.4f) { L = setTree(t); return scene(4); }
     if (t < 65.9f) {                                        // petals and night draw together over the moon, like a lid
       Look A = setTree(t), B = setEye(t); L = mixLook(A, B, sss(62.2f, 65.2f, t)); mo.t = t; mo.a = 61.4f; mo.b = 65.9f; mo.spread = 0.52f;
       return [this](int i, Grain& g) {
         Grain a, b; tree.eval(i, a); eye.eval(i, b); I ka = load_u8i(tree.m.w.k + i), kb = load_u8i(eye.k + i), id = iota(i);
         F y = b.p.y / b.p.z, r = rnd(id, 59), yl = F(-0.16f), up = y - yl, d = F(1.f) - sat(fabsf_(up) * F(1.15f)); d = d * F(0.62f) + r * F(0.38f);
         M moon = (ka == I(1)) | (ka == I(8)), hid = (kb == I(0)) | (kb == I(1)) | (kb == I(7)) | (kb == I(8)); d = sel(hid, fmax(d, F(0.75f)), d); d = sel(moon, F(1.f), d);
+        a.c = a.c * sel(ka == I(0), F(lerp(1.f, 0.06f, ss(61.4f, 62.9f, mo.t))), F(1.f));                     // as the petals veil the moon, the water loses its light
         F e = mo.prog(sat(d)), m = e * (F(1.f) - e) * F(4.f); fly(i, a, b, e, F(0.55f), g);
         F sn, cs; sincos(r * F(6.28f) + e * F(4.f), sn, cs); g.p.x += m * (cs * F(0.10f) - F(0.16f)) * g.p.z; g.p.y += m * sn * F(0.07f) * g.p.z; g.c = g.c * sstep(F(0.2f), F(0.9f), g.p.z);
+        M lit = (ka == I(TreeScene::FLOWER)) | (ka == I(TreeScene::PETAL)) | (ka == I(TreeScene::MOTE));              // the petals carry the light across; stone goes as dark dust
+        g.c = g.c * sel(moon, F(lerp(1.f, 0.22f, ss(62.8f, 64.7f, mo.t))), mix(F(1.f), sel(lit, F(0.80f), F(0.20f)), m)); g.occ = sel(moon, F(1.f), g.occ);   // and the moon stays behind the lid that closes over it
       };
     }
     if (t < 75.4f) { L = setEye(t); return scene(5); }

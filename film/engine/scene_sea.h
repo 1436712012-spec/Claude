@@ -9,6 +9,14 @@ struct SeaScene {
   float *sp[3], *sv[3], *st;                          // spray launch point, velocity, time
   static constexpr float LW = 2.80f, G = 0.52f, MD = 34.f, MR = 8.4f, WZ = 4.75f;
   v3 moonC = {0, 0, MD}, moonDir; v3 ent = {0, 0, WZ}; float surge = 0, ringR = 0, ringA = 0; float moonX = 0, warm = 0, calm = 1, moonL = 0.80f;
+  // Travelling water. Eight nested tiles, each twice as wide as the last, scroll with the camera; a grain keeps its place in the
+  // world until its tile has moved past it, then reappears ahead where its tile's weight is zero. Tile weights add up to one everywhere.
+  static constexpr int LV = 8; float flow = 0, share = 1, pw = 0.80f; int nsea = 0; float tv[LV][3];
+  Mapped<float> hm; float relief = 0; static constexpr int HX = 512, HZ = 1280;      // coarse height map of the mountains, for their reflections
+  INL F height(F x, F z) const {
+    F u = clampf((x + F(8.f)) * F(32.f), 0.f, HX - 1.01f), v = clampf(z * F(32.f), 0.f, HZ - 1.01f), fu = ffloor(u), fv = ffloor(v); I k = toi(fv) * I(HX) + toi(fu); u = u - fu; v = v - fv;
+    return mix(mix(gather(hm.p, k), gather(hm.p, k + I(1)), u), mix(gather(hm.p, k + I(HX)), gather(hm.p, k + I(HX + 1)), u), v);
+  }
   // whale frames along the body
   static constexpr int LS = 64; alignas(64) float lut[12][LS + 16];
   struct Fin { v3 o, d, th, le; } fin[2];
@@ -37,6 +45,12 @@ struct SeaScene {
 
   void load_(const std::string& pre = "sea") {
     a.open(pre + "_a.f32"); n.open(pre + "_n.u8"); c.open(pre + "_c.u8"); k.open(pre + "_k.u8"); oc.init(0.155f, 2.15f, 1.9f, 4);
+    if (pre != "sea") {
+      hm.open("mt_h.f32"); static const float fr[LV] = {0.10f, 0.20f, 0.24f, 0.21f, 0.12f, 0.07f, 0.04f, 0.02f};
+#pragma omp parallel for reduction(+ : nsea)
+      for (int i = 0; i < N; i++) nsea += k.p[i] == SEA;
+      for (int l = 0; l < LV; l++) { tv[l][0] = 0.8f * (1 << l); tv[l][1] = fr[l]; tv[l][2] = tv[l][0] * tv[l][0] * 0.75f / (fr[l] * nsea); }
+    }
     if (pre != "sea") return;                         // later scenes keep the water, moon and stars but not the spray
     for (int q = 0; q < 3; q++) { sp[q] = bigalloc<float>(N); sv[q] = bigalloc<float>(N); } st = bigalloc<float>(N);
 #pragma omp parallel for schedule(dynamic, 4096)
@@ -87,10 +101,19 @@ struct SeaScene {
     V3 mcol = mix(V3(1.0f, 0.87f, 0.64f), V3(1.0f, 0.66f, 0.34f), F(warm));
     M m = ty == I(SEA);
     if (any(m)) {
+      if (flow > 0) {
+        I q = load_u8i(n + i) | shl(load_u8i(n + N + i), 8) | shl(load_u8i(n + 2 * (size_t)N + i), 16); F h = unorm(q * I((int)0x8CB92BA7u)), u0 = unorm(q * I((int)0xD1B54A33u)), v0 = unorm(q * I((int)0xABC98389u)), T = 1.f, ga = 0.f; float ac = 0;
+        for (int l = 0; l < LV; l++) { M in = F(ac) < h; T = sel(in, F(tv[l][0]), T); ga = sel(in, F(tv[l][2] * pw), ga); ac += tv[l][1]; }
+        F zc = F(view.p.z) + T * F(0.25f), Pz = T * F(0.75f), Px = T * F(pw), z = zc + fract((v0 * Pz - zc) / Pz) * Pz, d = z - F(view.p.z), xc = F(view.p.x) + d * F(view.f.x / view.f.z);
+        F x = xc + (fract((u0 * Px - xc) / Px + F(0.5f)) - F(0.5f)) * Px, lg = flog(d / T) * F(1.4427f), w = F(0.5f) - F(0.5f) * fcos(lg * F(3.14159265f)), r = rnd(id, 67) * F(0.55f), e = sstep(r, r + F(0.45f), F(flow));
+        { F sp_ = fsqrt(ga); x = x + (rnd(id, 68) - F(0.5f)) * sp_; z = z + (rnd(id, 69) - F(0.5f)) * sp_; }                 // break up the lattice the serial numbers fall on
+        M gone = e > F(0.5f); F dim = sq(e * F(2.f) - F(1.f)) * F(share);                                      // fades where it was, wakes where it is needed
+        A.x = sel(m & gone, x, A.x); A.y = sel(m & gone, z, A.y); A.z = sel(m, sel(gone, ga * w, A.z) * dim, A.z);     // only the water lanes: a packet may carry moon as well
+      }
       F o[6]; oc.sample(A.x, A.y, o);
       F y = o[0] * F(calm);
       F foamAdd = 0.f, slx = 0.f, slz = 0.f;
-      if (surge > 0) {
+      if (surge > 0 || ringA > 0) {
         F ex = A.x - F(ent.x), ez = A.y - F(ent.z), er = fsqrt(ex * ex + ez * ez) + F(1e-4f), nse = pnoise(V3(A.x * F(6.f), A.y * F(6.f), F(time * 1.4f)));
         F md = fexp(-sq(er * F(1.f / 0.34f))) * F(surge); y += md * (F(0.13f) + F(0.10f) * nse);
         F ph = er - F(ringR), env = fexp(-sq(ph * F(1.f / 0.55f))) * F(ringA) / (F(0.4f) + er), sn, cs; sincos(ph * F(9.5f), sn, cs);
@@ -105,14 +128,21 @@ struct SeaScene {
       float ar = std::atan(MR / MD); F ms = sstep(F(std::cos(ar + 0.035f)), F(std::cos(ar - 0.02f)), ca);
       F glow = fexp((ca - F(1.f)) * F(9.f)), rise = F(ss(-0.32f, -0.02f, std::atan2(moonDir.y, 1.f)));
       V3 sky = V3(0.0060f, 0.0135f, 0.0290f) * (F(1.f) + F(2.6f) * fexp(up * F(-5.f))) + mcol * (glow * F(0.085f) * rise);
+      if (relief > 0) {                              // follow the mirrored ray over the height map: blue and green cliffs lie down on the river
+        static const float st_[7] = {0.10f, 0.30f, 0.70f, 1.4f, 2.6f, 4.8f, 9.f}; F open_ = 1.f, jt = F(0.72f) + F(0.60f) * rnd(id, 68); V3 rc(0.f); const V3 och(0.30f, 0.140f, 0.045f), mal(0.022f, 0.250f, 0.165f), azu(0.014f, 0.120f, 0.360f);
+        for (float s_ : st_) { F q = F(s_) * jt, hy = up * q, in = sstep(F(-0.02f), F(0.05f) + q * F(0.03f), height(p.x + r.x * q, p.z + r.z * q) * F(relief) - hy) * open_, far_ = F(1.f) - fexp((ds + q) * F(-1.f / 20));
+          V3 pg = mix(mix(och, mal, sstep(F(0.02f), F(0.38f), hy)), azu, sstep(F(0.55f), F(1.9f), hy)) * F(0.62f); rc = rc + mix(pg, V3(0.020f, 0.050f, 0.065f), far_ * F(0.6f)) * in; open_ = open_ * (F(1.f) - in); }
+        sky = sky * open_ + rc; ms = ms * open_;
+      }
       F gl = rnd(id, 66); gl = F(0.35f) + F(2.6f) * gl * gl * gl * gl;
+      ms = ms * mix(F(1.f), F(0.10f), sstep(F(0.20f), F(0.50f), nvp) * F(flow));                                // looking down, the glitter path dies away
       V3 L = (mcol * (ms * gl * F(5.2f * moonL)) * rise + sky) * fr;
       F crest = sat(y * F(9.f) + F(0.25f)), thru = sat(-dot(v, mdir) * F(0.6f) + F(0.4f)); thru = thru * thru * thru;
       L = L + V3(0.0012f, 0.0060f, 0.0085f) + V3(0.004f, 0.050f, 0.050f) * (crest * crest * thru * rise);
       F foam = sstep(F(0.30f), F(0.95f), o[5] + (pnoise(V3(p.x * F(7.f), p.z * F(7.f), F(time * 0.2f)))) * F(0.35f)) * sstep(F(9.f), F(2.f), ds) + foamAdd;
       L = L + mcol * (foam * F(0.22f) * rise);
       F far = F(1.f) - fexp(ds * F(-1.f / 42)); L = L * (F(1.f) - far * F(0.55f)) + mcol * (far * rise * F(0.050f)) * fexp(-sq(p.x / fmax(p.z, 1.f) * F(3.0f)));
-      W = sel(m, p, W); col = sel(m, L * (A.z * nvp / nn.y), col); occ = sel(m, F(1.f), occ); rad = sel(m, F(0.0015f), rad);
+      W = sel(m, p, W); col = sel(m, L * (A.z * nvp / nn.y), col); occ = sel(m, F(1.f), occ); rad = sel(m, fmax(fsqrt(A.z * nvp) * F(0.70f), 0.0015f), rad);
     }
     m = ty == I(MOON);
     if (any(m)) {

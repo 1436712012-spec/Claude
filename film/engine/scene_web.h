@@ -8,7 +8,7 @@ struct WebScene {
   Mapped<uint8_t> id[3]; std::vector<Mapped<int16_t>> d; std::vector<Mapped<uint8_t>> rho;
   View view; float tau = -1; int s0 = 0; float w[4]; float amp = 0, rw[2]; float time = 0, cosmic = 0;
   // split state: for each level k the time its split starts; ripple delay grows with distance from the centre
-  float splitT[9]; int kLo = 8, kHi = 8; float fade = 1e9f; float solid = 0, gain = 1, even = 1;
+  float splitT[9]; int kLo = 8, kHi = 8; float fade = 1e9f; float solid = 0, gain = 1, even = 1, voids = 0.20f;
   Ramp pal{{0.00f, {0.012f, 0.020f, 0.070f}}, {0.16f, {0.030f, 0.045f, 0.210f}}, {0.32f, {0.130f, 0.070f, 0.430f}},
            {0.48f, {0.520f, 0.140f, 0.420f}}, {0.64f, {1.000f, 0.380f, 0.180f}}, {0.80f, {1.000f, 0.660f, 0.320f}}, {1.00f, {1.000f, 0.900f, 0.740f}}};
 
@@ -92,7 +92,7 @@ struct WebScene {
       V3 hue = (born + V3(0.012f)) * (F(1.f) / (F(0.30f) * bl + F(0.70f) * fmax(fmax(born.x, born.y), born.z) + F(0.03f)));
       V3 c = mix(pal.at(x), hue * (F(0.10f) + F(0.75f) * x), F(0.62f));
       // Knots are thousands of times denser than the voids: compress them so filaments carry the picture.
-      F lum = (F(0.20f) + F(1.55f) * sstep(F(1.2f), F(5.0f), r)) * fexp(-fmax(r - F(4.8f), 0.f) * F(0.47f));
+      F lum = (F(voids) + F(1.55f) * sstep(F(1.2f), F(5.0f), r)) * fexp(-fmax(r - F(4.8f), 0.f) * F(0.47f));
       V3 web = c * (spark * lum * F(1.05e-6f * gain));
       g.c = mix(lat, web, F(cosmic));
     } else g.c = lat;

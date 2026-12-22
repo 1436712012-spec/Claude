@@ -3,7 +3,8 @@
 Grains hold (node, position on the branch) or (flower, position on the petal) instead of coordinates, so the renderer
 can grow the tree: whatever has not grown yet waits, packed in the nearest growing tip.
 """
-import numpy as np, time, sys
+import os, subprocess, sys, time
+import numpy as np
 from scipy.spatial import cKDTree
 from common import N, save, path
 from noise2 import perlin
@@ -12,7 +13,8 @@ rng = np.random.default_rng(77); t0 = time.time()
 BRANCH, FLOWER, PETAL, MOTE = 14, 15, 16, 17
 SCALE = .86
 ROOT = np.load(path("rock_top.npy")).astype(np.float64) - [0, .015, 0]
-LAST_CAMS = [(-.2, 2.5, 10.9), (-.08, 2.36, 11.55), (.06, 2.24, 12.1)]
+EXE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "build", "tongchen")
+LAST_CAMS = np.array([l.split() for l in subprocess.check_output([EXE, "--path", "52.6:64:0.6"], text=True).splitlines()], np.float32)
 
 # ---- skeleton -------------------------------------------------------------------------------
 trunk = np.array([(0, 0, 0), (-.045, .07, .01), (-.085, .15, .015), (-.075, .235, .0), (-.02, .31, -.01), (.045, .375, -.005), (.085, .45, .01)])
@@ -74,9 +76,9 @@ tint = np.clip(.5 + .9 * perlin(pos[at, 0] * 3.1, pos[at, 1] * 3.3 + pos[at, 2] 
 T5 = np.fromfile(path("mt_k.u8"), np.uint8); a5 = np.fromfile(path("mt_a.f32"), np.float32).reshape(3, N); n5 = np.fromfile(path("mt_n.u8"), np.uint8).reshape(3, N); c5 = np.fromfile(path("mt_c.u8"), np.uint8).reshape(3, N); s5 = np.fromfile(path("mt_s.f32"), np.float32)
 land = np.isin(T5, (9, 10, 12, 11)); X, Y, Z = a5[0], a5[1], a5[2]; sea = T5 == 0
 zz = np.where(sea, a5[1], Z); yy = np.where(sea, 0, np.where(T5 == 11, .2, Y)); seen = np.zeros(N, bool)
-for cx, cy, cz in LAST_CAMS:
-    dz = zz - cz; seen |= (dz > -.05) & (np.abs(X - cx) < .72 * np.maximum(dz, 0) + .25) & (np.abs(yy - cy) < .80 * np.maximum(dz, 0) + .25)
-free = np.where((land | sea) & ~seen | (T5 == 13))[0]; nf = len(free)
+for q in LAST_CAMS:
+    dx, dy, dz = X - q[1], yy - q[2], zz - q[3]; w = dx * q[10] + dy * q[11] + dz * q[12]; seen |= (w > -.05) & (np.abs(dx * q[4] + dy * q[5] + dz * q[6]) < .72 * np.maximum(w, 0) + .20) & (np.abs(dx * q[7] + dy * q[8] + dz * q[9]) < .72 * np.maximum(w, 0) + .20)
+free = np.where(land & ~seen | (sea & (rng.random(N) < .72)) | (T5 == 13))[0]; nf = len(free)               # little water is in view from the pillar: most of it may go
 n_b, n_p, n_m = 1_500_000, 1_000_000, 160_000; n_f = nf - n_b - n_p - n_m; print("free grains", nf, "flower grains", n_f, "per flower", n_f // KF, flush=True)
 A = np.zeros((3, nf), np.float32); Q = np.full((3, nf), 128, np.uint8); C = np.zeros((3, nf), np.uint8); S = np.zeros(nf, np.float32); T = np.zeros(nf, np.uint8)
 def lin(c): return np.clip(np.sqrt(np.clip(c, 0, 1)) * 255, 0, 255)
@@ -97,7 +99,7 @@ C[:, i:i + n_p] = lin(pale[:, None] * tt + deep[:, None] * (1 - tt)); S[i:i + n_
 # motes of pollen
 A[:, i:] = rng.random((3, n_m)); T[i:] = MOTE; C[:, i:] = lin(np.array([1, .72, .35]))[:, None]; S[i:] = 1; i += n_m; assert i == nf
 # farther land feeds the later parts of the tree: release order follows the camera
-zf = np.where(sea[free], a5[1][free], Z[free]); rank = np.argsort(zf, kind="stable"); late = np.where(T == BRANCH, arc[np.where(T == BRANCH, A[0], 0).astype(int)] * .5, .55 + .45 * rng.random(nf)); dst = np.argsort(late, kind="stable")
+zf = np.where(sea[free], rng.uniform(4, 12.5, nf), Z[free]); rank = np.argsort(zf, kind="stable"); late = np.where(T == BRANCH, arc[np.where(T == BRANCH, A[0], 0).astype(int)] * .5, .55 + .45 * rng.random(nf)); dst = np.argsort(late, kind="stable")
 A2, Q2, C2, S2, T2 = A[:, dst], Q[:, dst], C[:, dst], S[dst], T[dst]; inv = free[rank]
 oa, on_, oc, os_, ot = a5.copy(), n5.copy(), c5.copy(), s5.copy(), T5.copy(); oa[:, inv], on_[:, inv], oc[:, inv], os_[inv], ot[inv] = A2, Q2, C2, S2, T2
 save("tr_a.f32", oa); save("tr_n.u8", on_); save("tr_c.u8", oc); save("tr_s.f32", os_); save("tr_k.u8", ot)

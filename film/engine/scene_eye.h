@@ -107,14 +107,14 @@ struct EyeScene {
     }
     q = ty == I(SCLERA);
     if (any(q)) {
-      F lo_ = A.x * F(1.50f), la = A.y * F(1.5f), sn, cs, sb, cb; sincos(lo_, sn, cs); sincos(la, sb, cb); V3 n(sn * cb, sb, -cs * cb), P0 = n * F(R) + V3(F(0.f), F(0.f), F(R)); F rr = fsqrt(P0.x * P0.x + P0.y * P0.y); V3 P = turn(P0);
+      F lo_ = (A.x + (rnd(id, 97) - F(0.5f)) * F(0.55e-3f)) * F(1.50f), la = (A.y + (rnd(id, 98) - F(0.5f)) * F(0.55e-3f)) * F(1.5f), sn, cs, sb, cb; sincos(lo_, sn, cs); sincos(la, sb, cb); V3 n(sn * cb, sb, -cs * cb), P0 = n * F(R) + V3(F(0.f), F(0.f), F(R)); F rr = fsqrt(P0.x * P0.x + P0.y * P0.y); V3 P = turn(P0);
       V3 nn = turn(P0 + n) - P; M in = rr < F(0.985f);
       F lid = margin(P.x) - P.y, low = P.y - yLo(P.x), shd = (F(0.16f) + F(0.84f) * sstep(F(-0.02f), F(0.55f), lid)) * (F(0.50f) + F(0.50f) * sstep(F(-0.02f), F(0.28f), low));
       F vx = lo_ * F(5.0f) + pnoise(V3(lo_ * F(3.f), la * F(5.f), F(1.f))) * F(1.2f), vn = F(1.f) - fabsf_(pnoise(V3(vx, la * F(13.f) + pnoise(V3(lo_ * F(9.f), la * F(9.f), F(5.f))) * F(1.1f), F(3.f)))) * F(2.0f); vn = sat(vn); vn = vn * vn; vn = vn * vn; vn = vn * vn; vn = vn * vn;
       F co = sstep(F(1.05f), F(2.05f), fabsf_(P0.x)); V3 alb = mix(V3(0.86f, 0.85f, 0.86f), V3(0.78f, 0.50f, 0.46f), co * F(0.55f)); alb = mix(alb, V3(0.55f, 0.10f, 0.08f), vn * (F(0.14f) + F(0.50f) * co)); alb = alb * (F(0.40f) + F(0.60f) * sstep(F(0.985f), F(1.16f), rr));
       V3 kl = splat(norm(v3{-0.52f, 0.60f, -0.74f})), vd = norm(cam - P), h = norm(kl + vd); F nl = fmax(dot(nn, kl) * F(0.8f) + F(0.2f), 0.f), nh = fmax(dot(nn, h), 0.f); nh = nh * nh; nh = nh * nh; nh = nh * nh; nh = nh * nh; nh = nh * nh; nh = nh * nh;
       V3 L = alb * (V3(1.0f, 0.90f, 0.78f) * (nl * F(0.50f)) + V3(0.10f, 0.14f, 0.21f) * F(0.45f)) * shd + V3(1.f, 0.95f, 0.88f) * (nh * F(0.5f) * shd);
-      F nv = fmax(dot(nn, vd), 0.f); W = sel(q, P, W); col = sel(q, sel(in, V3(0.f), L * (S * F(R * R * 1.5f * 1.5f) * cb * nv * F(key))), col); occ = sel(q, sel(in, F(0.f), F(1.f)), occ);
+      F nv = fmax(dot(nn, vd), 0.f); W = sel(q, P, W); col = sel(q, sel(in, V3(0.f), L * (S * F(R * R * 1.5f * 1.5f) * cb * nv * F(key))), col); occ = sel(q, sel(in, F(0.f), F(1.f)), occ); rad = sel(q, fmax(fsqrt(S * F(R * R * 1.5f * 1.5f) * cb * nv) * F(1.05f), 0.0008f), rad);
     }
     for (int up_ = 0; up_ < 2; up_++) { q = ty == I(up_ ? UPPER : LOWER); if (!any(q)) continue; V3 P, L; F ar; skin(id, A, S, up_, P, L, ar); W = sel(q, P, W); col = sel(q, L * (ar * F(key)), col); occ = sel(q, F(1.f), occ); }
     q = ty == I(LASHU); if (any(q)) { V3 P, L; F ar; lash(up, NU, id, A, S, P, L, ar); W = sel(q, P, W); col = sel(q, L * (ar * F(key)), col); occ = sel(q, F(1.f), occ); }

@@ -74,7 +74,7 @@ struct Renderer {
   static constexpr int LU = 256, LW = 128; // light volume
   int CX, CY; static constexpr int CZ = 96;// view volume
   std::vector<float*> lv, cv;
-  bool havePrev = false;
+  bool havePrev = false; int skip = 1;      // skip > 1: draft quality, one packet in `skip` stands for its neighbours
   double tm[6] = {0};
 
   Renderer(int w, int h) : W(w), H(h) {
@@ -94,7 +94,7 @@ struct Renderer {
   void prime(const EvalFn& f, const Look& L) {
     float foc = L.focal * std::min(W, H);
 #pragma omp parallel for schedule(dynamic)
-    for (int c = 0; c < N; c += CHUNK) for (int i = c; i < c + CHUNK; i += 16) {
+    for (int c = 0; c < N; c += CHUNK) for (int i = c; i < c + CHUNK; i += 16 * skip) {
       Grain g; f(i, g);
       F iz = F(foc) / fmax(g.p.z, 1e-3f);
       M bad = g.p.z < F(0.02f);
@@ -110,7 +110,7 @@ struct Renderer {
     const float foc = L.focal * std::min(W, H);
     // 1. evaluate every grain
 #pragma omp parallel for schedule(dynamic)
-    for (int c = 0; c < N; c += CHUNK) for (int i = c; i < c + CHUNK; i += 16) {
+    for (int c = 0; c < N; c += CHUNK) for (int i = c; i < c + CHUNK; i += 16 * skip) {
       Grain g; f(i, g);
       store(X + i, g.p.x); store(Y + i, g.p.y); store(Z + i, g.p.z);
       store(R + i, g.c.x); store(G + i, g.c.y); store(B + i, g.c.z);
@@ -129,7 +129,7 @@ struct Renderer {
       {
         float* g = lv[omp_get_thread_num()]; memset(g, 0, cells * 4);
 #pragma omp for schedule(dynamic)
-        for (int c = 0; c < N; c += CHUNK) for (int i = c; i < c + CHUNK; i += 16) {
+        for (int c = 0; c < N; c += CHUNK) for (int i = c; i < c + CHUNK; i += 16 * skip) {
           I q = loadi((int32_t*)Q + i); I s = shr(q, 16) & I(255);
           __mmask16 on = _mm512_cmpgt_epi32_mask(s.v, _mm512_setzero_si512());
           if (!on) continue;
@@ -146,7 +146,7 @@ struct Renderer {
           for (uint32_t m = on; m; m &= m - 1) { int j = __builtin_ctz(m); g[kk[j]] += ww[j]; }
         }
       }
-      const float k = L.shadow * (float)LU * LU / N / 63.75f;
+      const float k = L.shadow * skip * (float)LU * LU / N / 63.75f;
 #pragma omp parallel for schedule(static)
       for (int col = 0; col < LU * LU; col++) {
         float* o = lv[0] + (size_t)col * LW; float acc = 0;
@@ -166,7 +166,7 @@ struct Renderer {
       {
         float* g = cv[omp_get_thread_num()]; memset(g, 0, cells * 4);
 #pragma omp for schedule(dynamic)
-        for (int c = 0; c < N; c += CHUNK) for (int i = c; i < c + CHUNK; i += 16) {
+        for (int c = 0; c < N; c += CHUNK) for (int i = c; i < c + CHUNK; i += 16 * skip) {
           I q = loadi((int32_t*)Q + i); I s = shr(q, 16) & I(255);
           __mmask16 on = _mm512_cmpgt_epi32_mask(s.v, _mm512_setzero_si512());
           F z = load(Z + i); on &= (z > F(L.zn)).m; if (!on) continue;
@@ -183,7 +183,7 @@ struct Renderer {
           for (uint32_t m = on; m; m &= m - 1) { int j = __builtin_ctz(m); g[kk[j]] += ww[j]; }
         }
       }
-      const float k = L.absorb * (float)CX * CY / N / 63.75f;
+      const float k = L.absorb * skip * (float)CX * CY / N / 63.75f;
 #pragma omp parallel for schedule(static)
       for (int col = 0; col < CX * CY; col++) {
         float* o = cv[0] + (size_t)col * CZ; float acc = 0;
@@ -203,7 +203,7 @@ struct Renderer {
         float* zz = zb[omp_get_thread_num()];
         for (size_t i = 0; i < px; i += 16) _mm512_storeu_ps(zz + i, _mm512_set1_ps(1e9f));
 #pragma omp for schedule(dynamic)
-        for (int c = 0; c < N; c += CHUNK) for (int i = c; i < c + CHUNK; i += 16) {
+        for (int c = 0; c < N; c += CHUNK) for (int i = c; i < c + CHUNK; i += 16 * skip) {
           I q = loadi((int32_t*)Q + i) & I(255);
           __mmask16 on = _mm512_cmpgt_epi32_mask(q.v, _mm512_set1_epi32(127));
           F z = load(Z + i); on &= (z > F(0.05f)).m; if (!on) continue;
@@ -213,7 +213,12 @@ struct Renderer {
           I k = toi(b) * I(W) + toi(a);
           alignas(64) int32_t kk[16]; alignas(64) float ww[16];
           storei(kk, k); store(ww, z);
-          for (uint32_t m = on; m; m &= m - 1) { int j = __builtin_ctz(m); if (ww[j] < zz[kk[j]]) zz[kk[j]] = ww[j]; }
+          alignas(64) float hh[16]; store(hh, load_f16(RD + i) * iz);
+          for (uint32_t m = on; m; m &= m - 1) {
+            int j = __builtin_ctz(m), h = hh[j] < 1.f ? 0 : std::min(9, (int)(hh[j] * 0.8f));      // a coarse grain hides as much as the patch it stands for
+            if (!h) { if (ww[j] < zz[kk[j]]) zz[kk[j]] = ww[j]; continue; }
+            int x = kk[j] % W, y = kk[j] / W; for (int yy = std::max(0, y - h); yy <= std::min(H - 1, y + h); yy++) for (int xx = std::max(0, x - h); xx <= std::min(W - 1, x + h); xx++) { float& q = zz[(size_t)yy * W + xx]; if (ww[j] < q) q = ww[j]; }
+          }
         }
 #pragma omp for schedule(static)
         for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
@@ -234,7 +239,7 @@ struct Renderer {
     {
       float* im = img[omp_get_thread_num()]; memset(im, 0, (size_t)W * H * 16);
 #pragma omp for schedule(dynamic)
-      for (int c = 0; c < N; c += CHUNK) for (int i = c; i < c + CHUNK; i += 16) {
+      for (int c = 0; c < N; c += CHUNK) for (int i = c; i < c + CHUNK; i += 16 * skip) {
         F z = load(Z + i); M ok = z > F(0.02f);
         F iz = F(foc) / fmax(z, 1e-3f);
         F sx = F(W * 0.5f) + load(X + i) * iz, sy = F(H * 0.5f) - load(Y + i) * iz;
@@ -245,8 +250,8 @@ struct Renderer {
         I id = iota(i);
         // circle of confusion plus the grain's own size
         F coc = fabsf_(z - F(L.focus)) / fmax(z, 0.05f) * F(ap);
-        F r = fmin(fsqrt(coc * coc + sq(load_f16(RD + i) * iz)), F(90.f * S));
-        F keep = fmin(F(1.f), F(lod) / fmax(r * r, 1e-6f));
+        F own = sq(load_f16(RD + i) * iz), r = fmin(fsqrt(coc * coc + own), F(90.f * S));
+        F keep = fmin(F(1.f), (F(lod) + own * F(4.f)) / fmax(r * r, 1e-6f));      // thin out bokeh, never the patches that make a surface
         ok = ok & (rnd(id, 31) < keep);
         if (!any(ok)) continue;
         V3 col(load(R + i), load(G + i), load(B + i));
@@ -392,7 +397,7 @@ struct Renderer {
     for (int c = 0; c < 3; c++) {
       auto& P = pyr[c]; P.resize(LV + 1);
       // Exposure first, then a soft knee so single hot grains cannot flood the glare.
-      size_t px = (size_t)W * H; float ex = L.exposure;
+      size_t px = (size_t)W * H; float ex = L.exposure * skip;
 #pragma omp parallel for simd schedule(static)
       for (size_t i = 0; i < px; i++) plane[c][i] *= ex;
       for (int l = 1; l <= LV; l++) { P[l].resize((size_t)pw[l] * ph[l]); half(l == 1 ? plane[c] : P[l - 1].data(), pw[l - 1], ph[l - 1], P[l].data(), pw[l], ph[l]); }

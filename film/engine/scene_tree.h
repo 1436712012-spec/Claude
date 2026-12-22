@@ -89,7 +89,7 @@ struct TreeScene {
       V3 D = X * tc + R * ts, P = C + (D * ln + Tn * sel(pe, v * wd, v * F(0.02f)) + X * sel(pe, v * v * F(0.14f) * u, F(0.f))) * s;
       V3 n = X * ts - R * tc + Tn * (v * F(-0.35f)); n = norm(sel(pe, n, D)); V3 vv = norm(cam - P); F nv = fabsf_(dot(n, vv)), nm = dot(n, mdir), nk = dot(n, key), sd = sel(dot(n, vv) < F(0.f), F(-1.f), F(1.f));
       F front = fmax(nk * sd * F(0.7f) + F(0.3f), 0.f), back = fabsf_(nm) * F(0.55f) + F(0.45f), dep = F(1.f) - F(0.50f) * sat((P.z - F(root.z) + F(0.10f)) * F(3.2f));
-      V3 L = c * (front * F(0.75f) + F(0.10f)) + c * mcol * (back * F(1.05f)); L = L * dep * (F(0.42f) + F(0.36f) * rndk(k)); L = sel(st, V3(1.0f, 0.60f, 0.16f) * (F(0.35f) + F(1.5f) * sstep(F(0.86f), F(0.94f), u)), L);
+      V3 L = c * (front * F(0.75f) + F(0.10f)) + c * mcol * (back * F(1.05f)); L = L * dep * (F(0.38f) + F(0.28f) * rndk(k)); L = mix(V3(dot(L, V3(0.2126f, 0.7152f, 0.0722f))), L, F(1.22f)); L = V3(fmax(L.x, 0.f), fmax(L.y, 0.f), fmax(L.z, 0.f)); L = sel(st, V3(1.0f, 0.60f, 0.16f) * (F(0.35f) + F(1.5f) * sstep(F(0.86f), F(0.94f), u)), L);
       F area = s * s * F(5 * 0.62f); M un = b < F(0.5f);
       W = sel(q, sel(un, C + J * (jl * F(seedR)), P), W); col = sel(q, sel(un, spark, L * (S * area * (nv * F(0.85f) + F(0.15f)))), col); occ = sel(q, sel(un | st, F(0.f), F(1.f)), occ);
     }
