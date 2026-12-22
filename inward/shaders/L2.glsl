@@ -40,10 +40,11 @@ vec3 shade(vec3 p, vec3 n, vec3 rd, float id) {
 vec3 haze(vec3 c, float t) { return mix(c, vec3(.62, .90, .88) * 1.05, 1. - exp(-.0060 * t - .00022 * t * t)); }
 vec3 eyeglass(vec3 ro, vec3 rd, vec2 h, float t) {        // the black bead: night inside, a skylight mirrored on it, both clearing as you come close
   float far = ss(.6, 3.2, uD); vec2 q = h / uA.x; float r2 = dot(q, q); vec3 n = normalize(vec3(q * .85, -sqrt(max(0., 1. - .72 * r2)))); vec3 r = reflect(rd, n); vec3 c = next(-q * r2 * .010 * far) * mix(1., .55, far * r2); float g = ss(.36, .28, length((q - vec2(-.36, .40)) * vec2(1., 1.25))) + .45 * ss(.12, .07, length(q - vec2(.34, -.36)));
+  float open = ss(5.6, 1.9, uD), rim = ss(.6, 1.5, uD); c *= open * open * mix(1., ss(1.02, .50, r2 / (.45 + .55 * open)), rim);
   c += far * vec3(1.5, 1.7, 1.65) * g * ss(.25, .7, far) + far * .12 * vec3(.5, .9, .9) * pow(r2, 2.); return c; }
 vec3 scene(vec3 ro, vec3 rd) {
   float t0 = ro.z < 0. ? -ro.z / rd.z : 0., tm = 70., tp = (uC.z - ro.z) / rd.z; vec2 h = (ro + rd * tp - uC).xy; bool win = length(h) < uA.x && tp > 0.; if (win && uD < .7) return next();
-  float id, t = march(ro, rd, t0, win ? tp : tm, 120, id); if (win && t >= tp - .01) return haze(eyeglass(ro, rd, h, tp), tp * .5 * ss(.5, 8., uD));
+  float id, t = march(ro, rd, t0, win ? tp : tm, 120, id); if (win && (t >= tp - .01 || (id == 3. && uD < 5.6 && length(ro + rd * t - uC) < .6) || length(h) < uA.x * ss(1.25, .72, uD))) return haze(eyeglass(ro, rd, h, tp), tp * .5 * ss(.5, 8., uD));
   float tw = rd.y < 0. ? -ro.y / rd.y : 1e5; vec3 c, p = ro + rd * t;
   if (tw < t && tw > t0) { vec3 w = ro + rd * tw, n = wn(w.xz, tw); float f = .025 + .975 * pow(1. - sat(dot(n, -rd)), 5.); vec3 r = reflect(rd, n); r.y = abs(r.y); float i2, t2 = march(w + vec3(0, .01, 0), r, .02, 40., 60, i2); vec3 q = w + r * t2, cr = t2 >= 40. ? vec3(.62, .90, .88) : haze(shade(q, nor(q), r, i2), t2); if (length(q - uC) < .5) cr = vec3(.01);
     vec3 g = refract(rd, n, .75); float i3, t3 = march(w - vec3(0, .01, 0), g, .02, 16., 40, i3); vec3 b = w + g * t3, cb = shade(b, nor(b), g, i3); vec3 ab = exp(-t3 * vec3(.62, .085, .10)); cb = cb * ab + vec3(.02, .60, .58) * (1. - exp(-t3 * .20)) * .85; c = mix(cb, cr, f); c += vec3(3.) * pow(sat(dot(r, SUN)), 300.) * sunv(w); c = haze(c, tw); }

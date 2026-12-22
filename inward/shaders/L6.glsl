@@ -1,6 +1,6 @@
 // Layer 6, the family dinner. One lamp, one round table, everybody is here. The creatures: the family, each with something else where the head should be; fish swim through the air. The way in: the fishbowl.
 const vec3 TB = vec3(0, .76, 5.35), LP = vec3(0, 2.02, 5.35);
-vec3 seat(int i) { return i == 0 ? vec3(0, 0, 6.85) : i == 1 ? vec3(-1.36, 0, 5.95) : i == 2 ? vec3(1.36, 0, 5.95) : i == 3 ? vec3(-1.28, 0, 4.55) : vec3(1.28, 0, 4.55); }
+vec3 seat(int i) { return i == 0 ? vec3(0, 0, 6.715) : i == 1 ? vec3(-1.36, 0, 5.95) : i == 2 ? vec3(1.36, 0, 5.95) : i == 3 ? vec3(-1.28, 0, 4.55) : vec3(1.28, 0, 4.55); }
 vec2 fish(vec3 p, float ph, float s) { p /= s; float w = sin(p.x * 3.2 - T * 5. + ph) * .10 * ss(.5, -1., p.x); p.z += w; float d = ell(p, vec3(.62, .30, .19)); vec3 t = p - vec3(-.80, 0, 0); d = smin(d, max(ell(t - vec3(-.10, 0, 0), vec3(.34, .36, .05)), -(length(t.xy - vec2(-.48, 0)) - .26)), .10); d = smin(d, ell(p - vec3(-.02, .30, 0), vec3(.30, .17, .035)), .05); d = min(d, ell(p - vec3(.10, -.20, .0) - vec3(0, 0, sign(p.z) * .20), vec3(.18, .06, .12))); return vec2(d * s * .8, length(vec3(p.x - .40, p.y - .06, abs(p.z) - .145)) < .055 ? 21.5 : 21.); }
 vec3 fishAt(int i, out float yaw) { float f = float(i), a = T * (.30 + .05 * f) + f * 2.1; vec3 r = vec3(1.5 + .35 * f, .28, 1.25); yaw = -a - PI * .5; return vec3(sin(a) * r.x, 1.86 + .30 * f * .6 + .12 * sin(T * .8 + f), 5.2 + cos(a) * r.z) + vec3(0, 0, .2 * f); }
 vec2 person(vec3 p, int i) {                                // seated, facing the lamp; origin on the floor under the chair
