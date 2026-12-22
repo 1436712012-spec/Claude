@@ -20,7 +20,7 @@
 |---|---|---|
 | 粒子引擎、七个场景、配乐 | 完成 | `film/engine/`、`film/audio/` |
 | 竖版 A、B、C，1080×1920，79 秒 | 完成 | `build/deliver/tongchen_*_9x16.mp4` |
-| 横版 4K 母版 | 暂停，让位给《往里》 | `build/master_h.mkv.reels/`，可续渲 |
+| 横版 4K 母版 | 暂停，让位给《往里》 | `build/master_h.reels/`，可续渲 |
 
 ## 下一步
 
