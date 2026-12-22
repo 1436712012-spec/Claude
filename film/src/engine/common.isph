@@ -72,14 +72,14 @@ inline float worley(f3 p, varying float &id) {
 // 单通道双线性采样（夹边）
 inline float tex1(const uniform float * uniform T, uniform int w, uniform int h, float u, float v) {
     float x = clamp(u * w - .5f, 0.f, w - 1.001f), y = clamp(v * h - .5f, 0.f, h - 1.001f);
-    int ix = (int)x, iy = (int)y; float fx = x - ix, fy = y - iy; int o = iy * w + ix;
+    int ix = clamp((int)x, 0, w - 2), iy = clamp((int)y, 0, h - 2); float fx = x - ix, fy = y - iy; int o = iy * w + ix;
     #pragma ignore warning(perf)
     float r = mixf(mixf(T[o], T[o + 1], fx), mixf(T[o + w], T[o + w + 1], fx), fy);
     return r;
 }
 inline f3 tex3(const uniform float * uniform T, uniform int w, uniform int h, float u, float v) {
     float x = clamp(u * w - .5f, 0.f, w - 1.001f), y = clamp(v * h - .5f, 0.f, h - 1.001f);
-    int ix = (int)x, iy = (int)y; float fx = x - ix, fy = y - iy; int o = (iy * w + ix) * 3;
+    int ix = clamp((int)x, 0, w - 2), iy = clamp((int)y, 0, h - 2); float fx = x - ix, fy = y - iy; int o = (iy * w + ix) * 3;
     float a = (1 - fx) * (1 - fy), b = fx * (1 - fy), c = (1 - fx) * fy, d = fx * fy; f3 r;
     #pragma ignore warning(perf)
     r.x = a * T[o] + b * T[o + 3] + c * T[o + 3 * w] + d * T[o + 3 * w + 3];
@@ -93,7 +93,7 @@ inline f3 tex3(const uniform float * uniform T, uniform int w, uniform int h, fl
 inline f3 env3(const uniform float * uniform T, uniform int w, uniform int h, f3 d) {
     float u = atan2(d.y, d.x) * (.5f / PI) + .5f, v = acos(clamp(d.z, -1.f, 1.f)) / PI;
     float x = u * w - .5f, y = clamp(v * h - .5f, 0.f, h - 1.001f); x = x < 0 ? x + w : x;
-    int ix = (int)x, iy = (int)y; float fx = x - ix, fy = y - iy; int ix1 = ix + 1; ix1 = ix1 >= w ? ix1 - w : ix1; ix = ix >= w ? ix - w : ix;
+    int ix = (int)x, iy = (int)y; float fx = x - ix, fy = y - iy; int ix1 = ix + 1; ix1 = ix1 >= w ? ix1 - w : ix1; ix = ix >= w ? ix - w : ix; ix = clamp(ix, 0, w - 1); ix1 = clamp(ix1, 0, w - 1); iy = clamp(iy, 0, h - 2);     // 整数夹界：NaN 方向也不会越界
     int o0 = (iy * w + ix) * 3, o1 = (iy * w + ix1) * 3; float a = (1 - fx) * (1 - fy), b = fx * (1 - fy), c = (1 - fx) * fy, e = fx * fy; f3 r;
     #pragma ignore warning(perf)
     r.x = a * T[o0] + b * T[o1] + c * T[o0 + 3 * w] + e * T[o1 + 3 * w];

@@ -64,6 +64,7 @@ def render(t):
     for sg, a in ((1.1, 7), (4, 10), (14, 14), (48, 26)): splat(img, xy, np.array([[1.0, .66, .30]]) * a * b, sg)
     return img
 GRADE = dict(exp=1.45, bloom=.16, halo=.05, streak=.03, streak_col=(1.0, .72, .40), vig=.40, grain=.020, sat=1.18)
+def still(t, fi): return look.finish(render(t), fi, **GRADE)
 if __name__ == '__main__':
     import time
     for a in sys.argv[2:]:

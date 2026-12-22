@@ -25,6 +25,7 @@ def render(t):
     b = ss(.6, 2.4, t) * (3.4 - 2.55 * adapt)                    # 太阳本身亮度几乎不变，只是周围太亮了
     splat(img, np.array([[W / 2, H / 2]]), np.array([[1.0, .90, .74]]) * b * 3.2, .85); return img
 GRADE = dict(exp=1.0, bloom=.13, halo=.05, grain=.026, vig=.5, streak=.012)
+def still(t, fi): return look.finish(render(t), fi, **GRADE)
 if __name__ == '__main__':
     import time
     for t in map(float, sys.argv[2:]):
