@@ -42,7 +42,7 @@ struct Look {
   float shadow = 0;                        // optical depth scale of the light volume
   v3 shC = {0, 0, 4}; float shR = 2;       // centre and radius of the light volume
   float absorb = 0, zn = 0.3f, zf = 20;    // view absorption and its depth range
-  float occ = 0, occBias = 0.01f, occSoft = 0.02f; int occFill = 1;
+  float occ = 0, occBias = 0.01f, occSoft = 0.02f, soft = 0; int occFill = 1;   // soft: extra depth tolerance for grains that ask for it (thin feathers must not hide themselves)
   float exposure = 1, bloom = 0.10f, halation = 0.04f, streak = 0.0f, vignette = 0.35f;
   float sat = 1.0f, contrast = 1.0f, toe = 0.0f;
   v3 lift = {0, 0, 0}, gain = {1, 1, 1};
@@ -52,7 +52,7 @@ struct Look {
 inline Look mixLook(const Look& a, const Look& b, float t) {
   Look r = a;
 #define L1(f) r.f = lerp(a.f, b.f, t)
-  L1(focal); L1(aperture); L1(shutter); L1(shadow); L1(shR); L1(absorb); L1(zn); L1(zf); L1(occ); L1(occBias); L1(occSoft);
+  L1(focal); L1(aperture); L1(shutter); L1(shadow); L1(shR); L1(absorb); L1(zn); L1(zf); L1(occ); L1(occBias); L1(occSoft); L1(soft);
   L1(bloom); L1(halation); L1(streak); L1(vignette); L1(sat); L1(contrast); L1(toe); L1(lift); L1(gain); L1(shC); L1(veil);
 #undef L1
   r.focus = std::exp(lerp(std::log(a.focus), std::log(b.focus), t));
@@ -78,7 +78,7 @@ struct Renderer {
   double tm[6] = {0};
 
   Renderer(int w, int h) : W(w), H(h) {
-    T = omp_get_max_threads();
+    kernels(); T = omp_get_max_threads();
     S = std::min(W, H) / 1080.f;
     for (float** p : {&X, &Y, &Z, &R, &G, &B, &PX, &PY}) *p = bigalloc<float>(N);
     Q = bigalloc<uint32_t>(N); RD = bigalloc<uint16_t>(N);
@@ -92,22 +92,28 @@ struct Renderer {
 
   // Positions only, to seed the shutter blur of the first frame in a run.
   void prime(const EvalFn& f, const Look& L) {
-    float foc = L.focal * std::min(W, H);
+    float foc = L.focal * std::min(W, H) * zoom;
 #pragma omp parallel for schedule(dynamic)
     for (int c = 0; c < N; c += CHUNK) for (int i = c; i < c + CHUNK; i += 16 * skip) {
       Grain g; f(i, g);
       F iz = F(foc) / fmax(g.p.z, 1e-3f);
       M bad = g.p.z < F(0.02f);
-      store(PX + i, sel(bad, F(1e9f), F(W * 0.5f) + g.p.x * iz)); store(PY + i, sel(bad, F(1e9f), F(H * 0.5f) - g.p.y * iz));
+      store(PX + i, sel(bad, F(1e9f), F(OX) + g.p.x * iz)); store(PY + i, sel(bad, F(1e9f), F(OY) - g.p.y * iz));
     }
     havePrev = true;
   }
 
   static INL uint32_t pack(float a, float b, float c) { return (uint32_t)(a * 255) | (uint32_t)(b * 255) << 8 | (uint32_t)(c * 63.75f) << 16; }
 
+  // --- shot list: a window into the frame, and how many of the grains are alight ---
+  float OX = 0, OY = 0, zoom = 1; double lit = N; int first = 0;                      // first: the serial number that lights up before all others
+  void window(float z, float cx, float cy) { zoom = z; OX = W * 0.5f - cx * W * z; OY = H * 0.5f + cy * H * z; }      // (cx, cy): the point of the full frame, from its centre in frame widths and heights, that moves to the middle
+  // A shuffle of the serial numbers 0 .. 2^24-1: every step is a bijection, so "rank < n" lights exactly n grains.
+  static INL I rank(I id) { const I m((int)0xFFFFFF); I x = (id * I((int)0x5F3759D) + I(0x3C6EF3)) & m; x = x ^ shr(x, 11); x = (x * I((int)0x2545F49)) & m; x = x ^ shr(x, 13); x = (x * I((int)0x9E3779B)) & m; return x ^ shr(x, 12); }
+
   void render(const EvalFn& f, const Look& L) {
     double t0 = omp_get_wtime();
-    const float foc = L.focal * std::min(W, H);
+    const float foc = L.focal * std::min(W, H) * zoom;
     // 1. evaluate every grain
 #pragma omp parallel for schedule(dynamic)
     for (int c = 0; c < N; c += CHUNK) for (int i = c; i < c + CHUNK; i += 16 * skip) {
@@ -172,8 +178,8 @@ struct Renderer {
           F z = load(Z + i); on &= (z > F(L.zn)).m; if (!on) continue;
           I id = iota(i);
           F iz = F(foc) / z;
-          F a = (F(W * 0.5f) + load(X + i) * iz) * F(cpx) + rnd(id, 24) - F(0.5f);
-          F b = (F(H * 0.5f) - load(Y + i) * iz) * F(cpx) + rnd(id, 25) - F(0.5f);
+          F a = (F(OX) + load(X + i) * iz) * F(cpx) + rnd(id, 24) - F(0.5f);
+          F b = (F(OY) - load(Y + i) * iz) * F(cpx) + rnd(id, 25) - F(0.5f);
           F w = (flog(z) - F(lzn)) * F(lzk) + rnd(id, 26) - F(0.5f);
           M in = (a >= F(0.f)) & (a < F(CX)) & (b >= F(0.f)) & (b < F(CY)) & (w >= F(0.f)) & (w < F(CZ));
           on &= in.m; if (!on) continue;
@@ -197,7 +203,7 @@ struct Renderer {
 
     // 4. depth of the nearest opaque surface
     if (doOcc) {
-      const size_t px = (size_t)W * H;
+      const size_t px = (size_t)W * H; fine = false;
 #pragma omp parallel
       {
         float* zz = zb[omp_get_thread_num()];
@@ -205,10 +211,12 @@ struct Renderer {
 #pragma omp for schedule(dynamic)
         for (int c = 0; c < N; c += CHUNK) for (int i = c; i < c + CHUNK; i += 16 * skip) {
           I q = loadi((int32_t*)Q + i) & I(255);
-          __mmask16 on = _mm512_cmpgt_epi32_mask(q.v, _mm512_set1_epi32(127));
+          __mmask16 on = _mm512_cmpgt_epi32_mask(q.v, _mm512_set1_epi32(127)); { __mmask16 hair = on & _mm512_cmplt_epi32_mask(q.v, _mm512_set1_epi32(FINE)); if (hair) { on ^= hair;
+#pragma omp atomic write
+            fine = true; } }
           F z = load(Z + i); on &= (z > F(0.05f)).m; if (!on) continue;
           F iz = F(foc) / z;
-          F a = F(W * 0.5f) + load(X + i) * iz, b = F(H * 0.5f) - load(Y + i) * iz;
+          F a = F(OX) + load(X + i) * iz, b = F(OY) - load(Y + i) * iz;
           on &= ((a >= F(0.f)) & (a < F(W)) & (b >= F(0.f)) & (b < F(H))).m; if (!on) continue;
           I k = toi(b) * I(W) + toi(a);
           alignas(64) int32_t kk[16]; alignas(64) float ww[16];
@@ -230,11 +238,13 @@ struct Renderer {
       // Morphological closing seals pinholes without fattening silhouettes.
       int r = std::max(1, (int)std::lround(L.occFill * S));
       if (L.occFill > 0) { morph(depth, r, true); morph(depth, r, false); }
+      if (fine) fineDepth(skip, foc);
     }
     double t3 = omp_get_wtime(); tm[2] += t3 - t2;
 
     // 5. splat
-    const float ap = L.aperture * S, lod = 11.f * S * S;
+    const float ap = L.aperture * S * zoom, lod = 11.f * S * S;
+    const bool few = lit < N; const float dot_ = few ? std::min(9.f * S, 0.35f * std::sqrt((float)W * H / (float)std::max(1., lit))) : 0.f, gain = few ? std::min((float)(N / std::max(1., lit)), 6.f * 3.14159f * dot_ * dot_ * N / ((float)W * H)) : 1.f;
 #pragma omp parallel
     {
       float* im = img[omp_get_thread_num()]; memset(im, 0, (size_t)W * H * 16);
@@ -242,7 +252,7 @@ struct Renderer {
       for (int c = 0; c < N; c += CHUNK) for (int i = c; i < c + CHUNK; i += 16 * skip) {
         F z = load(Z + i); M ok = z > F(0.02f);
         F iz = F(foc) / fmax(z, 1e-3f);
-        F sx = F(W * 0.5f) + load(X + i) * iz, sy = F(H * 0.5f) - load(Y + i) * iz;
+        F sx = F(OX) + load(X + i) * iz, sy = F(OY) - load(Y + i) * iz;
         F px = load(PX + i), py = load(PY + i);
         store(PX + i, sel(ok, sx, F(1e9f))); store(PY + i, sel(ok, sy, F(1e9f)));
         ok = ok & (sx > F(-W * 0.25f)) & (sx < F(W * 1.25f)) & (sy > F(-H * 0.25f)) & (sy < F(H * 1.25f));
@@ -250,12 +260,13 @@ struct Renderer {
         I id = iota(i);
         // circle of confusion plus the grain's own size
         F coc = fabsf_(z - F(L.focus)) / fmax(z, 0.05f) * F(ap);
-        F own = sq(load_f16(RD + i) * iz), r = fmin(fsqrt(coc * coc + own), F(90.f * S));
+        F own = sq(load_f16(RD + i) * iz) + F(dot_ * dot_), r = fmin(fsqrt(coc * coc + own), F(90.f * S));
         F keep = fmin(F(1.f), (F(lod) + own * F(4.f)) / fmax(r * r, 1e-6f));      // thin out bokeh, never the patches that make a surface
         ok = ok & (rnd(id, 31) < keep);
         if (!any(ok)) continue;
         V3 col(load(R + i), load(G + i), load(B + i));
         F e = sq(iz) / keep;
+        if (few) { F rk = tof(rank(id) ^ rank(I(first))); ok = ok & (rk < F((float)lit)); if (!any(ok)) continue; e = e * F(gain) * sat((F((float)lit) - rk) * F(1.f / std::max(1.f, 0.10f * (float)lit)) + F(lit < 12 ? 1.f : 0.f)); }
         I q = loadi((int32_t*)Q + i);
         F lit = tof(shr(q, 8) & I(255)) * F(1.f / 255);
         if (doShadow) {
@@ -279,23 +290,23 @@ struct Renderer {
         if (doOcc) {
           I k = toi(clampf(sy, 0.f, H - 1.f)) * I(W) + toi(clampf(sx, 0.f, W - 1.f));
           F dz = (z - gather(depth, k)) / z;
-          e = e * (F(1.f) - F(L.occ) * sstep(F(L.occBias), F(L.occBias + L.occSoft), dz));
+          F bias = F(L.occBias) + lit * F(L.soft); e = e * (F(1.f) - F(L.occ) * sstep(bias, bias + F(L.occSoft), dz));
         }
         // shutter: slide each grain back along its screen path by a fixed random share of the exposure
         F mvx = sel(px > F(1e8f), F(0.f), px - sx), mvy = sel(px > F(1e8f), F(0.f), py - sy);
         F ml = fsqrt(mvx * mvx + mvy * mvy);
         F lim = fmin(F(1.f), F(260.f * S) / fmax(ml, 1e-3f));
         mvx = mvx * lim * F(L.shutter); mvy = mvy * lim * F(L.shutter); ml = ml * lim * F(L.shutter);
-        F u = rnd(id, 32);
+        F u = rnd(id, 32); const uint32_t sf = (own > coc * coc * F(0.5f)).m;
         alignas(64) float ax[16], ay[16], ar[16], cr[16], cg[16], cb[16], mx[16], my[16], uu[16], al[16];
         store(ax, sx); store(ay, sy); store(ar, r); store(mx, mvx); store(my, mvy); store(uu, u); store(al, ml);
         store(cr, col.x * e); store(cg, col.y * e); store(cb, col.z * e);
         for (uint32_t m = ok.m; m; m &= m - 1) {
           int j = __builtin_ctz(m);
           __m128 cc = _mm_setr_ps(cr[j], cg[j], cb[j], 0);
-          int n = al[j] < 2.5f * S ? 1 : std::min(6, 1 + (int)(al[j] / (2.f * S + ar[j])));
+          int n = al[j] < 1.5f * S ? 1 : std::min({24, 1 + (int)(al[j] / (0.5f * S + 0.8f * ar[j])), 3 + (int)(std::max({cr[j], cg[j], cb[j]}) * 30.f / (ar[j] * ar[j] + 0.6f))});      // a dim grain in a crowd needs few steps, a lone spark must draw a line
           if (n > 1) cc = _mm_mul_ps(cc, _mm_set1_ps(1.f / n));
-          for (int s = 0; s < n; s++) { float q2 = (s + uu[j]) / n; put(im, ax[j] + mx[j] * q2, ay[j] + my[j] * q2, ar[j], cc); }
+          for (int s = 0; s < n; s++) { float q2 = n == 1 ? 0.5f : (s + uu[j]) / n; put(im, ax[j] + mx[j] * q2, ay[j] + my[j] * q2, ar[j], cc, sf >> j & 1); }
         }
       }
     }
@@ -311,32 +322,74 @@ struct Renderer {
     double t4 = omp_get_wtime(); tm[3] += t4 - t3;
   }
 
+  // Hairs are thinner than the closing kernel, which would weld neighbours into blocks. They ask for less than full opacity (occ between .5 and .88) and are laid over the sealed depth instead.
+  static constexpr int FINE = 225; bool fine = false;
+  void fineDepth(int skip, float foc) {
+    const size_t px = (size_t)W * H;
+#pragma omp parallel
+    {
+      float* zz = zb[omp_get_thread_num()];
+      for (size_t i = 0; i < px; i += 16) _mm512_storeu_ps(zz + i, _mm512_set1_ps(1e9f));
+#pragma omp for schedule(dynamic)
+      for (int c = 0; c < N; c += CHUNK) for (int i = c; i < c + CHUNK; i += 16 * skip) {
+        I q = loadi((int32_t*)Q + i) & I(255); __mmask16 on = _mm512_cmpgt_epi32_mask(q.v, _mm512_set1_epi32(127)) & _mm512_cmplt_epi32_mask(q.v, _mm512_set1_epi32(FINE)); if (!on) continue;
+        F z = load(Z + i); on &= (z > F(0.05f)).m; if (!on) continue;
+        F iz = F(foc) / z, a = F(OX) + load(X + i) * iz, b = F(OY) - load(Y + i) * iz; on &= ((a >= F(1.f)) & (a < F(W - 1.f)) & (b >= F(1.f)) & (b < F(H - 1.f))).m; if (!on) continue;
+        alignas(64) float aa[16], bb[16], ww[16], hh[16]; store(aa, a); store(bb, b); store(ww, z); store(hh, load_f16(RD + i) * iz);
+        for (uint32_t m = on; m; m &= m - 1) {
+          int j = __builtin_ctz(m); float h = std::min(hh[j], 1.f); int x0 = (int)(aa[j] - h), x1 = (int)(aa[j] + h), y0 = (int)(bb[j] - h), y1 = (int)(bb[j] + h);
+          for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) { float& t = zz[(size_t)y * W + x]; if (ww[j] < t) t = ww[j]; }
+        }
+      }
+#pragma omp for schedule(static)
+      for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { size_t k = (size_t)y * W + x; float m = depth[k]; for (int t = 0; t < T; t++) m = std::min(m, zb[t][k]); depth[k] = m; }
+    }
+  }
+
   // One grain: a bilinear point when sharp, a soft-edged disc when blurred or close.
-  INL void put(float* im, float x, float y, float r, __m128 c) {
+  // Small discs come from a table of round kernels, one for every eighth of a pixel and normalised each time: equal grains give equal light wherever they land, and a lone star is round.
+  static constexpr int KR = 13, KS = 8; float* kern = nullptr;
+  void kernels() {
+    kern = (float*)aligned_alloc(64, sizeof(float) * 64 * KR * KS * KS);
+    for (int q = 0; q < KR * KS * KS; q++) {
+      float r = 0.8f + (q / (KS * KS)) * (1.8f / (KR - 1)), R = std::min(4.f, (r * 1.22f + 0.45f) * 1.095f), fy = (q / KS % KS + 0.5f) / KS, fx = (q % KS + 0.5f) / KS, s = 0; float* w = kern + q * 64;
+      for (int j = 0; j < 8; j++) for (int i = 0; i < 8; i++) { float dx = i - 3 - fx, dy = j - 3 - fy; s += w[j * 8 + i] = std::max(0.f, 1 - (dx * dx + dy * dy) / (R * R)); }
+      for (int i = 0; i < 64; i++) w[i] /= s;
+    }
+  }
+  INL void add(float* im, int x, int y, __m128 c, float w) { if (x < 0 || y < 0 || x >= W || y >= H) return; float* p = im + ((size_t)y * W + x) * 4; _mm_store_ps(p, _mm_add_ps(_mm_load_ps(p), _mm_mul_ps(c, _mm_set1_ps(w)))); }
+  INL void put(float* im, float x, float y, float r, __m128 c, bool surf) {
     if (r < 0.8f) {
       x -= 0.5f; y -= 0.5f;
-      int ix = (int)std::floor(x), iy = (int)std::floor(y);
-      if (ix < 0 || iy < 0 || ix >= W - 1 || iy >= H - 1) return;
-      float fx = x - ix, fy = y - iy; float* p = im + ((size_t)iy * W + ix) * 4; float* q = p + (size_t)W * 4;
+      int ix = (int)std::floor(x), iy = (int)std::floor(y); float fx = x - ix, fy = y - iy;
+      if (ix < 0 || iy < 0 || ix >= W - 1 || iy >= H - 1) { add(im, ix, iy, c, (1 - fx) * (1 - fy)); add(im, ix + 1, iy, c, fx * (1 - fy)); add(im, ix, iy + 1, c, (1 - fx) * fy); add(im, ix + 1, iy + 1, c, fx * fy); return; }
+      float* p = im + ((size_t)iy * W + ix) * 4; float* q = p + (size_t)W * 4;
       _mm_store_ps(p, _mm_add_ps(_mm_load_ps(p), _mm_mul_ps(c, _mm_set1_ps((1 - fx) * (1 - fy)))));
       _mm_store_ps(p + 4, _mm_add_ps(_mm_load_ps(p + 4), _mm_mul_ps(c, _mm_set1_ps(fx * (1 - fy)))));
       _mm_store_ps(q, _mm_add_ps(_mm_load_ps(q), _mm_mul_ps(c, _mm_set1_ps((1 - fx) * fy))));
       _mm_store_ps(q + 4, _mm_add_ps(_mm_load_ps(q + 4), _mm_mul_ps(c, _mm_set1_ps(fx * fy))));
       return;
     }
-    float ro = r + 0.5f;
-    int x0 = std::max(0, (int)std::floor(x - ro)), x1 = std::min(W - 1, (int)std::floor(x + ro));
-    int y0 = std::max(0, (int)std::floor(y - ro)), y1 = std::min(H - 1, (int)std::floor(y + ro));
-    if (x0 > x1 || y0 > y1) return;
-    float area = 3.14159f * (r * r + 1.f / 12), rim = r > 4 ? 0.35f : 0.f;   // real lenses put a little extra light on the rim
-    __m128 k = _mm_mul_ps(c, _mm_set1_ps(1.f / (area * (1 + rim * 0.5f))));
+    if (r < 2.6f) {
+      int k = std::min(KR - 1, (int)((r - 0.8f) * ((KR - 1) / 1.8f) + 0.5f)); x -= 0.5f; y -= 0.5f; int ix = (int)std::floor(x), iy = (int)std::floor(y);
+      const float* w = kern + (size_t)((k * KS + std::min(KS - 1, (int)((y - iy) * KS))) * KS + std::min(KS - 1, (int)((x - ix) * KS))) * 64; const int lo = k < 3 ? 2 : 0, hi = 8 - lo; ix -= 3; iy -= 3;
+      if (ix + lo < 0 || iy + lo < 0 || ix + hi > W || iy + hi > H) { for (int j = lo; j < hi; j++) for (int i = lo; i < hi; i++) add(im, ix + i, iy + j, c, w[j * 8 + i]); return; }
+      const __m512i ex = _mm512_setr_epi32(0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3); const __m512 C = _mm512_broadcast_f32x4(c);
+      for (int j = lo; j < hi; j++) for (int i = lo; i < hi; i += 4) { float* p = im + ((size_t)(iy + j) * W + ix + i) * 4; _mm512_storeu_ps(p, _mm512_fmadd_ps(C, _mm512_permutexvar_ps(ex, _mm512_castps128_ps512(_mm_loadu_ps(w + j * 8 + i))), _mm512_loadu_ps(p))); }
+      return;
+    }
+    // larger ones are drawn four pixels at a time: patches of a surface fall off smoothly so that they melt together, bokeh keeps the flat disc and bright rim of a real lens
+    const float R = surf ? (r * 1.22f + 0.45f) * 1.095f : r + 0.5f, rim = !surf && r > 4 ? 0.35f : 0.f, norm = surf ? 2.f / (3.14159f * R * R) : 1.f / (3.14159f * (r * r + 1.f / 12) * (1 + rim * 0.5f));
+    const int y0 = std::max(0, (int)std::ceil(y - R - 0.5f)), y1 = std::min(H - 1, (int)std::floor(y + R - 0.5f));
+    const __m512 K = _mm512_broadcast_f32x4(_mm_mul_ps(c, _mm_set1_ps(norm))), one = _mm512_set1_ps(1.f), off = _mm512_setr_ps(0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3), four = _mm512_set1_ps(4.f), RO = _mm512_set1_ps(R), q = _mm512_set1_ps(surf ? -1.f / (R * R) : rim / (r * r));
     for (int yy = y0; yy <= y1; yy++) {
-      float dy = yy + 0.5f - y; float* p = im + ((size_t)yy * W + x0) * 4;
-      for (int xx = x0; xx <= x1; xx++, p += 4) {
-        float dx = xx + 0.5f - x, d2 = dx * dx + dy * dy;
-        if (d2 >= ro * ro) continue;
-        float d = std::sqrt(d2), w = std::min(1.f, ro - d) * (1 + rim * d2 / (r * r));
-        _mm_store_ps(p, _mm_add_ps(_mm_load_ps(p), _mm_mul_ps(k, _mm_set1_ps(w))));
+      const float dy = yy + 0.5f - y, h2 = R * R - dy * dy; if (h2 <= 0) continue;
+      const float hx = std::sqrt(h2); const int xa = std::max(0, (int)std::ceil(x - hx - 0.5f)), xb = std::min(W - 1, (int)std::floor(x + hx - 0.5f));
+      float* p = im + ((size_t)yy * W + xa) * 4; __m512 dx = _mm512_add_ps(_mm512_set1_ps(xa + 0.5f - x), off); const __m512 dy2 = _mm512_set1_ps(dy * dy + 1e-6f);
+      for (int n = xb - xa + 1; n > 0; n -= 4, p += 16, dx = _mm512_add_ps(dx, four)) {
+        const __mmask16 m = n >= 4 ? 0xFFFF : (__mmask16)((1u << (n * 4)) - 1); const __m512 d2 = _mm512_fmadd_ps(dx, dx, dy2); __m512 w = _mm512_fmadd_ps(d2, q, one);
+        if (!surf) w = _mm512_mul_ps(w, _mm512_min_ps(one, _mm512_fnmadd_ps(d2, _mm512_rsqrt14_ps(d2), RO)));
+        _mm512_mask_storeu_ps(p, m, _mm512_fmadd_ps(K, _mm512_max_ps(w, _mm512_setzero_ps()), _mm512_maskz_loadu_ps(m, p)));
       }
     }
   }

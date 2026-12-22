@@ -85,9 +85,9 @@ struct Film {
   // ---- 5: blue-green mountains -----------------------------------------------------------------
   Look setMount(float t) {
     need(3, mnt); openIds(); mnt.w.ids = web.id; View v = landCam(t);
-    mnt.w.pw = aspect < 1 ? 0.80f : 1.32f; mnt.flock = ss(43.6f, 46.2f, t); mnt.w.moonX = moonX(t); mnt.begin(t, v, moonEl(t));
+    mnt.w.pw = aspect < 1 ? 0.80f : 1.32f; mnt.flock = ss(42.9f, 45.2f, t); mnt.w.moonX = moonX(t); mnt.begin(t, v, moonEl(t));
     Look L; L.focal = 1.42f; L.focus = lerp(5.5f, 3.6f, ss(43.f, 45.5f, t)); L.focus = lerp(L.focus, 4.5f, ss(47.f, 50.f, t)); L.aperture = 2.2f;
-    L.occ = 1.0f; L.occBias = 0.012f; L.occSoft = 0.02f; L.occFill = 2; L.exposure = 1.15f; L.bloom = 0.17f; L.halation = 0.025f; L.streak = 0.02f; L.sat = 1.12f; L.zf = 60; L.contrast = 1.05f;
+    L.occ = 1.0f; L.occBias = 0.012f; L.occSoft = 0.02f; L.soft = 0.06f; L.occFill = 2; L.exposure = 1.15f; L.bloom = 0.17f; L.halation = 0.025f; L.streak = 0.02f; L.sat = 1.12f; L.zf = 60; L.contrast = 1.05f;
     return L;
   }
 
@@ -154,12 +154,12 @@ struct Film {
       mo.t = t; mo.a = 36.7f; mo.b = 44.2f; mo.spread = 0.52f;
       return [this](int i, Grain& g) {
         Grain a, b; mnt.eval(i, b); I ka = load_u8i(sea.k + i), kb = load_u8i(mnt.w.k + i), id = iota(i); M same = ka == kb;
-        if ((uint16_t)same.m == 0xFFFF) { sea.eval(i, a); F e = F(sss(39.f, 43.5f, mo.t)); g = b; g.c = mix(a.c, b.c, e); return; }
+        if ((uint16_t)same.m == 0xFFFF) { sea.eval(i, a); F e = sel(ka == I(0), F(1.f), F(sss(39.f, 43.5f, mo.t))); g = b; g.c = mix(a.c, b.c, e); return; }      // water moves house in the dark, so its light must come from the new place alone
         sea.eval(i, a); M whale = (I(1) < ka) & (ka < I(5)), water = ka == I(0); F r = rnd(id, 54);
         F d = sel(whale, (F(1.f) - load(sea.a + i)) * F(0.24f) + r * F(0.10f), sel(water, F(0.18f) + sat((b.p.z - F(2.f)) * F(0.030f)) * F(0.45f) + r * F(0.30f), F(0.10f) + r * F(0.5f)));
         F e = mo.prog(sat(d)), m = e * (F(1.f) - e) * F(4.f); fly(i, a, b, e, F(0.62f), g);
         F q = r * F(6.28f), sn, cs; sincos(q + e * F(3.f), sn, cs); g.p.y += m * sel(whale, F(0.55f) + F(0.5f) * r, F(0.10f)); g.p.x += m * cs * sel(whale, F(0.35f), F(0.08f)) ; g.p.z += m * sn * F(0.12f);
-        F es = F(sss(39.f, 43.5f, mo.t)); g.p = sel(same, b.p, g.p); g.c = sel(same, mix(a.c, b.c, es), g.c); g.occ = sel(same, b.occ, g.occ); g.lit = sel(same, F(0.f), g.lit); g.sig = sel(same, F(0.f), g.sig); g.rad = sel(same, b.rad, g.rad);
+        F es = sel(ka == I(0), F(1.f), F(sss(39.f, 43.5f, mo.t))); g.p = sel(same, b.p, g.p); g.c = sel(same, mix(a.c, b.c, es), g.c); g.occ = sel(same, b.occ, g.occ); g.lit = sel(same, F(0.f), g.lit); g.sig = sel(same, F(0.f), g.sig); g.rad = sel(same, b.rad, g.rad);
       };
     }
     if (t < 50.2f) { L = setMount(t); mnt.front = 99; return scene(3); }
@@ -187,7 +187,7 @@ struct Film {
         F e = mo.prog(sat(d)), m = e * (F(1.f) - e) * F(4.f); fly(i, a, b, e, F(0.55f), g);
         F sn, cs; sincos(r * F(6.28f) + e * F(4.f), sn, cs); g.p.x += m * (cs * F(0.10f) - F(0.16f)) * g.p.z; g.p.y += m * sn * F(0.07f) * g.p.z; g.c = g.c * sstep(F(0.2f), F(0.9f), g.p.z);
         M lit = (ka == I(TreeScene::FLOWER)) | (ka == I(TreeScene::PETAL)) | (ka == I(TreeScene::MOTE));              // the petals carry the light across; stone goes as dark dust
-        g.c = g.c * sel(moon, F(lerp(1.f, 0.22f, ss(62.8f, 64.7f, mo.t))), mix(F(1.f), sel(lit, F(0.80f), F(0.20f)), m)); g.occ = sel(moon, F(1.f), g.occ);   // and the moon stays behind the lid that closes over it
+        g.c = g.c * sel(moon, F(lerp(1.f, 0.22f, ss(62.8f, 64.7f, mo.t))), mix(F(1.f), sel(lit, F(0.80f), F(0.20f)), m)); g.occ = sel(ka == I(1), F(1.f), g.occ);   // and the moon stays behind the lid that closes over it
       };
     }
     if (t < 75.4f) { L = setEye(t); return scene(5); }

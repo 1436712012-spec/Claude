@@ -13,6 +13,19 @@ from type import IVORY, Line
 ZH, FONT_COL, EN, NUM = (os.environ.get(k) for k in ("FONT_ZH", "FONT_COL", "FONT_EN", "FONT_NUM"))
 
 
+def paint(f, solid, light, cx, cy, size):
+    """Lays settled letters and flying dust over a 16-bit frame, centred on (cx, cy), quieting the picture behind them only as much as it needs."""
+    h, w = (solid if solid is not None else light).shape[:2]; H, W = f.shape[:2]; x0, y0 = int(round(cx - w / 2)), int(round(cy - h / 2)); a0, b0 = max(0, -x0), max(0, -y0); a1, b1 = min(w, W - x0), min(h, H - y0)
+    if a1 <= a0 or b1 <= b0: return
+    win = np.s_[b0:b1, a0:a1]; reg = f[y0 + b0:y0 + b1, x0 + a0:x0 + a1]; p = reg.astype(np.float32) * (1 / 65535)
+    if solid is not None:
+        busy = float(np.clip((p.mean() - .10) / .28, 0, 1)); near = np.clip(cv2.GaussianBlur(solid, (0, 0), size * .30) * 2.4, 0, 1)[win][..., None]; wide = np.clip(cv2.GaussianBlur(solid, (0, 0), size * .62) * 2.8, 0, 1)[win][..., None]
+        if busy > .02: k = wide * min(1, busy * 1.4) * .88; p = p * (1 - k) + cv2.GaussianBlur(p, (0, 0), size * .42) * k            # a thin mist behind the words
+        p = p * (1 - np.maximum(near * (.45 + .25 * busy), wide * .60 * busy)); glow = cv2.GaussianBlur(solid, (0, 0), size * .16)[win][..., None]; p = 1 - (1 - p) * (1 - glow * IVORY * .10); a = solid[win][..., None] * .96; p = p * (1 - a) + IVORY * a
+    if light is not None: p = 1 - (1 - np.clip(p, 0, 1)) * (1 - np.clip(light[win], 0, 1))
+    reg[...] = (np.clip(p, 0, 1) * 65535 + .5).astype(np.uint16)
+
+
 class Titles:
     def __init__(s, cut, W, H, langs):
         s.W, s.H = W, H; short = min(W, H); tall = H > W; zh = short * (.0480 if tall else .0410); en = zh * .70; slot = dict(low=.738 if tall else .880, top=.232 if tall else .135); s.items = []
@@ -45,17 +58,7 @@ class Titles:
                 got = l.snap(t, t0, t1) if t < t0 + .6 else l.dust(t, t0 - 3, t1)
             else: got = l.snap(t, t0, t1) if kind == "snap" else l.dust(t, t0, t1)
             if got is None: continue
-            solid, light = got; x0, y0 = int(round(cx - l.W / 2)), int(round(cy - l.H / 2)); a0, b0 = max(0, -x0), max(0, -y0); a1, b1 = min(l.W, s.W - x0), min(l.H, s.H - y0)
-            if a1 <= a0 or b1 <= b0: continue
-            win = np.s_[b0:b1, a0:a1]; reg = f[y0 + b0:y0 + b1, x0 + a0:x0 + a1]; p = reg.astype(np.float32) * (1 / 65535)
-            if solid is not None:
-                busy = float(np.clip((p.mean() - .10) / .28, 0, 1))                      # the brighter the picture behind, the deeper the shade under the words
-                near = np.clip(cv2.GaussianBlur(solid, (0, 0), l.size * .30) * 2.4, 0, 1)[win][..., None]; wide = np.clip(cv2.GaussianBlur(solid, (0, 0), l.size * .62) * 2.8, 0, 1)[win][..., None]
-                if busy > .02: k = wide * min(1, busy * 1.4) * .88; p = p * (1 - k) + cv2.GaussianBlur(p, (0, 0), l.size * .42) * k            # and a thin mist to quiet it
-                p = p * (1 - np.maximum(near * (.45 + .25 * busy), wide * .60 * busy))
-                glow = cv2.GaussianBlur(solid, (0, 0), l.size * .16)[win][..., None]; p = 1 - (1 - p) * (1 - glow * IVORY * .10); a = solid[win][..., None] * .96; p = p * (1 - a) + IVORY * a
-            if light is not None: p = 1 - (1 - np.clip(p, 0, 1)) * (1 - np.clip(light[win], 0, 1))
-            reg[...] = (np.clip(p, 0, 1) * 65535 + .5).astype(np.uint16)
+            paint(f, *got, cx, cy, l.size)
         return f
 
 
@@ -78,6 +81,45 @@ def phone_ui(img):
     return cv2.addWeighted(img, .7, o, .3, 0)
 
 
+def probe(src):
+    p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-count_packets", "-show_entries", "stream=width,height,nb_read_packets", "-of", "csv=p=0", src], capture_output=True, text=True).stdout.strip().split(","); return int(p[0]), int(p[1]), int(p[2])
+
+
+def frames(src, W, H, N, start, total, fps, scale=None):
+    """Yields (frame number, 16-bit rgb) from the master, going round the loop when it runs past the end."""
+    q = queue.Queue(6); size = W * H * 6
+
+    def read():
+        left, a = total, start
+        while left > 0:
+            n = min(left, N - a); vf = ["-vf", f"scale={W}:{H}:flags=lanczos"] if scale else []
+            p = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-ss", f"{max(0, a - .5) / fps:.6f}", "-i", src, *vf, "-frames:v", str(n), "-f", "rawvideo", "-pix_fmt", "rgb48le", "-"], stdout=subprocess.PIPE, bufsize=size)
+            for i in range(n):
+                b = p.stdout.read(size)
+                if len(b) < size: q.put(RuntimeError(f"master ended early at frame {a + i}")); return
+                q.put((a + i, np.frombuffer(bytearray(b), np.uint16).reshape(H, W, 3)))
+            p.stdout.close(); p.wait(); left -= n; a = 0
+        q.put(None)
+    threading.Thread(target=read, daemon=True).start()
+    while (item := q.get()) is not None:
+        if isinstance(item, Exception): raise item
+        yield item
+
+
+def encoder(out, W, H, fps, wav, af="anull", crf="16", maxrate="40M", preset="slow"):
+    return subprocess.Popen(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb48le", "-s", f"{W}x{H}", "-r", str(fps), "-i", "-", "-i", wav, "-map", "0:v", "-map", "1:a", "-af", af,
+        "-vf", "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int+bicubic,format=yuv420p", "-c:v", "libx264", "-preset", preset, "-crf", str(crf), "-profile:v", "high", "-maxrate", maxrate, "-bufsize", str(2 * int(maxrate[:-1])) + "M",
+        "-x264-params", "aq-mode=3:aq-strength=0.85:deblock=-1,-1:bframes=4:ref=4:keyint=60", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv", "-c:a", "aac", "-b:a", "320k", "-ar", "48000", "-movflags", "+faststart", "-shortest", out], stdin=subprocess.PIPE, bufsize=W * H * 6)
+
+
+def run(enc, src, paint, total, out):
+    t0 = time.time()
+    for k, (i, f) in enumerate(src):
+        enc.stdin.write(paint(f, i, k).tobytes())
+        if k % 60 == 59: print(f"{k + 1}/{total}  {(k + 1) / (time.time() - t0):.1f} fps", file=sys.stderr, flush=True)
+    enc.stdin.close(); enc.wait(); print("written", out, os.path.getsize(out) // 1000000, "MB", file=sys.stderr)
+
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("files", nargs="+"); ap.add_argument("--cut", default="A"); ap.add_argument("--lang", default="zh,en"); ap.add_argument("--crf", default="16"); ap.add_argument("--maxrate", default="40M")
     ap.add_argument("--preset", default="slow"); ap.add_argument("--fps", type=float, default=30); ap.add_argument("--scale"); ap.add_argument("--still", action="store_true"); ap.add_argument("--ui", action="store_true"); ap.add_argument("--clean", action="store_true"); ap.add_argument("--first", type=float); ap.add_argument("--dur", type=float)
@@ -85,32 +127,10 @@ def main():
     if o.still:
         im = cv2.imread(o.files[0], cv2.IMREAD_UNCHANGED)[..., ::-1]; im = im.astype(np.uint16) * (257 if im.dtype == np.uint8 else 1); H, W = im.shape[:2]
         im = Grain(W, H, n=1).add(Titles(o.cut, W, H, langs).draw(np.ascontiguousarray(im), float(o.files[1])), 0); im = phone_ui(im) if o.ui else im; cv2.imwrite(o.files[2], (im[..., ::-1] / 257 + .5).astype(np.uint8)); return
-    src, wav, out = o.files; probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-count_packets", "-show_entries", "stream=width,height,nb_read_packets", "-of", "csv=p=0", src], capture_output=True, text=True).stdout.strip().split(",")
-    W, H, N = int(probe[0]), int(probe[1]), int(probe[2]); W, H = map(int, o.scale.split("x")) if o.scale else (W, H); start = CUTS[o.cut]["start"] if o.first is None else o.first; s0 = int(round(start * o.fps)) % N; total = int(o.dur * o.fps) if o.dur else N
-    titles = None if o.clean else Titles(o.cut, W, H, langs); grain = Grain(W, H); q = queue.Queue(6); size = W * H * 6
-
-    def read():
-        left, a = total, s0
-        while left > 0:
-            n = min(left, N - a); vf = ["-vf", f"scale={W}:{H}:flags=lanczos"] if o.scale else []
-            p = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-ss", f"{max(0, a - .5) / o.fps:.6f}", "-i", src, *vf, "-frames:v", str(n), "-f", "rawvideo", "-pix_fmt", "rgb48le", "-"], stdout=subprocess.PIPE, bufsize=size)
-            for i in range(n):
-                b = p.stdout.read(size)
-                if len(b) < size: raise SystemExit(f"master ended early at frame {a + i}")
-                q.put((a + i, np.frombuffer(bytearray(b), np.uint16).reshape(H, W, 3)))
-            p.stdout.close(); p.wait(); left -= n; a = 0
-        q.put(None)
-    threading.Thread(target=read, daemon=True).start()
-    # the score follows the picture round the loop
-    af = f"aloop=loop=2:size={int(round(N / o.fps * 48000))},atrim=start={s0 / o.fps:.6f}:duration={total / o.fps:.6f},asetpts=PTS-STARTPTS"
-    enc = subprocess.Popen(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb48le", "-s", f"{W}x{H}", "-r", str(o.fps), "-i", "-", "-i", wav, "-map", "0:v", "-map", "1:a", "-af", af,
-        "-vf", "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int+bicubic,format=yuv420p", "-c:v", "libx264", "-preset", o.preset, "-crf", o.crf, "-profile:v", "high", "-maxrate", o.maxrate, "-bufsize", str(2 * int(o.maxrate[:-1])) + "M",
-        "-x264-params", "aq-mode=3:aq-strength=0.85:deblock=-1,-1:bframes=4:ref=4:keyint=60", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv", "-c:a", "aac", "-b:a", "320k", "-ar", "48000", "-movflags", "+faststart", "-shortest", out], stdin=subprocess.PIPE, bufsize=size)
-    t0 = time.time(); k = 0
-    while (item := q.get()) is not None:
-        i, f = item; f = titles.draw(f, i / o.fps) if titles else f; enc.stdin.write(grain.add(f, k).tobytes()); k += 1
-        if k % 60 == 0: print(f"{k}/{total}  {k / (time.time() - t0):.1f} fps", file=sys.stderr, flush=True)
-    enc.stdin.close(); enc.wait(); print("written", out, os.path.getsize(out) // 1000000, "MB", file=sys.stderr)
+    src, wav, out = o.files; W, H, N = probe(src); W, H = map(int, o.scale.split("x")) if o.scale else (W, H); start = CUTS[o.cut]["start"] if o.first is None else o.first; s0 = int(round(start * o.fps)) % N; total = int(o.dur * o.fps) if o.dur else N
+    titles = None if o.clean else Titles(o.cut, W, H, langs); grain = Grain(W, H)
+    af = f"aloop=loop=2:size={int(round(N / o.fps * 48000))},atrim=start={s0 / o.fps:.6f}:duration={total / o.fps:.6f},asetpts=PTS-STARTPTS"          # the score follows the picture round the loop
+    run(encoder(out, W, H, o.fps, wav, af, o.crf, o.maxrate, o.preset), frames(src, W, H, N, s0, total, o.fps, o.scale), lambda f, i, k: grain.add(titles.draw(f, i / o.fps) if titles else f, k), total, out)
 
 
 if __name__ == "__main__": main()

@@ -101,14 +101,14 @@ struct SeaScene {
     V3 mcol = mix(V3(1.0f, 0.87f, 0.64f), V3(1.0f, 0.66f, 0.34f), F(warm));
     M m = ty == I(SEA);
     if (any(m)) {
-      if (flow > 0) {
+      F wake = 1.f; if (flow > 0) {
         I q = load_u8i(n + i) | shl(load_u8i(n + N + i), 8) | shl(load_u8i(n + 2 * (size_t)N + i), 16); F h = unorm(q * I((int)0x8CB92BA7u)), u0 = unorm(q * I((int)0xD1B54A33u)), v0 = unorm(q * I((int)0xABC98389u)), T = 1.f, ga = 0.f; float ac = 0;
         for (int l = 0; l < LV; l++) { M in = F(ac) < h; T = sel(in, F(tv[l][0]), T); ga = sel(in, F(tv[l][2] * pw), ga); ac += tv[l][1]; }
         F zc = F(view.p.z) + T * F(0.25f), Pz = T * F(0.75f), Px = T * F(pw), z = zc + fract((v0 * Pz - zc) / Pz) * Pz, d = z - F(view.p.z), xc = F(view.p.x) + d * F(view.f.x / view.f.z);
         F x = xc + (fract((u0 * Px - xc) / Px + F(0.5f)) - F(0.5f)) * Px, lg = flog(d / T) * F(1.4427f), w = F(0.5f) - F(0.5f) * fcos(lg * F(3.14159265f)), r = rnd(id, 67) * F(0.55f), e = sstep(r, r + F(0.45f), F(flow));
         { F sp_ = fsqrt(ga); x = x + (rnd(id, 68) - F(0.5f)) * sp_; z = z + (rnd(id, 69) - F(0.5f)) * sp_; }                 // break up the lattice the serial numbers fall on
-        M gone = e > F(0.5f); F dim = sq(e * F(2.f) - F(1.f)) * F(share);                                      // fades where it was, wakes where it is needed
-        A.x = sel(m & gone, x, A.x); A.y = sel(m & gone, z, A.y); A.z = sel(m, sel(gone, ga * w, A.z) * dim, A.z);     // only the water lanes: a packet may carry moon as well
+        M gone = e > F(0.5f); wake = sel(m, sq(e * F(2.f) - F(1.f)), wake);                                      // fades where it was, wakes where it is needed
+        A.x = sel(m & gone, x, A.x); A.y = sel(m & gone, z, A.y); A.z = sel(m, sel(gone, ga * w, A.z) * F(share), A.z);     // only the water lanes: a packet may carry moon as well
       }
       F o[6]; oc.sample(A.x, A.y, o);
       F y = o[0] * F(calm);
@@ -135,14 +135,14 @@ struct SeaScene {
         sky = sky * open_ + rc; ms = ms * open_;
       }
       F gl = rnd(id, 66); gl = F(0.35f) + F(2.6f) * gl * gl * gl * gl;
-      ms = ms * mix(F(1.f), F(0.10f), sstep(F(0.20f), F(0.50f), nvp) * F(flow));                                // looking down, the glitter path dies away
+      ms = ms * mix(F(1.f), F(0.10f), sstep(F(0.20f), F(0.50f), nvp) * F(std::min(1.f, flow * 1.6f)));                                // looking down, the glitter path dies away
       V3 L = (mcol * (ms * gl * F(5.2f * moonL)) * rise + sky) * fr;
       F crest = sat(y * F(9.f) + F(0.25f)), thru = sat(-dot(v, mdir) * F(0.6f) + F(0.4f)); thru = thru * thru * thru;
       L = L + V3(0.0012f, 0.0060f, 0.0085f) + V3(0.004f, 0.050f, 0.050f) * (crest * crest * thru * rise);
       F foam = sstep(F(0.30f), F(0.95f), o[5] + (pnoise(V3(p.x * F(7.f), p.z * F(7.f), F(time * 0.2f)))) * F(0.35f)) * sstep(F(9.f), F(2.f), ds) + foamAdd;
       L = L + mcol * (foam * F(0.22f) * rise);
       F far = F(1.f) - fexp(ds * F(-1.f / 42)); L = L * (F(1.f) - far * F(0.55f)) + mcol * (far * rise * F(0.050f)) * fexp(-sq(p.x / fmax(p.z, 1.f) * F(3.0f)));
-      W = sel(m, p, W); col = sel(m, L * (A.z * nvp / nn.y), col); occ = sel(m, F(1.f), occ); rad = sel(m, fmax(fsqrt(A.z * nvp) * F(0.70f), 0.0015f), rad);
+      W = sel(m, p, W); col = sel(m, L * (A.z * wake * nvp / nn.y), col); occ = sel(m, F(1.f), occ); rad = sel(m, fmax(fsqrt(A.z * nvp) * F(0.70f), 0.0015f), rad);
     }
     m = ty == I(MOON);
     if (any(m)) {

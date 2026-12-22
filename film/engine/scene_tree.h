@@ -91,7 +91,7 @@ struct TreeScene {
       F front = fmax(nk * sd * F(0.7f) + F(0.3f), 0.f), back = fabsf_(nm) * F(0.55f) + F(0.45f), dep = F(1.f) - F(0.50f) * sat((P.z - F(root.z) + F(0.10f)) * F(3.2f));
       V3 L = c * (front * F(0.75f) + F(0.10f)) + c * mcol * (back * F(1.05f)); L = L * dep * (F(0.38f) + F(0.28f) * rndk(k)); L = mix(V3(dot(L, V3(0.2126f, 0.7152f, 0.0722f))), L, F(1.22f)); L = V3(fmax(L.x, 0.f), fmax(L.y, 0.f), fmax(L.z, 0.f)); L = sel(st, V3(1.0f, 0.60f, 0.16f) * (F(0.35f) + F(1.5f) * sstep(F(0.86f), F(0.94f), u)), L);
       F area = s * s * F(5 * 0.62f); M un = b < F(0.5f);
-      W = sel(q, sel(un, C + J * (jl * F(seedR)), P), W); col = sel(q, sel(un, spark, L * (S * area * (nv * F(0.85f) + F(0.15f)))), col); occ = sel(q, sel(un | st, F(0.f), F(1.f)), occ);
+      W = sel(q, sel(un, C + J * (jl * F(seedR)), P), W); col = sel(q, sel(un, spark, L * (S * area * (nv * F(0.85f) + F(0.15f)))), col); occ = sel(q, sel(un | st, F(0.f), F(1.f)), occ); rad = sel(q, sel(un, F(0.0005f), fmax(fsqrt(S * area) * F(0.90f), 0.0005f)), rad);
     }
     q = ty == I(PETAL);
     if (any(q)) {

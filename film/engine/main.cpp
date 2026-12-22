@@ -9,6 +9,7 @@ static void writePPM(const char* f, const uint16_t* p, int W, int H) {
 }
 
 int main(int argc, char** argv) {
+  struct Shot { double t, lit; float zoom, cx, cy; }; std::vector<Shot> shots; std::string trace, traceOut; int first = 0;
   int W = 1080, H = 1920; double fps = 30; std::string still, prefix = "still", raw; double a = 0, b = 0; int solo = -1, draft = 1; std::string dump;
   for (int i = 1; i < argc; i++) {
     std::string s = argv[i]; auto nx = [&] { return std::string(argv[++i]); };
@@ -24,6 +25,9 @@ int main(int argc, char** argv) {
       float u, v, st; sscanf(nx().c_str(), "%f:%f:%f", &u, &v, &st); Film q; for (float t = u; t < v + 1e-4f; t += st) { View c = q.landCam(t); printf("%.3f %f %f %f %f %f %f %f %f %f %f %f %f\n", t, c.p.x, c.p.y, c.p.z, c.r.x, c.r.y, c.r.z, c.u.x, c.u.y, c.u.z, c.f.x, c.f.y, c.f.z); }
       return 0;
     }
+    else if (s == "--shots") { FILE* q = fopen(nx().c_str(), "r"); Shot h; while (fscanf(q, "%lf %lf %f %f %f", &h.t, &h.lit, &h.zoom, &h.cx, &h.cy) == 5) shots.push_back(h); fclose(q); }   // one line per frame: film time, grains alight, zoom, centre
+    else if (s == "--first") first = std::stoi(nx());
+    else if (s == "--trace") { trace = nx(); traceOut = nx(); }
     else if (s == "--dump") dump = nx();           // write view-space positions of scene --solo at time --still
   }
   Film film; film.aspect = (float)W / H; film.solo = solo;
@@ -33,7 +37,7 @@ int main(int argc, char** argv) {
     for (int c = 0; c < N; c += CHUNK) for (int i = c; i < c + CHUNK; i += 16) { Grain g; f(i, g); store(&p[i], g.p.x); store(&p[N + (size_t)i], g.p.y); store(&p[2 * (size_t)N + i], g.p.z); }
     FILE* o = fopen(dump.c_str(), "wb"); fwrite(p.data(), 4, p.size(), o); fclose(o); return 0;
   }
-  Renderer R(W, H); R.skip = draft;
+  Renderer R(W, H); R.skip = draft; R.window(1, 0, 0); R.first = first;
   std::vector<uint16_t> out((size_t)W * H * 3 + 64);
   auto one = [&](double t, bool first) {
     Look L;
@@ -52,10 +56,21 @@ int main(int argc, char** argv) {
     }
     return 0;
   }
+  if (!trace.empty()) {                               // --trace ids.i32 out.f32 with --shots: where the chosen grains are, frame by frame, in full-frame units
+    std::vector<int32_t> ids; { FILE* q = fopen(trace.c_str(), "rb"); int32_t v; while (fread(&v, 4, 1, q) == 1) ids.push_back(v); fclose(q); }
+    FILE* o = fopen(traceOut.c_str(), "wb"); std::vector<float> row(ids.size() * 4);
+    for (auto& s : shots) { Look L; EvalFn f = film.at((float)s.t, L); float k = L.focal * std::min(W, H);
+#pragma omp parallel for schedule(static, 64)
+      for (size_t j = 0; j < ids.size(); j++) { Grain g; int b = ids[j] & ~15, l = ids[j] & 15; f(b, g); alignas(64) float x[16], y[16], z[16], c[16]; store(x, g.p.x); store(y, g.p.y); store(z, g.p.z); store(c, g.c.x * F(0.3f) + g.c.y * F(0.6f) + g.c.z * F(0.1f)); float iz = k / std::max(z[l], 1e-3f); row[4 * j] = x[l] * iz / W; row[4 * j + 1] = y[l] * iz / H; row[4 * j + 2] = z[l]; row[4 * j + 3] = c[l] * iz * iz; }
+      fwrite(row.data(), 4, row.size(), o); }
+    fclose(o); return 0;
+  }
   FILE* o = raw.empty() || raw == "-" ? stdout : fopen(raw.c_str(), "wb");
   double t0 = omp_get_wtime(); int n0 = (int)a, n1 = (int)b;
+  if (!shots.empty() && n1 == 0) n1 = (int)shots.size();
   for (int n = n0; n < n1; n++) {
-    one(n / fps, n == n0);
+    if (shots.empty()) one(n / fps, n == n0);
+    else { const Shot& h = shots[n]; R.window(h.zoom, h.cx, h.cy); R.lit = h.lit; Look L; EvalFn f = film.at((float)h.t, L); if (n == n0) R.prime(f, L); R.render(f, L); R.develop(L, out.data()); }
     if (fwrite(out.data(), 6, (size_t)W * H, o) != (size_t)W * H) { perror("write"); return 1; }
     if ((n - n0) % 10 == 9 || n == n1 - 1) { fprintf(stderr, "frame %d/%d  %.2fs/frame\n", n + 1, n1, (omp_get_wtime() - t0) / (n - n0 + 1)); fflush(stderr); }
   }

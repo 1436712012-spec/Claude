@@ -6,19 +6,20 @@ struct MountScene {
   enum { MOUNT = 9, GOLD, MIST, PINE, CRANE };
   SeaScene w; Mapped<float> s; View view; float time = 0;
   float front = 99, ink = 1, flock = 0;               // front: how far the uplift has spread from the place where the whale went down
-  static constexpr int NC = 14; v3 cp[NC], cf[NC], cu[NC], cr[NC]; float ph[NC], cs[NC];
+  static constexpr int NC = 14; v3 cp[NC], cf[NC], cu[NC], cr[NC]; float ph[NC], cs[NC], birdL = 1;
 
   void load_(const std::string& pre = "mt") { w.load_(pre); s.open(pre + "_s.f32"); }
   void begin(float t, const View& v, float moonEl) {
     time = t; view = v; w.begin(t, v, moonEl); w.warm = 0; w.flow = ss(38.8f, 43.4f, t); w.calm = 1 - 0.45f * w.flow; w.relief = ss(40.5f, 43.8f, t);
-    // the skein flies ahead of the lens, low over the river, then climbs across the moon
-    static T3 path{{43.6f, {-0.55f, 0.42f, 4.6f}}, {45.6f, {-0.15f, 0.62f, 7.3f}}, {46.8f, {0.10f, 0.86f, 8.9f}}, {48.f, {0.02f, 1.62f, 10.7f}}, {49.2f, {-0.30f, 2.75f, 12.6f}}, {50.4f, {-0.55f, 4.1f, 15.0f}}, {51.7f, {-0.10f, 5.7f, 18.2f}}, {53.2f, {1.4f, 7.6f, 22.5f}}, {55.f, {4.0f, 9.8f, 28.f}}};
+    // the skein leads the lens up the river, swings left behind the needle rock, then crosses the full moon side-on
+    static T3 path{{42.6f, {-0.14f, 0.93f, 6.64f}}, {43.4f, {-0.44f, 0.95f, 7.00f}}, {44.4f, {-1.01f, 1.07f, 8.01f}}, {45.4f, {-0.60f, 1.40f, 9.35f}}, {46.4f, {0.66f, 1.70f, 10.58f}}, {47.2f, {1.02f, 2.12f, 11.63f}}, {48.0f, {0.20f, 2.91f, 12.96f}}, {48.8f, {-1.74f, 3.73f, 14.16f}}, {49.5f, {-3.11f, 4.11f, 15.10f}}, {50.2f, {-3.16f, 4.17f, 16.02f}}, {50.9f, {-1.86f, 4.20f, 17.16f}}, {51.6f, {0.21f, 4.21f, 17.90f}}, {52.3f, {2.58f, 4.32f, 18.20f}}, {53.2f, {5.78f, 4.88f, 18.11f}}, {54.4f, {10.86f, 7.87f, 19.03f}}};
+    birdL = lerp(1.85f, 0.95f, ss(47.6f, 50.2f, t));                                                       // white against the rock, grey silk against the moon
     for (int i = 0; i < NC; i++) {
       // a loose skein: the leader, two uneven arms, each bird drifting on its own slow breath
       float arm = i == 0 ? 0 : (i % 2 ? -1.f : 1.f), rk = (float)((i + 1) / 2), j = std::sin(i * 12.9898f) * 43758.5f; j -= std::floor(j);
-      float lag = rk * 0.16f + 0.08f * j; v3 p = path.at(t - lag), q = path.at(t - lag + 0.05f); v3 f = norm(q - p), r = norm(cross(v3{0, 1, 0}, f));
-      cp[i] = p + r * (arm * rk * 0.30f + 0.12f * (j - 0.5f)) + v3{0, 0.10f * std::sin(t * 0.7f + i * 1.7f) + 0.16f * (j - 0.5f), 0};
-      float bank = 0.10f * std::sin(t * 0.6f + i); cf[i] = f; cr[i] = norm(r + v3{0, bank, 0}); cu[i] = cross(f, cr[i]); ph[i] = 6.28318f * (t * (1.02f + 0.10f * j) + j * 1.3f + rk * 0.13f); cs[i] = 0.235f * (0.92f + 0.16f * j);
+      float lag = rk * 0.25f + 0.12f * j; v3 p = path.at(t - lag), q = path.at(t - lag + 0.05f), q2 = path.at(t - lag + 0.45f); v3 f = norm(q - p), r = norm(cross(v3{0, 1, 0}, f));
+      cp[i] = p + r * (arm * rk * 0.27f + 0.12f * (j - 0.5f)) + v3{0, 0.09f * std::sin(t * 0.7f + i * 1.7f) + 0.26f * (j - 0.5f) + 0.05f * rk * arm, 0};
+      float turn = dot(norm(q2 - q), r), bank = 0.10f * std::sin(t * 0.6f + i) - SeaScene::clamp1(turn * 1.1f, -0.75f, 0.75f); cf[i] = f; cr[i] = norm(r + v3{0, bank, 0}); cu[i] = cross(f, cr[i]); ph[i] = 6.28318f * (t * (0.88f + 0.10f * j) + j * 1.3f + rk * 0.13f); cs[i] = 0.265f * (0.92f + 0.16f * j);
     }
   }
   INL V3 rgb(int i) const { V3 q(load_u8(w.c + i), load_u8(w.c + N + i), load_u8(w.c + 2 * (size_t)N + i)); q = q * F(1.f / 255); return q * q; }
@@ -28,7 +29,7 @@ struct MountScene {
     I id = iota(i), ty = load_u8i(w.k + i); M land = I(8) < ty;
     if (any(~land)) w.eval(i, g); else { g.p = V3(0.f); g.c = V3(0.f); g.occ = g.lit = g.sig = 0.f; g.rad = 0.002f; }
     if (!any(land)) return;
-    V3 A(load(w.a + i), load(w.a + N + i), load(w.a + 2 * (size_t)N + i)), c = rgb(i), W(0.f), col(0.f); F S = load(s + i), occ = 0.f, rad = 0.0016f;
+    V3 A(load(w.a + i), load(w.a + N + i), load(w.a + 2 * (size_t)N + i)), c = rgb(i), W(0.f), col(0.f); F S = load(s + i), occ = 0.f, rad = 0.0016f, soft_ = 0.f;
     V3 cam = splat(view.p), mdir = splat(w.moonDir), mcol(1.0f, 0.86f, 0.62f), e(load_u8(w.n + i), load_u8(w.n + N + i), load_u8(w.n + 2 * (size_t)N + i));
     e = norm(e - V3(128.f));
     F up = 1.f; if (front < 90) { F q = sat((F(front) - fsqrt(sq(A.x + F(0.4f)) + sq(A.z - F(SeaScene::WZ)))) * F(1.f / 5.5f)); up = F(1.f) - fexp(q * F(-5.f)) * fcos(q * F(4.6f)); }   // a slight overshoot, then rest
@@ -60,8 +61,8 @@ struct MountScene {
       I q = toi(A.z + F(0.01f)), k = shr(q, 2), pt = q & I(3); k = imin(k, NC - 1); F phs = gather(ph, k), sc = gather(cs, k), au = fabsf_(A.x), sg = sel(A.x < F(0.f), F(-1.f), F(1.f));
       F s1 = fsin(phs), s2 = fsin(phs - F(0.95f)), a1 = s1 * F(0.42f) + F(0.10f), a2 = a1 * F(0.6f) + s2 * F(0.62f) - F(0.10f), sa, ca, sb, cb; sincos(a1, sa, ca); sincos(a2, sb, cb);
       // one smooth curve from shoulder to fingertip; the blade twists against the stroke, so its face can be seen from behind
-      F u2 = (au - F(0.42f)) * F(1.f / 0.075f); u2 = (sel(u2 > F(12.f), u2, flog(F(1.f) + fexp(fmin(u2, 12.f))))) * F(0.075f); F u1 = au - u2, ch = F(0.33f) * (F(1.f) - F(0.42f) * au * au), sweep = u1 * F(0.16f) - u2 * F(0.34f);
-      F cph = fcos(phs - F(0.35f)), tws = F(0.20f) + cph * (F(0.10f) + F(0.42f) * au), st_, ct_; sincos(tws, st_, ct_); F cy = A.y * ch, fin_ = sat((au - F(0.70f)) * F(3.3f)) * (fract(A.y * F(5.f)) - F(0.5f));
+      F u2 = (au - F(0.42f)) * F(1.f / 0.075f); u2 = (sel(u2 > F(12.f), u2, flog(F(1.f) + fexp(fmin(u2, 12.f))))) * F(0.075f); F u1 = au - u2, ah = au * au * au, ch = F(0.39f) * fsqrt(fmax(F(1.f) - ah * ah * F(0.97f), 0.f)) * (F(1.f) - F(0.22f) * au), sweep = u1 * F(0.16f) - u2 * F(0.40f);      // broad to the wrist, drawn to a point
+      F cph = fcos(phs - F(0.35f)), tws = F(0.26f) + cph * (F(0.14f) + F(0.46f) * au), st_, ct_; sincos(tws, st_, ct_); F cy = A.y * ch, fin_ = sat((au - F(0.70f)) * F(3.3f)) * (fract(A.y * F(5.f)) - F(0.5f));
       V3 wing(sg * (u1 * ca + u2 * cb), u1 * sa + u2 * sb + (F(0.25f) - sq(A.y - F(0.4f))) * F(0.12f) * (F(1.f) - au * F(0.6f)) - cy * st_ + fin_ * F(0.035f), F(0.10f) + sweep - cy * ct_);
       F bend_ = sat((au - F(0.25f)) * F(2.5f)), nsa = mix(sa, sb, bend_), nca = mix(ca, cb, bend_); V3 nwing(F(0.f) - sg * nsa, nca * ct_, nca * st_);
       F sn, cn; sincos(A.y * F(6.28318f), sn, cn);
@@ -77,11 +78,10 @@ struct MountScene {
       // lit by the open sky in front, by the moon through the feathers from behind
       V3 nn = norm(pick(cr, k) * nl.x + pick(cu, k) * nl.y + pick(cf, k) * nl.z), vv = norm(cam - p); F nv = dot(nn, vv); M w_ = pt == I(0); nn = nn * sel(w_ & (nv < F(0.f)), F(-1.f), F(1.f)); nv = fabsf_(nv);
       F kd = fmax(dot(nn, splat(norm(v3{-0.62f, 0.52f, -0.58f}))) * F(0.75f) + F(0.25f), 0.f), thru = fmax(F(0.f) - dot(nn, mdir), 0.f), rm = F(1.f) - nv; rm = rm * rm * rm;
-      V3 L = c * V3(0.46f, 0.58f, 0.76f) * (kd * F(0.80f) + F(0.10f)) + c * mcol * sel(w_, thru * (F(0.25f) + F(0.55f) * au) + F(0.10f), F(0.05f)) + mcol * (rm * sat(dot(nn, mdir) + F(0.55f)) * F(0.55f)) * (c + V3(0.06f));
+      V3 L = c * V3(0.50f, 0.58f, 0.70f) * ((kd * F(0.80f) + F(0.16f)) * F(birdL)) + c * mcol * sel(w_, thru * (F(0.25f) + F(0.55f) * au) + F(0.10f), F(0.05f)) + mcol * (rm * sat(dot(nn, mdir) + F(0.55f)) * F(0.55f)) * (c + V3(0.06f));
       F ar_ = sel(w_, F(0.62f), sel(pt == I(1), F(0.16f), sel(pt == I(2), F(0.075f), F(0.035f)))) * (nv * F(0.92f) + F(0.08f));             // what each part's grains cover, seen from here
-      W = sel(m, p, W); col = sel(m, L * (S * sc * sc * ar_ * F(2.6f) * mix(F(0.35f), F(1.f), fm)), col); occ = sel(m, sstep(F(0.9f), F(1.f), fm), occ); rad = sel(m, F(0.0008f), rad);
+      W = sel(m, p, W); col = sel(m, L * (S * sc * sc * ar_ * F(2.6f) * mix(F(1.5f), F(1.f), fm)), col); occ = sel(m, sstep(F(0.9f), F(1.f), fm), occ); rad = sel(m, F(0.0022f), rad); soft_ = sel(m, F(1.f), soft_);
     }
-    { static const int hide = getenv("TC_HIDE") ? atoi(getenv("TC_HIDE")) : -1; if (hide >= 0) col = sel(ty == I(hide), V3(0.f), col); }
-    V3 vp = toView(view, W); g.p = sel(land, vp, g.p); g.c = sel(land, col, g.c); g.occ = sel(land, occ, g.occ); g.lit = sel(land, F(0.f), g.lit); g.sig = sel(land, F(0.f), g.sig); g.rad = sel(land, rad, g.rad);
+    V3 vp = toView(view, W); g.p = sel(land, vp, g.p); g.c = sel(land, col, g.c); g.occ = sel(land, occ, g.occ); g.lit = sel(land, soft_, g.lit); g.sig = sel(land, F(0.f), g.sig); g.rad = sel(land, rad, g.rad);
   }
 };
