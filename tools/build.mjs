@@ -1,7 +1,7 @@
-// 把源码、字体、海岸线打成一个自包含页面，供离线渲染使用。node tools/build.mjs [covers]：带 covers 时另出 dist/cover.html（封面用，不影响正在渲染的 film.html）
+// 把源码、字体、海岸线打成一个自包含页面，供离线渲染使用。node tools/build.mjs [covers|vertical]：另出 dist/cover.html（封面）或 dist/vertical.html（竖屏短版），不影响正在渲染的 film.html
 import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), rd = f => fs.readFileSync(path.join(root, f), 'utf8');
-const cov = process.argv[2] === 'covers', page = `dist/${cov ? 'cover' : 'film'}.html`, js = ['core', 'meshes', 'shaders', 'art', 'gfx', 'film', 'shots', 'main', ...(cov ? ['covers'] : [])].map(f => rd(`src/${f}.js`)).join('\n');
+const X = process.argv[2], page = `dist/${{ covers: 'cover', vertical: 'vertical' }[X] || 'film'}.html`, js = ['core', 'meshes', 'shaders', 'art', 'gfx', 'film', 'shots', 'main', ...(X ? [X] : [])].map(f => rd(`src/${f}.js`)).join('\n');
 const font = (n, f, w = 400) => `@font-face{font-family:${n};font-weight:${w};src:url(data:font/woff2;base64,${fs.readFileSync(path.join(root, 'assets', f)).toString('base64')}) format('woff2')}`;
 const css = [font('Stencil', 'stencil.woff2'), font('Hud', 'hud.woff2', 600), font('Song', 'song.woff2', 900), font('SongL', 'song-l.woff2', 600)].join('\n');
 fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
