@@ -1,7 +1,7 @@
 """声音工具箱：滤波、时变滤波、合成混响、包络、摆放、响度。全部 48 kHz、立体声 (n,2) float32。"""
 import numpy as np, os, struct, subprocess
 from scipy import signal, fft
-SR = 48000; END = 169.; N = int(END * SR)
+SR = 48000; END = 172.; N = int(END * SR)
 def T(n): return np.arange(n) / SR
 def rng(s): return np.random.default_rng(s)
 def env(bp, n, t0=0., db=False):
@@ -60,7 +60,9 @@ def kw(x):
 def lufs(x, per=False):
     y = (kw(x) ** 2).sum(-1); c = np.concatenate([[0], np.cumsum(y)]); h, w = int(.1 * SR), int(.4 * SR); i = np.arange(0, max(len(x) - w, 1), h); p = (c[np.minimum(i + w, len(x))] - c[i]) / w; l = -.691 + 10 * np.log10(p + 1e-12)
     if per: return i / SR + .2, l
-    a = p[l > -70]; r = -.691 + 10 * np.log10(a.mean() + 1e-12) - 10; a = a[-.691 + 10 * np.log10(a + 1e-12) > r]; return float(-.691 + 10 * np.log10(a.mean() + 1e-12))
+    a = p[l > -70]
+    if not len(a): return -99.
+    r = -.691 + 10 * np.log10(a.mean() + 1e-12) - 10; a = a[-.691 + 10 * np.log10(a + 1e-12) > r]; return float(-.691 + 10 * np.log10(a.mean() + 1e-12))
 # ------------------------------------------------------------------ 迷你 MIDI + FluidSynth
 SF = '/usr/share/sounds/sf2/MuseScore_General_Full.sf2'; NT = dict(C=0, D=2, E=4, F=5, G=7, A=9, B=11)
 def P(s):

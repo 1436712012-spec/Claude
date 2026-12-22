@@ -23,7 +23,7 @@ def narration(d):
         w, sr = sf.read(f'{d}/{k}.wav', dtype='float32'); w = signal.resample_poly(w, SR // 1000, sr // 1000).astype(np.float32); w = filt(w, 75, 'high'); v = lufs(np.stack([w, w], -1))
         if k == 'r1':                                                         # 地联的无线电：窄带、过载、断续
             w = w * 10 ** ((-21 - v) / 20); w = filt(filt(w, (420, 2900), 'band', 3) * 3.2, 5200); w = sat(w, 2.4) * .32; r = rng(5); g = np.interp(T(len(w)), np.linspace(0, len(w) / SR, 60), np.clip(r.normal(.9, .22, 60), .35, 1.1)); place(rad, w * g, t, 1.0, 0.); continue
-        w = shelf(w, 170, 2.2); w = peak(w, 320, -1.6, 1.); w = peak(w, 3300, 1.8, .9); w = shelf(w, 9000, 1.5, True); s = np.stack([w, w], -1) * 10 ** ((-19 - v) / 20); hi = filt(s, 5600, 'high'); s = s - hi + comp(hi, -38, 3.5, .001, .05); s = comp(s, -22, 2.6, .010, .16); s = s * 10 ** ((-18.5 - lufs(s)) / 20); place(dry, fade(s, .01, .03), t); place(wet, fade(s, .01, .03), t)
+        w = shelf(w, 170, 2.2); w = peak(w, 320, -1.6, 1.); w = peak(w, 3300, 1.8, .9); w = shelf(w, 9000, 1.5, True); s = np.stack([w, w], -1) * 10 ** ((-19 - v) / 20); hi = filt(s, 5600, 'high'); s = s - hi + comp(hi, -38, 3.5, .001, .05); s = comp(s, -22, 2.6, .010, .16); s = s * 10 ** (((-16.5 if k in ('m1', 'm2', 'm3', 'm4', 'e3') else -18.5) - lufs(s)) / 20); place(dry, fade(s, .01, .03), t); place(wet, fade(s, .01, .03), t)
     room, hall = ir(.45, .004, .9, 31, .7), ir(3.6, .055, .45, 32); return dry, conv(filt(wet, 160, 'high'), room) * .10 + conv(filt(filt(wet, 240, 'high'), 5200), hall) * .13, rad
 def master(x, target=-14.):
     x = filt(x, 24, 'high'); lo = filt(x, 110, 'low'); mono = lo.mean(1, keepdims=True); x = x - lo + mono * .8 + lo * .2          # 低频收中
@@ -36,10 +36,10 @@ def main(src, vd, out):
     cut = np.ones(N, np.float32); q = T(N); cut[(q >= 43.96)] *= np.interp(q[q >= 43.96], [43.96, 44.0, 44.8, 46.5], [1, .22, .30, 1.]); cut[(q >= 141.97) & (q < 144.5)] = 0; cut[(q >= 164.995) & (q < 165.6)] = 0; k = int(.018 * SR)
     for a in (141.97, 164.995): i = int(a * SR); cut[i - k:i] *= np.linspace(1, 0, k)
     music *= cut[:, None]; sfx *= np.where((q >= 141.97) & (q < 144.5) | (q >= 164.995) & (q < 165.15), 0, 1)[:, None].astype(np.float32)
-    dry, wet, rad = narration(vd); e = np.abs(filt(dry[:, 0] + rad[:, 0] * .8, 900)); e = filt(np.maximum.reduceat(e, np.arange(0, N, 480)), 1.2 * SR / 100 / 100 * 2) if False else np.maximum.reduceat(e, np.arange(0, N, 480)); y = np.zeros_like(e); v = 0.
+    dry, wet, rad = narration(vd); e = np.maximum.reduceat(np.abs(filt(dry[:, 0] + rad[:, 0] * .8, 900)), np.arange(0, N, 480)); y = np.zeros_like(e); v = 0.
     for i, z in enumerate(e): v = max(z, v * .985) if z > v else v * .985 + z * .015; y[i] = v
     y = np.convolve(np.minimum(y / .05, 1.), np.hanning(17) / np.hanning(17).sum(), 'same'); d = np.interp(np.arange(N), np.arange(len(y)) * 480 + 240, y).astype(np.float32)
-    lv = np.interp(T(N), *lufs(music + sfx, True)); need = np.clip(lv + 27.5, 0, 9.5); dm = 10 ** (-(d * need) / 20); ds = 10 ** (-(d * need * .7) / 20)     # 只在背景真的压过人声时才让路
+    lv = np.interp(T(N), *lufs(music + sfx, True)); need = np.clip(lv + 28.5, 0, 13.); dm = 10 ** (-(d * need) / 20); ds = 10 ** (-(d * need * .7) / 20)     # 只在背景真的压过人声时才让路
     vox = dry + wet; bed = music * dm[:, None] + sfx * ds[:, None]; full = bed + vox + rad
     mix, g = master(full); me, _ = master(music + sfx, -14.5); sf.write(f'{out}/mix.wav', mix, SR, subtype='PCM_24'); sf.write(f'{out}/mix_no_vo.wav', me, SR, subtype='PCM_24'); np.save(f'{out}/vox.npy', (vox + rad).astype(np.float16)); np.save(f'{out}/bed.npy', bed.astype(np.float16))
     t, l = lufs(mix, True); print('母带 LUFS', round(lufs(mix), 2), '峰值 dBTP', round(20 * np.log10(np.abs(signal.resample_poly(mix, 4, 1, axis=0)).max()), 2), '推子', round(g, 1)); print('分段(4s 最大瞬时):', ' '.join(f'{int(a)}:{l[(t >= a) & (t < a + 4)].max():.0f}' for a in range(0, 169, 4)))

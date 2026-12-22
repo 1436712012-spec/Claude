@@ -102,7 +102,7 @@ def build():
     bt, bz, bx = map(np.array, (TM['s25t'], TM['s25z'], TM['s25x'])); BB = [boom(120 - 8 * k, 30, 1.9 + .25 * k, .10, .5, 380 + k) for k in range(5)]; FW = [flame(1.1, 386 + k) for k in range(4)]; r = rng(390); put(boom(95, 27, 4.2, .16, .35, 391), 151 + bt[0], -10, 0, .7, bus=L); put(glass(1760., 4.), 151 + bt[0], -19, 0, .9)
     for i in range(1, len(bt)): q = 151 + bt[i]; q < 164.95 and (put(BB[i % 5], q, np.clip(-17 + 20 * np.log10(bz[i] / .05) * .6 - 5 * i / len(bt), -30, -12), np.clip(bx[i] * 2 - 1, -.9, .9), .5, bus=L), put(FW[i % 4], q, -25 + r.normal(0, 1.5), np.clip(bx[i] * 2 - 1, -.9, .9), .5))
     n = S(4.1); put(norm(spec(noise(n, 392), lambda f, t: 1 / (1 + (f / (120 + 2600 * np.clip(t / 4, 0, 1) ** 2)) ** 1.6))) * env([(0, 0), (1.5, .12), (3.2, .5), (4.08, 1), (4.1, 0)], n)[:, None], 160.9, -9)
-    n = S(3.6); put(hum(n, 100., 400, .7) * env([(0, 0), (.6, 1), (2.6, 1), (3.6, 0)], n), 165.2, -38, 0, .1, bus=A)
+    n = S(5.6); put(hum(n, 100., 400, .7) * env([(0, 0), (.05, 1.6), (.5, 1), (4.2, 1), (5.4, 0), (5.6, 0)], n), 166.3, -36, 0, .1, bus=A)
     h, m = ir(3.8, .035, .5, 21), ir(1.5, .010, .8, 22, .8); W = conv(filt(WH, 70, 'high'), h) * .8 + conv(filt(WM, 90, 'high'), m) * .9; cut = np.ones(N, np.float32)
     for a, b, v in ((43.95, 44.25, .10), (141.97, 144.5, 0.), (164.995, 165.4, 0.)): i, j = S(a), S(b); cut[i:j] = np.minimum(cut[i:j], v if v == 0 else np.linspace(1, 1, j - i) * v); k = S(.02); cut[i - k:i] = np.linspace(1, cut[i], k)
     return dict(amb=A * cut[:, None], fx=F * cut[:, None], lfe=filt(L, 24, 'high') * cut[:, None], fxw=W * cut[:, None])
