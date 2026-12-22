@@ -25,7 +25,9 @@ def lib(name):
     _libs[name] = C.CDLL(so); return _libs[name]
 
 def _arg(a):
-    if isinstance(a, np.ndarray): return a.ctypes.data_as(C.c_void_p)
+    if isinstance(a, np.ndarray):
+        if not a.flags.c_contiguous: raise ValueError(f'数组不是行优先连续内存: shape={a.shape} strides={a.strides}')
+        return a.ctypes.data_as(C.c_void_p)
     if isinstance(a, (bool, int, np.integer)): return C.c_int(int(a))
     if isinstance(a, (float, np.floating)): return C.c_float(float(a))
     return a

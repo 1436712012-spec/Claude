@@ -37,7 +37,7 @@ def born(k): return float(np.interp(np.log(LV[k] * (1.25 if k < 4 else 1.05)), n
 TB = [max(.55, born(0))] + [born(k) - .35 for k in range(1, 5)]
 def lamps(t):
     """亮着的灯：给字幕计数器用"""
-    x = np.interp(t, [0, TB[0], TB[1], TB[2], TB[3], TB[4], 9.3], [0, 0, np.log10(1.1e3), np.log10(5.2e4), np.log10(3.1e6), np.log10(1.9e8), np.log10(2.64e9)]); return int(round(10 ** x))
+    x = np.interp(t, [0, TB[0], TB[1], TB[2], TB[3], TB[4], 9.3], [np.log10(1059), np.log10(1059), np.log10(7.8e3), np.log10(8.8e4), np.log10(3.1e6), np.log10(1.9e8), np.log10(2.64e9)]); return int(round(10 ** x))
 _r = np.random.default_rng(8); SIS = []                                              # 姐妹城：同一颗星球上陆续开放的百花
 for i in range(400):
     a, d, R = _r.uniform(0, 6.28), _r.uniform(1750, 5200), _r.uniform(130, 430)

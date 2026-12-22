@@ -25,6 +25,10 @@ FOV = 42
 def comp(t, layer):
     img, cam = plate(t); a = np.clip(layer[..., 3:], 0, 1); return img * (1 - a) + layer[..., :3]
 GRADE = dict(exp=1.15, bloom=.14, halo=.05, streak=.035, streak_col=(.75, .85, 1.0), vig=.40, grain=.026)
+_Q = []
+def still(t, fi):
+    if not _Q: import tween; _Q.append(tween.Seq(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'cache', 's04_fleet'), W, H))
+    return look.finish(comp(t, _Q[0].at(t * 24)), fi, **GRADE)
 if __name__ == '__main__':
     import time
     for a in sys.argv[2:]:

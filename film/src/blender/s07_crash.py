@@ -20,10 +20,13 @@ def build(view, w=1920, spp=64):
     nc = NT_('coat'); gc = nc('Coord').outputs['Object']; dark = nc.out(nc('Principled', {'Base Color': (.045, .05, .06), 'Roughness': .85, 'Normal': nc('Bump', {'Height': nc('Noise', {'Vector': nc('Map', {0: gc, 3: (1., 1., .45)}), 'Scale': 7., 'Detail': 6., 'Roughness': .62}), 'Strength': .9, 'Distance': .05})})); dk2 = pbr('boot', (.02, .02, .022), .7); P0 = np.array([-.78, 3.0]); z0 = hf(P0[None, 0], P0[None, 1])[0]; root = bpy.data.objects.new('ppl', None); bl.link(root); root.location = (*P0, z0 - .004); root.scale = (U * 1.25,) * 3; root.rotation_euler = (0, 0, -.12)
     hand = (.47, .06, .78); ad, _ = person('adult', [dark, dk2], 1.78, hold=('r', hand), parent=root); ch, lp = person('child', [dark, dk2], 1.16, child=True, lamp='r', hold=('l', (-.21, .06, .78)), pack=False, parent=root); ch.location = (.70, .02, 0)
     bpy.context.view_layer.update(); L = np.array(root.matrix_world) @ np.array([*(lp + [.70, .02, 0]), 1]); props.lantern('lan', L[:3], U * 1.25 * .95, .0085, 'lan', strength=230.)
+    if os.environ.get('NOPPL'):                                             # 干净底版：人不进镜头，但灯光与影子照旧
+        for o in bpy.data.objects:
+            if o in root.children_recursive or o.name.startswith('lan') and o.type == 'MESH': o.visible_camera = False
     # 天光与恒星
     bl.bg(.30, .46, .85, .055, 'sky'); bl.light('SUN', (0, 0, 0), (.62, .76, 1.0), .16, look=(.62, .45, -.62), angle=.40, group='sky'); bl.light('SUN', (0, 0, 0), (.80, .88, 1.0), .75, look=(.93, -.12, -.17), angle=.02, group='star')
     if view == 'wide': bl.camera((0, 0, z0 + .115), (1.2, 30, z0 + 3.45), fov=44)
-    else: bl.camera((-1.05, 2.16, z0 + .062), (4.1, 32.2, z0 + 2.42), fov=35)
+    else: bl.camera((-1.05, 2.16, z0 + .062), (4.1, 32.2, z0 + 1.58), fov=41)
     return sc
 if __name__ == '__main__':
     out, view, w, spp = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]); build(view, w, spp); print(view, round(bl.render(out), 1), 's', flush=True)
