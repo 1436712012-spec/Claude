@@ -1,6 +1,6 @@
 """渲染成片：python3 make.py V|H 输出.mp4 [--film show] [--fps 30] [--scale 1] [--audio score.wav] [--from 0] [--to 69.6] [--crf 17]
 
---film show 是《最长的一夜》，--film apart 是《六句话，一句是假的》。
+--film show 是《最长的一夜》，apart 是《六句话，一句是假的》，undo 是《删不掉的灯》。
 把时间切成许多小段，4 个进程各自渲染并写成近无损的中间文件，最后拼接、压缩、配上声音。
 只改了几秒时不必整片重来：--patch 旧片.mp4 --ranges 31.5-42.9,47-51，只重渲这几段，在关键帧处替换，其余画面和声音原样保留。
 """
@@ -94,7 +94,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("orient", choices="VH")
     ap.add_argument("out")
-    ap.add_argument("--film", default="show", choices=("show", "apart"))
+    ap.add_argument("--film", default="show", choices=("show", "apart", "undo"))
     ap.add_argument("--fps", type=int, default=30)
     ap.add_argument("--scale", type=float, default=1.0)
     ap.add_argument("--audio")

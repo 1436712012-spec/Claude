@@ -644,7 +644,7 @@ def put(E, s, name, size, x, y, t, t0, t1, col=NIGHT, align="l", sp=None, cps=15
     if align != "l":
         w = text_w(s, name, size, sp)
         x = x - w / 2 if align == "c" else x - w
-    n = len(s)
+    lag = 0.12 if out > 0.13 else 0.0      # 退场很快时就不逐字错开了
     for i, ch in enumerate(s):
         a, tm, adv, pad, base = glyph(ch, name, size)
         if ch != " ":
@@ -652,7 +652,7 @@ def put(E, s, name, size, x, y, t, t0, t1, col=NIGHT, align="l", sp=None, cps=15
             if p > 0:
                 o = op
                 if t > t1:
-                    o *= 1 - float(sm(0, 1, (t - t1 - 0.12 * ((i * 7919) % 5) / 5) / (out - 0.12)))
+                    o *= 1 - float(sm(0, 1, (t - t1 - lag * ((i * 7919) % 5) / 5) / (out - lag)))
                 if o > 0:
                     E.glyph(a, tm, round(x - pad), round(y - base), min(1.0, p), o, col, hot * max(0.0, 1 - p * 0.55))
         x += adv + sp

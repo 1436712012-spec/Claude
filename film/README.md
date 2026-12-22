@@ -1,6 +1,6 @@
 # 影片源码
 
-两支片子共用一根线、一个渲染器和一套合成乐器。画面和声音全部由代码算出，没有视频模型、图片素材或采样音色。
+三支片子共用一根线、一个渲染器和一套合成乐器。画面和声音全部由代码算出，没有视频模型、图片素材或采样音色。
 
 ## 《最长的一夜》
 
@@ -30,6 +30,15 @@
 
 画面里报出的数字都和代码对得上：控制点和代码页由 `line.py` 的函数源码现场解析，昼长逐日计算，星空按北京 2026 年 12 月 24 日零点计算。
 
+## 《删不掉的灯》
+
+24 秒，把一幅画一样一样删光，剩下一盏灯怎么也删不掉，因为第一个被删掉的“路人”还没到家。
+
+| 文件 | 作用 |
+|---|---|
+| `undo.py` | 编排：每拍删掉一样、灯自己亮回来、删除失败的弹框、骑手近景和回家的大全景；到家后灯自己关上，发问时再亮，接回第一帧 |
+| `undo_music.py` | 配乐：画面里每样东西是一件乐器，删哪样停哪件；骑手是主旋律，到家才唱完 |
+
 ## 生成
 
 需要 g++、ffmpeg、Python 3.11 以上，以及 numpy、scipy、numba、pillow；字体为霞鹜文楷和思源宋体。
@@ -43,6 +52,9 @@ python3 cover.py ../out/covers                                         # 两支�
 python3 apart_music.py apart.wav
 python3 make.py V ../out/liu-ju-hua-shu.mp4 --film apart --audio apart.wav
 python3 make.py H ../out/liu-ju-hua-heng.mp4 --film apart --audio apart.wav
+
+python3 undo_music.py undo.wav
+python3 make.py V ../out/shanbudiao-shu.mp4 --film undo --audio undo.wav          # 竖版，4 核约 4 分钟
 ```
 
 只改了某几秒：
