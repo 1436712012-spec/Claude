@@ -89,6 +89,18 @@ def _replay():
 NOTES, REPLAY = _notes(), _replay()
 
 
+def clock(t):
+    """第六句以后的星空和云从片尾倒着算钟点：放到最后一帧，正好接回开头那片天。"""
+    return t - TOTAL if t >= T6 else t
+
+
+def shape(t):
+    """线上人物的动作。最后几秒慢慢对回开头那一刻的姿势，循环时不会抖一下。"""
+    w = float(sm(TOTAL - 3.6, TOTAL, t))
+    p = SH.deform(52 + t)
+    return p if w <= 0 else p * (1 - w) + SH.deform(52 + t - TOTAL) * w
+
+
 def day_len(t):
     """昼长曲线上走到第几天（浮点）。"""
     b = int(np.argmin(SH._raw))
@@ -193,7 +205,7 @@ class Night(SH.Sky):
         self.name = {k: int(np.argmax(self.raw @ u(*map(math.radians, q)))) for k, q in STAR.items()}
 
     def rot(self, t):
-        jd = (self.t0 + timedelta(minutes=(t - 24.0) * 0.5)).timestamp() / 86400 + 2440587.5
+        jd = (self.t0 + timedelta(minutes=(clock(t) - 24.0) * 0.5)).timestamp() / 86400 + 2440587.5
         a, la = math.radians((280.46061837 + 360.98564736629 * (jd - 2451545.0) + 116.40) % 360), math.radians(39.90)
         c, s = math.cos(a), math.sin(a)
         up = np.array([math.cos(la) * c, math.cos(la) * s, math.sin(la)])
@@ -275,6 +287,7 @@ FLAKES = keyed([(8.4, 0), (10.8, 2600), (19.2, 2600), (20.6, 0), (29.4, 0), (31.
 _wt = np.arange(0, TOTAL + 0.02, 0.01)
 _wv = np.array([-0.14 - 1.0 * float(bump(10.2, 11.6, 18.6, 20.0, q)) for q in _wt])
 _wx = np.r_[0, np.cumsum(_wv[1:] * 0.01)]
+FLICK = (1, 1, .15, .9, 1, 1, 1, .2, .1, 1, .3, 1, 1, 1, 1, 1, .7, .15, 1, 1, 1, 1, 1, 1, .25, 1, 1, 1, 1, 1, 1, .6, .2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, .4, 1)
 LAYERS = [("雪", "{flakes} 片"), ("地面", "每个像素现算"), ("城市", "28 栋楼 397 盏灯"), ("星空", "5044 颗星"), ("天空", "6 种颜色"), ("光", "7 层模糊"), ("线", "84 个点")]
 
 
@@ -320,10 +333,12 @@ def spin(t, th0):
 LAYOUT = {
     True: dict(ring=(540, 905, 104), spool=(560, 1010, 104), rider=(5.33, 415, 1310, 640), drop=700, valley=(16.468, 250, 1250, 540), home=(19.44, 444, 1310, 540),
                wheel=(540, 1060, 236), keys=(40, 116, 60, 91), hdr=(92, 285), big=(92, 405, 62, 90), sub=(94, 468, 36), pan=7.5, sky=(540, 1150),
-               read=(92, 712), layer=(988, 584, 52, "r"), code=(92, 548, 20, 26, 90), tag=(540, 1730)),
+               read=(92, 712), layer=(988, 584, 52, "r"), code=(92, 548, 20, 26, 90), tag=(540, 1730),
+               roll=(38, ((141, 250), (575, 250), (141, 318), (575, 318), (141, 386), (575, 386)))),
     False: dict(ring=(960, 556, 97), spool=(740, 570, 97), rider=(5.33, 400, 850, 800), drop=380, valley=(16.468, 300, 850, 662), home=(19.44, 398, 832, 700),
-                wheel=(720, 838, 222), keys=(118, 120, 60, 89), hdr=(118, 218), big=(1322, 392, 56, 80), sub=(1324, 540, 34), pan=6, sky=(720, 860),
-                read=(1322, 712), layer=(1322, 640, 46, "l"), code=(118, 296, 17, 18.6, 132), tag=(720, 1000)),
+                wheel=(720, 838, 222), keys=(118, 120, 60, 89), hdr=(118, 218), big=(1322, 392, 56, 80), sub=(1324, 540, 34), pan=6, sky=(720, 800),
+                read=(1322, 732), layer=(1322, 640, 46, "l"), code=(118, 296, 17, 18.6, 132), tag=(720, 1000),
+                roll=(36, ((1435, 300), (1435, 520), (1435, 740), (140, 950), (140, 800), (140, 300)))),
 }
 
 
@@ -353,19 +368,27 @@ class Film:
     def drop(self, t):
         return self.L["drop"] * self.s * float(sm5(T3, T3 + 1.8, t) - sm5(T4, T4 + 1.7, t))
 
-    def flat(self, t):
-        """平地镜头：(cx, cy, cz, f, px, py, 地面线)。"""
-        L = self.L
-        if t < 24.0:
-            cx, k, yg, px = L["rider"]
-        else:
-            e = float(sm5(T5, T_FULL, t))
-            a, b = L["valley"], L["home"]
-            cx, yg, px = (p + (q - p) * e for p, q in ((a[0], b[0]), (a[2], b[2]), (a[3], b[3])))
-            k = math.exp(math.log(a[1]) + (math.log(b[1]) - math.log(a[1])) * e)
+    def cam(self, t, cx, k, yg, px):
         s = self.s
         k, yg, px = k * s, yg * s + self.drop(t), px * s
         return cx, 0.30, self.f / k, self.f, px, yg - k * 0.30, yg
+
+    def flat(self, t):
+        """平地镜头：(cx, cy, cz, f, px, py, 地面线)。骑手到山谷是在镜头朝天、地面出画时换的机位。"""
+        L = self.L
+        if t < 24.0:
+            return self.cam(t, *L["rider"])
+        e = float(sm5(T5, T_FULL, t))
+        a, b = L["valley"], L["home"]
+        cx, yg, px = (p + (q - p) * e for p, q in ((a[0], b[0]), (a[2], b[2]), (a[3], b[3])))
+        return self.cam(t, cx, math.exp(math.log(a[1]) + (math.log(b[1]) - math.log(a[1])) * e), yg, px)
+
+    def horizon(self, t):
+        """星空的地平线。换机位时星星不能跟着跳，等镜头落回地面的路上再慢慢对上。"""
+        if not T3 < t < T4 + 1.7:
+            return self.flat(t)[5]
+        a, b = (self.cam(t, *self.L[k])[5] for k in ("rider", "valley"))
+        return a + (b - a) * float(sm5(T4, T4 + 1.7, t))
 
     def ring(self, t):
         """卷起来的镜头：返回 (镜头, 曲率)。"""
@@ -412,13 +435,13 @@ class Film:
                 p[f"c{q}{n}"] = v
         p.update(k0=kap[0], k1=kap[1], rot0=rot[0], rot1=rot[1], tip0=1e6, tip1=1e6)
         k, kp = c[3] / c[2], kap[2]
-        low = H * (0.93 if self.v else 0.97)
+        low = H * 1.05                 # 圆环那几幕，天边在画面外
         g = max(1e-4, c[1] + 0.5 * kp * (c[1] ** 2 + c[2] ** 2))
-        base = c[5] + c[3] * math.tan(min(1.2, math.sqrt(2 * g * kp) if kp > 0 else 0))
+        base = c[5] + c[3] * math.tan(min(1.2, math.sqrt(2 * g * kp))) if kp > 0 else self.horizon(t)
         u = float(sm(0.0, KMAX, kp))
         if t < T_PULL1 + 2:
             u = 1 - float(sm(T_PULL1 - 0.6, T_PULL1 + 1.4, t))
-            base = c[5] if kp == 0 else self.flat(t)[5]
+            base = self.horizon(t)
         hy = min(base * (1 - u) + low * u if u < 1 else low, H * 1.6)
         q = look(t)
         w = strip(4, t)
@@ -427,7 +450,7 @@ class Film:
             p[f"s{i}r"], p[f"s{i}g"], p[f"s{i}b"] = q[3 * i:3 * i + 3] * w
         gl, cl, am = q[12:16], q[16:20], q[20:23]
         p.update(gx=W * (0.66 if kp == 0 else 0.5), gy=hy, gw=W * (0.55 if self.v else 0.36), gh=H * 0.085, gr=gl[0] * gl[3] * w, gg=gl[1] * gl[3] * w, gb=gl[2] * gl[3] * w)
-        p.update(cloud=cl[3] * w, clr=cl[0], clg=cl[1], clb=cl[2], cloudt=t * 0.09)
+        p.update(cloud=cl[3] * w, clr=cl[0], clg=cl[1], clb=cl[2], cloudt=clock(t) * 0.09)
         p.update(ambr=am[0], ambg=am[1], ambb=am[2], icer=0.010, iceg=0.020, iceb=0.036)
         fl = 1 - float(sm(0.02, 0.13, kp))
         p.update(refl=0.90 * fl, rough=0.0085, shore=1 - 0.7 * float(sm(0.02, 0.2, kp)), ground=1.0)
@@ -453,8 +476,12 @@ class Film:
 
     def glowline(self, t):
         """画完的线自己也在呼吸：明暗沿着线慢慢流动，圆环上还有几点光绕着跑。"""
-        I = 1.02 * (1 + 0.16 * np.sin(ARC * 1.7 + t * 1.3) * np.sin(ARC * 0.53 - t * 0.7) + 0.05 * np.sin(ARC * 2.9 + t * 7.0))
-        T = 0.20 + 0.10 * np.sin(ARC * 0.9 + t * 0.7)
+        w = float(sm(TOTAL - 3.6, TOTAL, t))
+        I, T = 0.0, 0.0
+        for q, k in ((t, 1 - w), (t - TOTAL, w)):
+            if k > 0:
+                I = I + k * 1.02 * (1 + 0.16 * np.sin(ARC * 1.7 + q * 1.3) * np.sin(ARC * 0.53 - q * 0.7) + 0.05 * np.sin(ARC * 2.9 + q * 7.0))
+                T = T + k * (0.20 + 0.10 * np.sin(ARC * 0.9 + q * 0.7))
         if t < T_PULL1 or t > T6:
             for k in range(6):                      # 十五秒绕一圈，首尾循环接得上
                 g = np.exp(-(((ARC - (t / 15 + k / 6) % 1 * LEN) + LEN / 2) % LEN - LEN / 2) ** 2 / 0.7)
@@ -463,7 +490,7 @@ class Film:
 
     def body(self, t):
         st = np.empty((N, 6), np.float32)
-        st[:, :3] = SH.deform(52 + t)
+        st[:, :3] = shape(t)
         st[:, 3], st[:, 4] = self.glowline(t)
         st[:, 5] = WID
         return st
@@ -492,11 +519,9 @@ class Film:
         if op <= 0.003:
             return
         E, C, W = self.E, self.city, self.W
+        if T3 < t < 29.4:                 # 天边的楼也不跟着换机位
+            c = self.cam(t, *self.L["rider"])
         cx, cy, cz, f, px, py, yg = c
-        if T3 + 1.8 < t < 29.4:           # 镜头朝天的时候画外换了机位，天边的楼不跟着跳
-            r = self.L["rider"]
-            cx, cz, px = r[0], f / (r[1] * self.s), r[3] * self.s
-            py = yg - r[1] * self.s * 0.30
         b = C.b
         q = f / (cz - b[:, 3])
         o = np.empty((len(b), 6), np.float32)
@@ -516,7 +541,7 @@ class Film:
     def _targets(self):
         """给每个音挑一颗亮星，给每一天挑一颗星。左右次序不变，飞的时候不打结。"""
         s, S = self.s, self.sky
-        y = lambda t: self.flat(t)[5]
+        y = self.horizon
         X, Y, Z, al = S.place(22.0, self.L["sky"][0] * s, y(22.0), self.L["sky"][1] * s)
         lo = 520 * s if self.v else 120 * s
         ok = (Z > 0) & (al > 0.12) & (X > 40 * s) & (X < self.W - 40 * s if self.v else X < 1290 * s) & (Y > lo)
@@ -536,7 +561,8 @@ class Film:
         self.land = np.round((T_LAND + 1.35 * np.arange(len(NOTES)) / (len(NOTES) - 1)) / 0.075) * 0.075
         X, Y, Z, al = S.place(T4, self.L["sky"][0] * s, y(T4), self.L["sky"][1] * s)
         ok = np.flatnonzero((Z > 0) & (al > 0.02) & (X > 0) & (X < self.W) & (Y > 0) & (Y < self.H))
-        ok = ok[np.argsort(S.mag[ok])][:len(SH._raw)]
+        below = Y[ok] > self.H * (0.66 if self.v else 0.78)
+        ok = ok[np.lexsort((S.mag[ok], below))][:len(SH._raw)]          # 先挑曲线上方的亮星，都往下落才好看
         assert len(ok) == len(SH._raw), len(ok)
         self.day = ok[np.argsort(X[ok])]                      # 第 d 天 → 第几颗星
         n = len(self.day)
@@ -552,8 +578,8 @@ class Film:
         if t < T_PEN0 or t > T_LAND + 3.2:
             return
         rows = []
-        p = SH.deform(52 + t)
-        sky = [S.place(q, self.L["sky"][0] * s, self.flat(q)[5], self.L["sky"][1] * s) for q in (t0, t1)] if t > T3 else None
+        p = shape(t)
+        sky = [S.place(q, self.L["sky"][0] * s, self.horizon(q), self.L["sky"][1] * s) for q in (t0, t1)] if t > T3 else None
         for n, (tn, m, j, v) in enumerate(NOTES):
             if t < tn:
                 continue
@@ -627,11 +653,10 @@ class Film:
             return
         pos = []
         for tt in (t0, t1):
-            X, Y, _, _ = S.place(tt, self.L["sky"][0] * s, self.flat(tt)[5], self.L["sky"][1] * s)
             x1, y1 = self.px(self.flat(tt), self.dayx, self.dayh)
             u = np.clip((tt - self.fall0) / (self.fall1 - self.fall0), 0, 1)
             e, g = u * u * (3 - 2 * u), u ** 2.4
-            x0, y0 = S.place(T4, self.L["sky"][0] * s, self.flat(T4)[5], self.L["sky"][1] * s)[:2]
+            x0, y0 = S.place(T4, self.L["sky"][0] * s, self.horizon(T4), self.L["sky"][1] * s)[:2]
             pos.append((x0[self.day] * (1 - e) + x1 * e, y0[self.day] * (1 - g) + y1 * g))
         (xa, ya), (xb, yb) = pos
         fly = t < self.fall1
@@ -699,6 +724,35 @@ class Film:
         x, y, z, lh, cols = self.L["code"]
         s = self.s
         self.code = [((x + col * z / 2) * s, (y + row * lh) * s, w, k) for row, col, w, k in listing(cols)]
+        self.tags = self._tags(int(z * s))
+
+    def _tags(self, z):
+        """给控制点的坐标找落脚处：互不遮挡，也不压住别的点。返回 {第几个点: 偏移}，排不下的等起飞时再现身。
+
+        每个点有八个候选位置。每次挑冲突最少的一个放下，再划掉和它冲突的，剩下的接着挑。
+        """
+        s, f = self.s, SH.font("code", z)
+        X, Y = self.px(self.flat(T_NUM), CTRL[:, 0], CTRL[:, 1])
+        spots, own = [], []
+        for w, k in ((w, k) for _, _, w, k in self.code if k is not None):
+            tw = f.getlength(w)
+            for dx in (11 * s, -tw - 11 * s):
+                for dy in (-0.30 * z, 1.05 * z, -1.55 * z, 0.38 * z):
+                    x, y = X[k] + dx, Y[k] + dy
+                    b = (x - 0.3 * z, y - 0.95 * z, x + tw + 0.3 * z, y + 0.30 * z)
+                    hit = (X > b[0]) & (X < b[2]) & (Y > b[1]) & (Y < b[3])
+                    if b[0] > 24 * s and b[2] < self.W - 24 * s and not hit.any():
+                        spots.append((*b, dx, dy))
+                        own.append(k)
+        B, own = np.array(spots), np.array(own)
+        M = (B[:, None, 0] < B[None, :, 2]) & (B[:, None, 2] > B[None, :, 0]) & (B[:, None, 1] < B[None, :, 3]) & (B[:, None, 3] > B[None, :, 1])
+        M |= own[:, None] == own[None]
+        out, free = {}, np.ones(len(B), bool)
+        while free.any():
+            i = int(np.argmin(np.where(free, (M & free).sum(1), 1 << 30)))
+            out[int(own[i])] = B[i, 4:]
+            free &= ~M[i]
+        return out
 
     def points(self, t):
         """控制点亮起，报出坐标，再飞回源代码里自己的位置。"""
@@ -729,9 +783,10 @@ class Film:
                 if t < a:
                     continue
                 u = float(sm5(T_FLY + 0.12 * k / n, T_FLY + 0.42 + 0.12 * k / n, t))
-                x0, y0 = X[k] + 8 * s, Y[k] - 7 * s
+                dx, dy = self.tags.get(k, (8 * s, -7 * s))
+                x0, y0 = X[k] + dx, Y[k] + dy
                 x, y = x0 + (x - x0) * u, y0 + (y - y0) * u
-                op, col = min(1.0, (t - a) / 0.08) * away, tuple(np.array(NIGHT) * (0.75 + 1.2 * math.exp(-(t - a) / 0.12) + 0.7 * math.sin(math.pi * u)))
+                op, col = (min(1.0, (t - a) / 0.08) if k in self.tags else float(sm(0.35, 0.85, u))) * away, tuple(np.array(NIGHT) * (0.75 + 1.2 * math.exp(-(t - a) / 0.12) + 0.7 * math.sin(math.pi * u)))
             if op > 0.003:
                 self.still(w, "code", z, x, y, col, op)
 
@@ -785,18 +840,21 @@ class Film:
             n = min(5, int(np.searchsorted([T2, T3, T4, T5, T6], t, "right")))
             hx, hy = L["hdr"][0] * s, L["hdr"][1] * s
             x1 = self.still(str(n + 1), "num", int(92 * s), hx - 3 * s, hy, NIGHT, op) + 22 * s
-            self.still("六句话，一句是假的", "kai", int(28 * s), x1, hy - 40 * s, DIM, op)
+            self.still("六句话，一句是假的", "kai", int(36 * s), x1, hy - 36 * s, DIM, op)
             rows = []
             for i in range(6):
                 on = i <= n
                 pop = 5 * math.exp(-(t - (T1, T2, T3, T4, T5, T6)[i]) / 0.15) if on and t > (T1, T2, T3, T4, T5, T6)[i] else 0
-                rows.append(self.dot(x1 + (7 + 25 * i) * s, hy - 10 * s, r=3.6, I=((1.5 if i == n else 0.7) if on else 0.10) * op + pop, col=(1, .70, .36) if on else (.7, .8, 1.0)))
+                if i == 5 and on:              # 第六颗接触不良，和它走调的提示音是一回事
+                    pop *= FLICK[int((t - T6) * 15) % len(FLICK)]
+                    op6 = op * (FLICK[int((t - T6) * 15) % len(FLICK)] if t < T6 + 3.0 else 1)
+                rows.append(self.dot(x1 + (8 + 33 * i) * s, hy - 8 * s, r=4.6, I=((1.5 if i == n else 0.7) if on else 0.10) * (op6 if i == 5 and on else op) + pop, col=(1, .70, .36) if on else (.7, .8, 1.0)))
             E.stars(np.array(rows, np.float32))
         # 开头标明制作方式
         cr = self.W - (92 if self.v else 118) * s
         for t0, t1, lead in ((0, T1 - 0.2, 1), (T_BACK, 999, 0)):
-            put(E, "本片由 AI 编写代码生成", "kail", int(25 * s), cr, hy0(L) * s, t + lead, t0, t1, DIM, align="r", hot=0, cps=60)
-            put(E, "无视频模型 · 无图片素材", "kail", int(25 * s), cr, (hy0(L) + 36) * s, t + lead, t0, t1, DIM, align="r", hot=0, cps=60)
+            for i, w in enumerate(("本片由 AI 编写代码生成", "无视频模型 · 无图片素材")):
+                put(E, w, "kail", int(31 * s), cr, (hy0(L) + 44 * i) * s, t + lead, t0, t1, DIM, align="r", hot=0, cps=60)
 
     def center(self, t):
         """圆环中间的字：开场、揭晓、六个人、最后一问。"""
@@ -808,18 +866,18 @@ class Film:
         c = lambda a, f, z, y, t0, t1, col=NIGHT, **k: put(E, a, f, int(z * s), rx, ry + y * s, t, t0, t1, col, align="c", **k)
         # 第一帧就要亮着：片尾先把它点亮，循环回来接着亮
         lead = 1.0 if t < T1 else 0.0
-        for t0, t1 in ((-1.0, 1.05), (T_BACK, 999)):
-            put(E, "我是 AI。", "kaib", int(92 * s), rx, ry + 18 * s, t, t0, t1, align="c", cps=14, hot=5 if not lead else 0)
-            put(E, "Claude Opus 5.6", "kai", int(31 * s), rx, ry + 76 * s, t, t0, t1, DIM, align="c", cps=60, hot=0)
+        for t0, t1 in ((-1.0, 1.05), (T_BACK - 0.15, 999)):
+            put(E, "我是 AI。", "kaib", int(92 * s), rx, ry + 18 * s, t, t0, t1, align="c", cps=24, hot=3 if not lead else 0, out=0.25)
+            put(E, "Claude Opus 5.6", "kai", int(31 * s), rx, ry + 76 * s, t, t0, t1, DIM, align="c", cps=60, hot=0, out=0.25)
         c("下面六句话，", "kaib", 66, -20, 1.25, T1 - 0.25, cps=17)
         c("有一句是假的。", "kaib", 66, 70, 1.80, T1 - 0.25, AMBER, cps=17)
-        c("假的是第六句。", "kaib", 68, 24, T7 + 0.05, T_MADE - 0.25, cps=12)
-        c("他们是我编的。", "kaib", 68, 24, T_MADE + 0.05, T_MET - 0.25, cps=12)
-        c("可你一定见过", "kaib", 58, 22, T_MET + 0.05, T_WHO - 0.12, cps=14)
+        c("假的是第六句。", "kaib", 68, 24, T7 + 0.05, T_MADE - 0.25, cps=12, out=0.30)
+        c("他们是我编的。", "kaib", 68, 24, T_MADE + 0.05, T_MET - 0.25, cps=12, out=0.30)
+        c("可你一定见过", "kaib", 58, 22, T_MET + 0.05, T_WHO - 0.24, cps=14, out=0.26)
         for i, (nm, *_) in enumerate(PEOPLE):
             a = T_WHO + BEAT * i
-            c(nm, "kaib", 58, 22, a + 0.01, a + BEAT - 0.10 if i < 5 else T_ASK - 0.15, cps=120, dur=0.12, out=0.15, hot=4)
-        c("你是哪一个？", "kaib", 76, 26, T_ASK + 0.08, T_BACK - 0.35, cps=9, hot=5)
+            c(nm, "kaib", 58, 22, a + 0.01, a + BEAT - 0.13 if i < 5 else T_ASK - 0.15, cps=120, dur=0.12, out=0.15, hot=4)
+        c("你是哪一个？", "kaib", 76, 26, T_ASK + 0.08, T_BACK - 0.50, cps=9, hot=5)
 
     # ------------------------------------------------ 圆环
     def draw_ring(self, t, t0, t1):
@@ -857,7 +915,7 @@ class Film:
                 E_l = []
         E.begin(p, np.ascontiguousarray(st), STEP, E_l)
         E.sky()
-        hz = [self.flat(q)[5] for q in (t0, t1)] if t < T6 else [self.flat(T6 - 0.01)[5]] * 2
+        hz = [self.horizon(q if t < T6 else 0.0) for q in (t0, t1)]
         self.heavens(t0, t1, t, hz[0], hz[1], float(STARS(t)), float(MILKY(t)), True)
         if t >= T6 and k < KMAX * 0.5:
             self.skyline(T6 - 0.01, self.flat(T6 - 0.01), p, 1 - float(sm(0.0, KMAX * 0.35, k)))
@@ -876,6 +934,8 @@ class Film:
             self.thread(t0, t1, t, p, c)
         if t > T_ASK - 0.1:
             self.numbers(t, c, r)
+        if t > T_WHO:
+            self.roll(t)
         self.center(t)
         self.titles(t)
         return E.finish()
@@ -883,7 +943,7 @@ class Film:
     def pull_point(self, t):
         """抽线点在屏幕上的位置。"""
         c, k = self.ring(min(t, T_PULL1))
-        q = SH.deform(52 + t)[min(N - 1, int(pulled(t) / STEP))]
+        q = shape(t)[min(N - 1, int(pulled(t) / STEP))]
         return self.px(c, *self.bend(q[0], q[1], k, spin(t, self.th0)))
 
     def thread(self, t0, t1, t, p, c):
@@ -922,8 +982,22 @@ class Film:
         for i, (*_, q) in enumerate(PEOPLE):
             x, y = self.px(c, *self.bend(q, -0.46, KMAX, r))
             ta = T_ASK + 0.25 + 0.09 * i
-            E.shade(x, y, 40 * s, 40 * s, 0.82 * float(bump(ta - 0.1, ta + 0.2, T_BACK - 0.3, T_BACK, t)))
-            put(E, str(i + 1), "kaib", int(62 * s), x, y + 21 * s, t, ta, T_BACK - 0.35, AMBER, align="c", hot=8)
+            E.shade(x, y, 40 * s, 40 * s, 0.82 * float(bump(ta - 0.1, ta + 0.2, T_BACK - 0.45, T_BACK - 0.1, t)))
+            put(E, str(i + 1), "kaib", int(62 * s), x, y + 21 * s, t, ta, T_BACK - 0.50, AMBER, align="c", hot=8)
+
+    def roll(self, t):
+        """每个人亮过以后留在名单里：先是一颗珠子，提问时珠子变成号码。"""
+        E, s = self.E, self.s
+        z, at = self.L["roll"]
+        rows = []
+        for i, (nm, *_) in enumerate(PEOPLE):
+            (x, y), a, b = at[i], T_WHO + BEAT * i + 0.06, T_ASK + 0.25 + 0.09 * i
+            if a < t < b + 0.2:
+                rows.append(self.dot((x + 0.32 * z) * s, (y - 0.34 * z) * s, r=4.6, I=(0.9 + 5 * math.exp(-(t - a) / 0.15)) * (1 - float(sm(b - 0.02, b + 0.12, t))), col=(1, .70, .36)))
+            put(E, nm, "kai", int(z * s), (x + 1.15 * z) * s, y * s, t, a, T_BACK - 0.50, cps=60, hot=4)
+            put(E, str(i + 1), "kaib", int(1.18 * z * s), (x + 0.32 * z) * s, (y + 0.05 * z) * s, t, b, T_BACK - 0.50, AMBER, align="c", hot=8)
+        if rows:
+            E.stars(np.array(rows, np.float32))
 
     # ------------------------------------------------ 平地
     def string(self, t, ph=0.0):
@@ -946,6 +1020,8 @@ class Film:
         P = np.zeros((n, 6), np.float32)
         P[:, 0], P[:, 1] = c[0] + (X - c[4]) / k, c[1] - (Y - c[5]) / k
         P[:, 3], P[:, 4], P[:, 5] = 0.95 + 2.2 * math.exp(-max(0, t - T_TAUT) / 0.4) * (t >= T_TAUT), 0.30, 1.0
+        if t < T_TAUT:                                  # 甩开的线尾越往后越淡，扫出来的扇面才不会有硬边
+            P[:, 3] *= 1 - (1 - e) * np.clip(u, 0, 1) ** 1.5
         return P
 
     def ride(self, t):
@@ -955,7 +1031,7 @@ class Film:
         a = rider_arc(t)
         j0, j1 = min(N - 1, int(a / STEP) + 1), IDX["student"]
         st = self.body(t)[j0:j1 + 1]
-        raw = SH.deform(52 + t)
+        raw = shape(t)
         g = np.clip((a - ARC[j0 - 1]) / STEP, 0, 1)
         P0 = raw[j0 - 1, :2] * (1 - g) + raw[j0, :2] * g
         d = ARC[j0:j1 + 1] - a
@@ -973,7 +1049,7 @@ class Film:
         R[:, 0] = np.linspace(PTS[j1, 0], xr, n1)
         R[:, 3], R[:, 4], R[:, 5] = 0.80, 0.24, 1.0
         out = np.concatenate([L, st, R])
-        out[:, 3] *= 1 - 0.7 * float(sm(T3, T3 + 1.4, t))
+        out[:, 3] *= 1 - 0.55 * float(sm(T3, T3 + 0.8, t)) - 0.45 * float(sm(T3 + 0.7, T3 + 1.85, t))
         return np.ascontiguousarray(out), P0
 
     def trace(self, t):
@@ -986,6 +1062,9 @@ class Film:
         st[:, 3] *= 1 + (2.4 * np.exp(-d / 0.5) + 0.5 * np.exp(-d / 2.5)) * run
         st[:, 4] += 0.7 * np.exp(-d / 0.9) * run
         st[:, 3] *= 1 - float(sm(T_DOTS, T_DOTS + 0.45, t))
+        e, h = float(sm(T5 + 0.6, T_FULL, t)), ARC[IDX["home"]]          # 房子之前的那道坡淡出，留下的线全归那 84 个点管
+        if e > 0:
+            st[:, 3] *= 1 - e * (1 - sm(h - 0.5, h + 0.1, ARC[i0:max(j, i0 + 2)]))
         return np.ascontiguousarray(st), st[-1, :2].copy()
 
     def draw_flat(self, t, t0, t1):
@@ -1019,7 +1098,7 @@ class Film:
             hide[self.star] = sm(self.land - 0.05, self.land + 0.10, t)
         if t >= T4:
             hide[self.day] *= t < self.fall0
-        self.heavens(t0, t1, t, a[5], b[5], float(STARS(t)) * strip(3, t), float(MILKY(t)) * strip(3, t), False, hide, self.big if T3 < t < T4 + 2.5 else None)
+        self.heavens(t0, t1, t, self.horizon(t0), self.horizon(t1), float(STARS(t)) * strip(3, t), float(MILKY(t)) * strip(3, t), False, hide, self.big if T3 < t < T4 + 2.5 else None)
         self.skyline(t, c, p, float(CITY(t)))
         if p["ground"] > 0:
             E.ground()
@@ -1049,7 +1128,7 @@ class Film:
         E.begin(dict(p, refl=0), mid, STEP, lights)
         if p["flakes"] >= 1 and p["flakegain"] > 0:
             E.snow()
-        self.names(t, c[5])
+        self.names(t, self.horizon(t))
         self.calendar(t, c)
         if T_STRIP <= t < T6:
             self.layers(t)

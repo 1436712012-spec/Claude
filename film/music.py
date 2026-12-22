@@ -27,8 +27,8 @@ TAIL = 28 * BAR + 2 * BEAT       # 68.4：片尾最后一次心跳
 
 
 class Bus:
-    def __init__(self):
-        self.a = np.zeros((N + SR * 8, 2))
+    def __init__(self, n=N):
+        self.a = np.zeros((n + SR * 8, 2))
 
     def add(self, x, t, g=1.0, pan=0.0):
         i = int(round(t * SR))
@@ -144,6 +144,31 @@ def strings(m, t0, t1, amp, att=0.9, rel=1.4, bright=1.0, seed=0):
     return out * (e * amp * 0.085)[:, None]
 
 
+def bowed(t, m, vd, ex, calm, r):
+    """不断的那根线的声音。t、m、vd：控制率上的时间、音高、揉弦深度；ex、calm：逐采样的力度与松动程度。"""
+    n = len(ex)
+    tt = np.arange(n) / SR
+
+    def drift(rate, seed):
+        g = np.random.default_rng(seed).standard_normal(int(n / SR * rate) + 4)
+        return PchipInterpolator(np.arange(len(g)) / rate, g)(tt)
+    pit = np.interp(tt, t, m) + (.030 * drift(2.3, 1) + .012 * drift(9, 2)) * calm + np.interp(tt, t, vd) * np.sin(2 * np.pi * np.cumsum(5.3 + 0.35 * np.sin(tt * 0.7)) / SR)
+    f = hz(pit)
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    # 音色：正弦里慢慢长出琴弓的泛音；越用力越亮
+    x = np.zeros(n)
+    br = np.clip(ex, 0.2, 1.0)
+    for k in range(1, 19):
+        roll = np.exp(-(k - 1) * (0.95 - 0.52 * br))
+        aa = np.clip((11000 - k * f) / 3000, 0, 1)
+        body = 1 + 0.9 * np.exp(-((k * f - 520) / 190) ** 2) + 0.75 * np.exp(-((k * f - 1250) / 330) ** 2) + 0.55 * np.exp(-((k * f - 2900) / 620) ** 2)
+        x += np.sin(k * ph + 0.35 * k) * roll * aa * body
+    nz = filt(r.standard_normal(n), 1400, 6500) * (0.013 + 0.010 * np.sin(ph))
+    x = (x * 0.17 + nz * 1.6) * ex * (1 + 0.035 * np.sin(2 * np.pi * 4.9 * tt + 1.0) + .055 * drift(4.5, 3) * calm)
+    dl = lambda s: np.concatenate([np.zeros(s), x])[:n]
+    return np.stack([x + 0.25 * dl(311), x + 0.25 * dl(457)], 1) * 0.72
+
+
 def knock(f, dur, amp):
     """心跳的“咚”里能被手机听见的部分。"""
     n = int(dur * SR)
@@ -236,29 +261,11 @@ def the_line():
     vd[t < 4.6] = 0.045
     vd[(t > 56.6) & (t < 57.6)] = 0.0
     vd[t > 67.3] = np.interp(t[t > 67.3], [67.3, 68.6, 69.6], [0.12, 0.045, 0.045])
-    def drift(rate, seed):
-        g = np.random.default_rng(seed).standard_normal(int(SH.TOTAL * rate) + 4)
-        return PchipInterpolator(np.arange(len(g)) / rate, g)(TT)
     calm = np.interp(TT, [0, 4.8, 67.2, 69.0], [.5, 1, 1, .5])
-    pit = np.interp(TT, t, m) + (.030 * drift(2.3, 1) + .012 * drift(9, 2)) * calm + np.interp(TT, t, vd) * np.sin(2 * np.pi * np.cumsum(5.3 + 0.35 * np.sin(TT * 0.7)) / SR)
-    f = hz(pit)
-    ph = 2 * np.pi * np.cumsum(f) / SR
     ex = env_pts([(0, .46), (0.5, .60), (1.15, .50), (1.7, .66), (2.35, .50), (2.9, .70), (3.55, .54), (4.2, .72), (5.0, .55), (9.4, .62), (12.2, .80), (14.2, .55), (18.8, .55), (21.2, .74), (21.7, .50), (23.2, .78), (26.6, .55), (27.4, .34),
                   (27.8, .52), (30.6, .72), (31.8, .72), (35.0, .30), (36.0, .20), (37.2, .28), (40.6, .92), (42.6, .70), (44.8, .50), (46.8, .46), (51.6, .74), (55.6, 1.0), (56.55, .92), (56.95, .30),
                   (57.55, .30), (57.75, 2.0), (60.0, 1.6), (61.0, 1.15), (64.6, .70), (67.0, .55), (69.0, .46), (69.6, .46)], smooth=0.25)
-    # 音色：正弦里慢慢长出琴弓的泛音；越用力越亮
-    x = np.zeros(N)
-    br = np.clip(ex, 0.2, 1.0)
-    for k in range(1, 19):
-        roll = np.exp(-(k - 1) * (0.95 - 0.52 * br))
-        aa = np.clip((11000 - k * f) / 3000, 0, 1)
-        body = 1 + 0.9 * np.exp(-((k * f - 520) / 190) ** 2) + 0.75 * np.exp(-((k * f - 1250) / 330) ** 2) + 0.55 * np.exp(-((k * f - 2900) / 620) ** 2)
-        x += np.sin(k * ph + 0.35 * k) * roll * aa * body
-    nz = filt(rng.standard_normal(N), 1400, 6500) * (0.013 + 0.010 * np.sin(ph))
-    x = (x * 0.17 + nz * 1.6) * ex * (1 + 0.035 * np.sin(2 * np.pi * 4.9 * TT + 1.0) + .055 * drift(4.5, 3) * calm)
-    dl = lambda s: np.concatenate([np.zeros(s), x])[:N]
-    st = np.stack([x + 0.25 * dl(311), x + 0.25 * dl(457)], 1) * 0.72
-    voice_bus.a[:N] += st
+    voice_bus.a[:N] += bowed(t, m, vd, ex, calm, rng)
 
 
 # ---------------------------------------------------------------- 二、线自己弹琴
@@ -569,6 +576,21 @@ def tone(x):
     return np.fft.irfft(X * 10 ** (g / 20)[:, None], len(x), axis=0)
 
 
+def master(x):
+    """母带：音色、软饱和、响度对到 -14 LUFS、限幅，首尾各留 4 毫秒淡化。"""
+    mix = tone(filt(x, 26, None))
+    mix = np.tanh(mix * 1.15) / 1.15
+    L, _ = lufs(mix)
+    for _ in range(3):
+        y = limiter(mix * 10 ** ((-14.0 - L) / 20))
+        L -= (-14.0 - lufs(y)[0])
+    y = limiter(mix * 10 ** ((-14.0 - L) / 20))
+    fade = int(.004 * SR)
+    y[:fade] *= np.linspace(0, 1, fade)[:, None]
+    y[-fade:] *= np.linspace(1, 0, fade)[:, None]
+    return y
+
+
 def render():
     from multiprocessing import Pool
     S = {k: np.zeros((N + SR * 8, 2)) for k in BUSES}
@@ -589,17 +611,7 @@ def render():
     # 情绪曲线：前面抬一点，高潮不炸
     ride = env_pts([(0, 1.25), (4.8, 1.12), (31.8, 1.10), (35.4, 1.35), (37.2, 1.45), (40.0, 1.0), (55.2, .95), (57.55, .95), (57.60, .80), (60, .88), (64.8, 1.0), (67.2, 1.15), (69.6, 1.25)])[:, None]
     stems = {k: a * ride for k, a in stems.items()}
-    mix = tone(filt(sum(stems.values()), 26, None))
-    mix = np.tanh(mix * 1.15) / 1.15
-    L, _ = lufs(mix)
-    for _ in range(3):
-        y = limiter(mix * 10 ** ((-14.0 - L) / 20))
-        L -= (-14.0 - lufs(y)[0])
-    y = limiter(mix * 10 ** ((-14.0 - L) / 20))
-    fade = int(.004 * SR)
-    y[:fade] *= np.linspace(0, 1, fade)[:, None]
-    y[-fade:] *= np.linspace(1, 0, fade)[:, None]
-    return y, stems
+    return master(sum(stems.values())), stems
 
 
 if __name__ == "__main__":
