@@ -1,5 +1,6 @@
 """旁白生成：Kokoro-82M (Apache-2.0) 本地推理。每句单独出一条 24kHz wav，便于按时间线摆放。"""
 import sys, os, json, re
+from scipy import signal
 import numpy as np, onnxruntime as ort, soundfile as sf
 from kokoro_onnx.tokenizer import Tokenizer
 
@@ -34,6 +35,16 @@ CAST = {
     'nar':  {'lang': 'en-gb', 'mix': {'bf_emma': .62, 'af_heart': .38}},
     'une':  {'lang': 'en-us', 'mix': {'am_michael': .7, 'am_fenrir': .3}},
 }
+# 手调音标：英式读法，重音落在戏眼上
+PHON = {
+    'v01': "ðˈɪs ɪz ðə sˈʌn.", 'v02': "fɹɒm dˈɛnɛb, juː kˈanɒt sˈiː ɪt wɪð ðə nˈAkɪd ˈI.", 'v03': "ɪts lˈIt haz bˈiːn tɹˈavəlɪŋ fɔː tˈuː θˈWzənd jˈɪəz.",
+    'v04': "ɒn ðə nˈIt ɪt lˈɛft, ðə bɹˈItɪst θˈɪŋ ɒn ˈɜːθ wɒz ə ɡɹˈanəɹi, bˈɜːnɪŋ.", 'v05': "ðat lˈIt haz nˈQ Idˈɪə wiː wɜːɹ ˈɛvə bˈɔːn.", 'v06': "sˈɪks ˈɑːks. wˈʌn ənd ə hˈɑːf mˈɪljən pˈiːpᵊl.",
+    'v07': "ˈiːʧ ʃˈɪp, nˈAmd fɔːɹ ə flˈWə.", 'v08': "fˈIv əv ðɛm nˈɛvəɹ ˈɑːnsəd.", 'v09': "ðə kɹɪsˈanθəməm kˈAm dˈWn ɒn ə wˈɜːld ðat dɪd nɒt nˈQ ˌʌs.",
+    'v10': "ðat fˈɜːst wˈɪntə, wiː pʊt ˈWt ˈɛvɹi lˈIt, and sˈAvd ðə pˈWə fɔː ðə ʧˈɪldɹən.", 'v11': "ˈɛvɹi lˈIt bʌt wˈʌn.", 'v12': "ɪn kˈAs sˈʌmwʌn wɒz stˈɪl lˈʊkɪŋ.", 'v13': "nˈQ wʌn kˈAm.",
+    'v14': "ðə lˈIts əv hˈQm nˈiːd ənˈʌðə tˈuː θˈWzənd jˈɪəz tə ɹˈiːʧ ðɪs skˈI.", 'v15': "wiː stˈɒpt wˈAtɪŋ.", 'm1': "wˈʌn lˈamp.", 'm2': "wˈʌn sˈɪti.", 'm3': "wˈʌn flˈiːt.", 'm4': "wˈʌn mankˈInd.",
+    'r1': "ˌʌnIdˈɛntɪfˌId vˈɛsᵊlz, ðɪs ɪz ðə junˈITᵻd nˈAʃᵊnz ʌv ˈɜɹθ. plˈiz ɹᵻspˈɑnd.", 'e1': "ˈɜːθ.", 'e2': "bI ðə tˈIm juː sˈiː ˈWə lˈIt,", 'e3': "wiː wɪl ɔːlɹˈɛdi biː hˈɪə.",
+}
+LOW = {'nar': .955, 'une': 1.0}                                               # 整体降低不到一个半音：更沉、更像讲往事的人
 _sess = None
 def sess():
     global _sess
@@ -47,8 +58,13 @@ def style(mix, n):
         a = np.fromfile(f'{VDIR}/{k}.bin', np.float32).reshape(-1, 256); v = v + w * a[min(n, len(a) - 1)]
     return v[None].astype(np.float32)
 _tok = Tokenizer()
+E2M = [('tʃ', 'ʧ'), ('dʒ', 'ʤ'), ('eɪ', 'A'), ('aɪ', 'I'), ('aʊ', 'W'), ('ɔɪ', 'Y'), ('ɐ', 'ə'), ('ɚ', 'əɹ'), ('r', 'ɹ'), ('ɬ', 'l')]
+def misaki(ph, gb):
+    """espeak 音标 -> 模型训练时用的 misaki 音标：双元音是单个大写字母"""
+    for a, b in E2M + ([('eə', 'ɛː'), ('iə', 'ɪə'), ('əʊ', 'Q')] if gb else [('oʊ', 'O'), ('ɜːɹ', 'ɜɹ'), ('ɜː', 'ɜɹ'), ('ɪə', 'iə'), ('ː', ''), ('ɾ', 'T')]): ph = ph.replace(a, b)
+    return ph
 def say(text, speed, cast, phon=None):
-    ph = phon or _tok.phonemize(text, cast['lang'])
+    ph = phon or misaki(_tok.phonemize(text, cast['lang']), cast['lang'] == 'en-gb')
     ids = _tok.tokenize(ph)
     x = np.array([[0, *ids, 0]], np.int64)
     w = sess().run(None, {'input_ids': x, 'style': style(cast['mix'], len(ids)), 'speed': np.array([speed], np.float32)})[0][0]
@@ -60,7 +76,7 @@ def trim(w, thr=.006):
 if __name__ == '__main__':
     out = sys.argv[1]; os.makedirs(out, exist_ok=True); info = {}
     for vid, text, sp, who in LINES:
-        w, ph = say(text, sp, CAST[who]); w = trim(w)
+        k = LOW[who]; w, ph = say(text, sp / k, CAST[who], PHON.get(vid)); w = trim(w); n = int(len(w) / k); w = signal.resample_poly(w, 1000, int(1000 * k)).astype(np.float32)
         sf.write(f'{out}/{vid}.wav', w, 24000); info[vid] = round(len(w) / 24000, 2)
         print(vid, info[vid], 's', '|', ph)
     json.dump(info, open(f'{out}/dur.json', 'w'), indent=1); print('合计', round(sum(info.values()), 1), 's')
