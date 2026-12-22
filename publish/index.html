@@ -55,7 +55,7 @@ summary i{width:26px;height:26px;border:2px solid var(--ink);border-radius:50%;d
 .bars .on u{background:var(--sun)}
 .cols{display:grid;gap:34px}
 dl{margin:18px 0 0;display:grid;gap:14px}dt{font-weight:700}dd{margin:0;color:var(--soft)}
-.note{font-size:14px;color:var(--soft);margin-top:18px;max-width:52em}
+.note{font-size:14px;color:var(--soft);margin-top:18px;max-width:52em}.dusk .note{color:var(--ondusk)}
 @media(min-width:820px){.hero{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}.hero img{height:100%;object-fit:cover}.hero div{padding:32px max(28px,calc(50vw - 560px)) 32px 40px}
 .tool{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px 56px;align-items:start}
 .cols{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:56px}.list,dl{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}dl{gap:22px 56px}.fields{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.fields .wide{grid-column:1/-1}}
@@ -108,16 +108,16 @@ dl{margin:18px 0 0;display:grid;gap:14px}dt{font-weight:700}dd{margin:0;color:va
 <h2>B站最火的是故事，海外最火的是动态设计</h2>
 <p style="margin-top:12px">所以这支两样都占：用一根会动的线，讲一整夜的人。</p>
 <div class="cols">
-<div><p style="margin-top:14px">B站上 Opus 5.5 和 GPT-6.3 作品的播放量，点名字能打开原视频</p><div class="bars" id="views"></div></div>
-<div><p style="margin-top:14px">海外 62 条 Claude 视频，每一类的播放中位数</p><div class="bars" id="kinds"></div></div>
+<div><p style="margin-top:14px">B站上 Opus 5.5 和 GPT-6.3 作品的播放量，点名字能打开原视频</p><div class="bars" id="views"></div><p class="note">播放最高的是二创动画<a href="https://post.smzdm.com/p/a26xodw2/">《春物语》</a>，第一话一周多过了 400 万。它还用了图片和音乐模型，没放进来比。</p></div>
+<div><p style="margin-top:14px">海外 62 条 Claude 视频，每一类的播放中位数</p><div class="bars" id="kinds"></div><p class="note">单条最高的是动画<a href="https://x.com/IterIntellectus/status/2103212539895017864">《西方文明史》</a>，几处来源从 580 万到 1500 万说法不一。</p></div>
 </div>
 </section>
 
 <section class="band">
 <h2>学到的，都用在片子里了</h2>
 <dl>
-<div><dt>两秒内要有看得清的字</dt><dd>第一帧就写着“请盯住这束光”，还顺手给了观众一个任务。</dd></div>
-<div><dt>说出 Claude 名字的视频，点赞中位数是没说的 3.5 倍</dt><dd>27 秒，刚出生的孩子之后，旁白说“我也是”，报出自己的名字。标题里也写了。</dd></div>
+<div><dt>两秒内要有看得清的字</dt><dd>半秒内写出“请盯住这束光”，还顺手给了观众一个任务。</dd></div>
+<div><dt>说出 Claude 名字的视频，点赞中位数是没说的 3.5 倍</dt><dd>27 秒，刚出生的孩子之后，字幕写“我也是”，报出自己的名字。标题里也写了。</dd></div>
 <div><dt>评论最爱问“真是代码做的？”</dt><dd>片头直接写明：AI 编写代码生成，无视频模型，无图片素材。</dd></div>
 <div><dt>62 条里 85% 有声音</dt><dd>线画到多高，钢琴就弹多高。同一个音从第一帧响到最后一帧。</dd></div>
 <div><dt>大家都在快剪</dt><dd>这支反过来，一刀不剪，靠“这根线会不会断”把人留到最后。这一条是我的判断，不是数据。</dd></div>
@@ -212,7 +212,7 @@ const Q=[
 ['和某某模型比谁强？','没比，也不想比。这支只想把一年里最长的夜画完。'],
 ['求教程','想看这根线怎么画出来的，在这条下面扣 1，人多就做成下一期。'],
 ['片子里的时间有讲究吗？','有。16:52 是冬至这一夜北京日落，04:50 是太阳走到最南边的那一刻，07:32 是第二天日出。']];
-const B=[['我从未见过太阳','Opus 5.5',883565,'BV1b9ad6xEnD',1],['冯骥《差一点》','GPT-6.3',328035,'BV1LJCQzYEY4',1],['群论之美','Opus 5.5',282659,'BV12Zhm6oE6m'],['地球四十六亿年进化史','Opus 5.5',85340,'BV1Vfau6iE9Q'],['艺术核 MV','GPT-6.3',58376,'BV1P1yAzLEij'],['模型自我介绍','GPT-6.3',51602,'BV1QdC3z1EN6']];
+const B=[['我从未见过太阳','Opus 5.5',883565,'BV1b9ad6xEnD',1],['冯骥《差一点》','GPT-6.3',328035,'BV1LJCQzYEY4',1],['群论之美','Opus 5.5',282659,'BV12Zhm6oE6m'],['最好的短片，没有之一','Opus 5.5',209220,'BV1TBaa6JEFS'],['地球四十六亿年进化史','Opus 5.5',85340,'BV1Vfau6iE9Q'],['艺术核 MV','GPT-6.3',58376,'BV1P1yAzLEij'],['模型自我介绍','GPT-6.3',51602,'BV1QdC3z1EN6']];
 const K=[['动态设计',359],['影视制作',130],['艺术',128],['故事',116],['教育',70],['产品',47],['模型对比',31]];
 const wan=n=>(n/1e4).toFixed(1)+' 万';
 
