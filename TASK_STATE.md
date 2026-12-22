@@ -26,7 +26,7 @@
 
 1. 60 段渲完后运行 `finish.py` 出 A、B、C 三版，检查帧数、接缝、字幕。
 2. 恢复《同尘》4K 渲染，再运行 `film/finish/deliver.sh h`。
-3. 发布包：封面、标题、文案、排期（`docs/publish.md`）。
+3. 发布包：封面、标题、文案、排期（`build/deliver/发布包.md`，不进公开仓库）。
 
 ## 恢复方法
 
