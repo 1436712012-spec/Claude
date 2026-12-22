@@ -90,7 +90,7 @@ def counter(t):
     if 44.35 <= t < 50: n = a(t - 44); last = max([x for x in (44.95, 45.55, 46.15, 46.75, 48.55) if x <= t], default=0); return n, ss(44.35, 44.7, t), float(np.exp(-(t - last) / .12)) * .8
     if 58.35 <= t < 65: return b(t - 58), ss(58.35, 58.7, t), 0.
     if 65 <= t < 72.5: return 1, float(np.clip(fl(t - 65), .12, 1)) * (1 - ss(71.9, 72.4, t)), 0.
-    if 90 <= t < 95: return int(round(c(t - 90))), 1., .55 * float(np.exp(-(t - 90) / .8))
+    if 90 <= t < 95: return int(round(c(t - 90))), 1., .7 * float(max(np.exp(-(t - q) / .30) for q in (90, 91, 92.5, 93, 94) if t >= q))
     if 95 <= t < 105: h = max([np.exp(-(t - q) / .30) for q in (95.55, 96.73, 98.72, 100.54, 102.49) if t >= q], default=0); return int(round(d(t - 95), -8 + 7)) if d(t - 95) > 1e8 else int(d(t - 95)), 1., .75 * float(h)
 def ark_labels(img, t, k):
     """六艘方舟：前四艘名册已佚，05 / 06 有名字。引线从各船灯环外沿伸出"""
