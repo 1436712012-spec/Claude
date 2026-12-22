@@ -19,7 +19,7 @@ def lamps(t):
 def render(t, view):
     S = stage(view)
     if view == 'wide':
-        u = t / 8; L = dict(sky=.62, star=1.25, lan=1.0 * flick(t, 2, .07), tip=.25); dip = 1 - .55 * (np.sin(t * 47) > .1) * (abs(t - 5.35) < .12) - .35 * (abs(t - 6.1) < .05); L.update({f'w{i}': 2.2 * flick(t, 20 + i, .04) * (dip if i in (1, 2, 4) else 1) for i in range(6)}); T = (lerp(-.26, -.12, ease(.06 + .88 * u)), 0, lerp(0., .15, ease(.06 + .88 * u))); rot = tuple(np.array(hand(t, 7, 1.0)))
+        u = t / 8; L = dict(sky=.62, star=1.25, lan=1.0 * flick(t, 2, .07), tip=.25); dip = 1 - .55 * (np.sin(t * 47) > .1) * (abs(t - 5.35) < .12) - .35 * (abs(t - 6.1) < .05); L.update({f'w{i}': 2.2 * flick(t, 20 + i, .04) * (dip if i in (1, 2, 4) else 1) for i in range(6)}); T = (lerp(-.26, -.12, ease(.06 + .88 * u)), 0, lerp(0., .15, ease(.06 + .88 * u))); rot = tuple(np.array(hand(t, 7, .8)) + [0, -.0075, 0])
         img, z, cam = S.shoot(L, T, rot, 1.06, t, snow_=dict(box=(2.6, 1.5, 6.5), size=.0021, wind=(2.2, .55, -.45), col=(.22, .28, .38), dens=.62, n=21000, near=.12, lamps=[((-.02, .06, 3.0), (3.0, 1.7, .62), .16)]), drift=dict(amp=.60, wind=1.9, scale=.55, zmax=60, floor=.60))
     else:
         u = t / 7; w = [wave(i, t) for i in range(6)]; dark = 1 - np.mean([min(x, 1) for x in w]); lan = off(t, LAN, .20, .62, 3.) * flick(t, 2, .06); L = dict(sky=.62 * (1 + .25 * dark), star=1.25 * (1 + .12 * dark), lan=1.0 * lan, tip=lerp(.25, .95, ss(4.2, 6.2, t)) * flick(t, 3, .03)); L.update({f'w{i}': 2.2 * w[i] for i in range(6)}); T = (lerp(-.012, .020, u), 0, lerp(0., .07, ease(u))); rot = tuple(np.array(hand(t, 8, .8)))
