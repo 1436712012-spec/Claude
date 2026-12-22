@@ -264,10 +264,12 @@ struct Renderer {
           e = e * mix(F(1.f), tr, lit);
         }
         if (doAbsorb) {
-          F a = clampf(sx * F(cpx) + rnd(id, 34) - F(0.5f), 0.f, CX - 1.f);
-          F b = clampf(sy * F(cpx) + rnd(id, 35) - F(0.5f), 0.f, CY - 1.f);
-          F w = clampf((flog(z) - F(lzn)) * F(lzk) + rnd(id, 36) - F(0.5f), 0.f, CZ - 1.f);
-          e = e * gather(cv[0], (toi(b) * I(CX) + toi(a)) * I(CZ) + toi(w));
+          F a = clampf(sx * F(cpx) - F(0.5f), 0.f, CX - 1.001f), b = clampf(sy * F(cpx) - F(0.5f), 0.f, CY - 1.001f);
+          F w = clampf((flog(z) - F(lzn)) * F(lzk) - F(0.5f), 0.f, CZ - 1.001f);
+          F a0 = ffloor(a), b0 = ffloor(b), w0 = ffloor(w), fa = a - a0, fb = b - b0, fw = w - w0;
+          I k = (toi(b0) * I(CX) + toi(a0)) * I(CZ) + toi(w0); const float* C = cv[0];
+          auto L2 = [&](I q2) { return mix(gather(C, q2), gather(C, q2 + I(1)), fw); };
+          e = e * mix(mix(L2(k), L2(k + I(CZ)), fa), mix(L2(k + I(CX * CZ)), L2(k + I(CX * CZ + CZ)), fa), fb);
         }
         if (doOcc) {
           I k = toi(clampf(sy, 0.f, H - 1.f)) * I(W) + toi(clampf(sx, 0.f, W - 1.f));
