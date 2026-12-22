@@ -182,4 +182,28 @@ void permute2(const uint16_t* in, const int32_t* idx, int64_t N, uint16_t* out) 
   for (int64_t i = 0; i < N; i++) out[i] = in[idx[i]];
 }
 
+// 2-D gradient noise over an array. px > 0 makes the x axis periodic.
+void perlin2(const float* x, const float* y, int64_t N, int seed, int px, float* out) {
+  const float A = 2 * 3.14159265358979f / 4294967296.f;
+#pragma omp parallel for schedule(static)
+  for (int64_t c = 0; c < N; c += 4096) {
+    int64_t e = std::min(N, c + 4096);
+#pragma omp simd
+    for (int64_t i = c; i < e; i++) {
+      float x0 = floorf(x[i]), y0 = floorf(y[i]), fx = x[i] - x0, fy = y[i] - y0;
+      float u = fx * fx * fx * (fx * (fx * 6 - 15) + 10), v = fy * fy * fy * (fy * (fy * 6 - 15) + 10), s = 0;
+      int32_t X = (int32_t)x0, Y = (int32_t)y0;
+      for (int k = 0; k < 4; k++) {
+        int dx = k & 1, dy = k >> 1; int32_t xi = X + dx, yi = Y + dy;
+        if (px > 0) { xi = xi % px; xi += xi < 0 ? px : 0; }
+        uint32_t h = (uint32_t)xi * 374761393u + (uint32_t)yi * 668265263u + (uint32_t)seed * 1274126177u;
+        h = (h ^ (h >> 13)) * 1274126177u; h ^= h >> 16;
+        float a = (float)h * A;
+        s += (cosf(a) * (fx - dx) + sinf(a) * (fy - dy)) * (dx ? u : 1 - u) * (dy ? v : 1 - v);
+      }
+      out[i] = s * 1.5f;
+    }
+  }
+}
+
 }  // extern "C"

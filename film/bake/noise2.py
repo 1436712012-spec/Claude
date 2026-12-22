@@ -1,5 +1,7 @@
 """Small vectorised noise helpers for the bake scripts."""
+import ctypes
 import numpy as np
+from common import K, fp
 
 def _hash(x, y, s):
     x = x.astype(np.int64); y = y.astype(np.int64)
@@ -9,6 +11,13 @@ def _hash(x, y, s):
 
 def perlin(x, y, seed=0, px=None):
     """2-D gradient noise, about [-1, 1]. px makes the x axis periodic with that integer period."""
+    x, y = np.broadcast_arrays(np.asarray(x, np.float32), np.asarray(y, np.float32)); s = x.shape
+    x = np.ascontiguousarray(x).reshape(-1); y = np.ascontiguousarray(y).reshape(-1); o = np.empty_like(x)
+    K.perlin2(fp(x), fp(y), ctypes.c_int64(x.size), int(seed), int(px or 0), fp(o))
+    return o.reshape(s)
+
+def _perlin_reference(x, y, seed=0, px=None):
+    """Plain NumPy version, kept to check the kernel against."""
     x0 = np.floor(x); y0 = np.floor(y); fx = (x - x0).astype(np.float32); fy = (y - y0).astype(np.float32)
     u = fx**3 * (fx * (fx * 6 - 15) + 10); v = fy**3 * (fy * (fy * 6 - 15) + 10)
     out = 0

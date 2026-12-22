@@ -229,7 +229,7 @@ struct Renderer {
     double t3 = omp_get_wtime(); tm[2] += t3 - t2;
 
     // 5. splat
-    const float ap = L.aperture * S, lod = 7.f * S * S;
+    const float ap = L.aperture * S, lod = 11.f * S * S;
 #pragma omp parallel
     {
       float* im = img[omp_get_thread_num()]; memset(im, 0, (size_t)W * H * 16);

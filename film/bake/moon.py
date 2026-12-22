@@ -24,11 +24,11 @@ def face(n=2048, seed=5):
         c = np.degrees(np.arccos(np.clip(np.tensordot(vec(la, lo), P, 1), -1, 1)))
         m = np.maximum(m, d / (1 + np.exp(np.clip((c - ra) / (0.35 + 0.035 * ra), -40, 40))))
     m = np.clip(m * (1 + .35 * fbm(X * 9, Y * 9, 3, 4)), 0, 1.15)
-    al = .80 + .10 * fbm(X * 14, Y * 14, 4, 5, .6) - .47 * m + .05 * m * fbm(X * 7, Y * 7, 6, 4)
+    al = .82 + .15 * fbm(X * 14, Y * 14, 4, 6, .62) - .52 * m + .05 * m * fbm(X * 7, Y * 7, 6, 4)
     rel = np.zeros_like(X); rng = np.random.default_rng(seed)
     Q = np.stack([X, Y, Z])
-    for k in range(3200):
-        s = 0.30 * rng.pareto(1.7) + .24; s = min(s, 5.5)
+    for k in range(9000):
+        s = 0.22 * rng.pareto(1.75) + .17; s = min(s, 5.5)
         la, lo = np.degrees(np.arcsin(rng.uniform(-1, 1))), rng.uniform(-88, 88); v = vec(la, lo)
         x0, y0 = int((v[0] + 1) / 2 * n), int((v[1] + 1) / 2 * n); w = int(np.radians(s * 2.4) * n / 2) + 2
         if m[np.clip(y0, 0, n - 1), np.clip(x0, 0, n - 1)] > .5 and rng.random() < .82: continue
@@ -45,7 +45,7 @@ def face(n=2048, seed=5):
         t = (a / (2 * np.pi)) % 1
         st = np.clip(fbm(t * 22, c * .02 + la, 40 + int(la), 3, .6, px=22) * 2.2 + .12, 0, 1)**1.4
         al += b * (.42 * st * np.exp(-c / (ln * .42)) * (c > cr) + .30 * np.exp(-(c / (cr * 1.9))**2)) * (1 - .15 * m)
-    gy, gx = np.gradient(rel); k = n / 2048 * 1.0
+    gy, gx = np.gradient(rel); k = n / 2048 * 1.35
     al *= np.clip(1 + (gx * -.62 + gy * .70) * k * (.35 + .65 * (1 - Z)), .55, 1.5)
     return np.clip(al, .05, 1.25) * ins, ins, Z
 

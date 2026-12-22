@@ -8,7 +8,7 @@ struct SeaScene {
   float time = 0, tb = 34.0f;                         // tb: the moment the snout breaks the surface
   float *sp[3], *sv[3], *st;                          // spray launch point, velocity, time
   static constexpr float LW = 2.80f, G = 0.52f, MD = 34.f, MR = 8.4f, WZ = 4.75f;
-  v3 moonC = {0, 0, MD}, moonDir; v3 ent = {0, 0, WZ}; float surge = 0, ringR = 0, ringA = 0; float warm = 0, calm = 1, moonL = 0.80f;
+  v3 moonC = {0, 0, MD}, moonDir; v3 ent = {0, 0, WZ}; float surge = 0, ringR = 0, ringA = 0; float moonX = 0, warm = 0, calm = 1, moonL = 0.80f;
   // whale frames along the body
   static constexpr int LS = 64; alignas(64) float lut[12][LS + 16];
   struct Fin { v3 o, d, th, le; } fin[2];
@@ -35,8 +35,9 @@ struct SeaScene {
     D = norm(p.dorsal * std::cos(an) - p.axis * std::sin(an)); B = p.side;
   }
 
-  void load_() {
-    a.open("sea_a.f32"); n.open("sea_n.u8"); c.open("sea_c.u8"); k.open("sea_k.u8"); oc.init(0.155f, 2.15f, 1.9f, 4);
+  void load_(const std::string& pre = "sea") {
+    a.open(pre + "_a.f32"); n.open(pre + "_n.u8"); c.open(pre + "_c.u8"); k.open(pre + "_k.u8"); oc.init(0.155f, 2.15f, 1.9f, 4);
+    if (pre != "sea") return;                         // later scenes keep the water, moon and stars but not the spray
     for (int q = 0; q < 3; q++) { sp[q] = bigalloc<float>(N); sv[q] = bigalloc<float>(N); } st = bigalloc<float>(N);
 #pragma omp parallel for schedule(dynamic, 4096)
     for (int i = 0; i < N; i++) if (k.p[i] == SPRAY) {
@@ -59,7 +60,7 @@ struct SeaScene {
   }
   void begin(float t, const View& v, float moonEl) {
     time = t; view = v; oc.update(t * 0.82f + 20);
-    moonC = v3{0.35f, 0.4f + MD * std::tan(moonEl), MD}; moonDir = norm(moonC - v.p);
+    { float d = MD - 0.30f * std::max(0.f, v.p.z - 1.3f); moonC = v3{v.p.x * 0.75f + 0.35f + moonX, 0.4f + MD * std::tan(moonEl) + (v.p.y - 0.4f) * 0.8f * ss(1.3f, 6.f, v.p.z), v.p.z + d}; } moonDir = norm(moonC - v.p);
     float u = t - tb; Pose P = pose(u);
     { // where the skin meets the water; once the flukes are clear, the mark they left stays put
       static float uOut = -1; auto hit = [](float q, v3& e) { Pose E = pose(q); v3 C, D, B, Ax; for (float s = 0.f; s <= 1.0f; s += 0.01f) { frame(E, s, C, D, B, Ax); if (C.y <= 0.f) { e = {C.x, 0, C.z}; return true; } } return false; };

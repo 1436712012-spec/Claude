@@ -29,7 +29,7 @@ A[0, :n_sea] = x; A[1, :n_sea] = z; A[2, :n_sea] = z**3 / H * (0.85 - 0.0062) / 
 i += n_sea
 # moon
 al, ins, _ = moon.face(2048)
-r = np.sqrt((np.arange(n_moon) + rng.random(n_moon)) / n_moon); a = np.arange(n_moon) * 2.399963229728653 + rng.random(n_moon) * .5
+r = np.sqrt((np.arange(n_moon) + .5) / n_moon); a = (np.arange(n_moon) * 0.3819660112501051 % 1) * 2 * np.pi      # sunflower lattice: even coverage, no grain noise
 mx, my = r * np.cos(a), r * np.sin(a)
 A[0, i:i + n_moon] = mx; A[1, i:i + n_moon] = my; A[2, i:i + n_moon] = np.sqrt(np.clip(1 - r * r, 0, 1))
 C[i:i + n_moon] = np.clip(al[((my + 1) / 2 * 2047).astype(int), ((mx + 1) / 2 * 2047).astype(int)] / 1.4 * 255, 0, 255); T[i:i + n_moon] = MOON; i += n_moon
