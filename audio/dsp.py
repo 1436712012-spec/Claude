@@ -2,7 +2,7 @@
 import os, struct, subprocess, tempfile, wave
 import numpy as np
 from scipy import signal
-SR = 48000; BEAT = 60 / 144; FPS = 24; DUR = 2450 / FPS; N = int(DUR * SR) + 1
+SR = 48000; BEAT = 60 / 144; FPS = 24; DUR = 2610 / FPS; N = int(DUR * SR) + 1
 SF2 = '/usr/share/sounds/sf2/MuseScore_General_Full.sf2'
 NOTE = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
 def nn(s):  # 'D4' 'Bb3' 'F#5' → MIDI 音高
@@ -83,7 +83,7 @@ def readwav(f):
         if c == b'data': return (np.frombuffer(d[i + 8:i + 8 + n - n % 8], '<f4') if fmt[5] == 32 else np.frombuffer(d[i + 8:i + 8 + n - n % 4], '<i2') / 32768).reshape(-1, fmt[1]).astype(np.float32)
         i += 8 + n + (n & 1)
 def writewav(f, x, sr=SR):
-    y = (np.clip(x, -1, 1) * 8388607).astype('<i4'); b = y.view(np.uint8).reshape(-1, 4)[:, :3].tobytes()
+    y = np.ascontiguousarray((np.clip(x, -1, 1) * 8388607).astype('<i4')); b = y.view(np.uint8).reshape(-1, 4)[:, :3].tobytes()
     with wave.open(f, 'wb') as w: w.setnchannels(x.shape[1] if x.ndim > 1 else 1); w.setsampwidth(3); w.setframerate(sr); w.writeframes(b)
 
 # ───── 基础处理 ─────
@@ -117,10 +117,10 @@ def saw(f, n=None, ph=0):  # polyBLEP 锯齿；f 可为数组
 def sine(f, n=None, ph=0): f = np.broadcast_to(np.asarray(f, float), n if n else len(f)); return np.sin(2 * np.pi * (np.cumsum(f) / SR + ph)).astype(np.float32)
 sat = lambda x, g=1.0: (np.tanh(x * g) / np.tanh(g)).astype(np.float32)
 def put(B, t, x, g=1.0, p=0.0):  # 把一段声音放进轨道
-    x = x if x.ndim == 2 else pan(x, p); i = int(round(t * SR)); a = max(0, -i); m = min(len(x), N - i)
+    x = x if x.ndim == 2 else pan(x, p); i = int(round(t * SR)); a = max(0, -i); m = min(len(x), len(B) - i)
     if m > a: B[i + a:i + m] += x[a:m] * g
     return B
-def fade(x, a=.005, b=.02): n, m = int(a * SR), int(b * SR); w = np.ones(len(x), np.float32); w[:n] *= np.linspace(0, 1, n) if n else 1; w[len(x) - m:] *= np.linspace(1, 0, m) if m else 1; return x * (w[:, None] if x.ndim == 2 else w)
+def fade(x, a=.005, b=.02): n, m = min(int(a * SR), len(x) // 2), min(int(b * SR), len(x) // 2); w = np.ones(len(x), np.float32); w[:n] *= np.linspace(0, 1, n) if n else 1; w[len(x) - m:] *= np.linspace(1, 0, m) if m else 1; return x * (w[:, None] if x.ndim == 2 else w)
 
 # ───── 空间 ─────
 def ir(rt, pre, lo=1.25, hi=.45, bright=7000, seed=1, early=1.0):  # 合成脉冲响应：分频衰减的噪声尾 + 早期反射
