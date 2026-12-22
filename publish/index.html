@@ -41,7 +41,7 @@ summary i{width:26px;height:26px;border:2px solid var(--ink);border-radius:50%;d
 .f button{padding:8px 14px}
 .dusk{background:var(--dusk);color:var(--ondusk)}
 .dusk input{font:inherit;font-size:20px;width:100%;min-height:54px;padding:8px 16px;border:2px solid var(--dusk2);border-radius:12px;background:#fff;color:#35170f}
-.tool{display:grid;gap:18px}
+.tool{display:grid;gap:18px}.tool>div{display:grid;gap:14px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;min-height:44px}.chips:empty{display:none}.chips button{background:var(--dusk2);color:var(--ondusk);font-weight:400}
 .big{font:700 clamp(56px,15vw,112px)/1 WenKai,"Kaiti SC",serif;color:var(--sun);display:flex;align-items:baseline;gap:.15em;white-space:nowrap}
 .big small{font-size:.32em;color:var(--ondusk)}
@@ -57,7 +57,7 @@ summary i{width:26px;height:26px;border:2px solid var(--ink);border-radius:50%;d
 dl{margin:18px 0 0;display:grid;gap:14px}dt{font-weight:700}dd{margin:0;color:var(--soft)}
 .note{font-size:14px;color:var(--soft);margin-top:18px;max-width:52em}
 @media(min-width:820px){.hero{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}.hero img{height:100%;object-fit:cover}.hero div{padding:32px max(28px,calc(50vw - 560px)) 32px 40px}
-.tool{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px 56px;align-items:start}.tool>div{display:grid;gap:14px}
+.tool{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px 56px;align-items:start}
 .cols{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:56px}.list,dl{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}dl{gap:22px 56px}.fields{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.fields .wide{grid-column:1/-1}}
 </style>
 </head>
@@ -269,7 +269,7 @@ const find=q=>{q=q.replace(/\s/g,'');if(!q)return[];const s=q.length>2&&q.replac
   const rest=Object.keys(cap).reduce((a,n)=>a.replace(n,''),q);   // 先去掉省名，免得“黑龙江”认成龙江县
   if(!r.length)r.push(...C.filter(c=>rest.includes(c[0])).sort((a,b)=>b[0].length-a[0].length).slice(0,6));
   if(!r.length)r.push(...Object.keys({...zone,...cap}).filter(n=>q.includes(n)).map(area));return r};
-const go=()=>{const r=find($('city').value);cur=r[0]||null;show();$('chips').innerHTML=r.slice(1,7).map(c=>`<button data-c="${esc(c[0])}">${esc(c[0])}</button>`).join('')};
+const go=()=>{if(!C.length)return;const r=find($('city').value);cur=r[0]||null;show();$('chips').innerHTML=r.slice(1,7).map(c=>`<button data-c="${esc(c[0])}">${esc(c[0])}</button>`).join('')};
 $('city').addEventListener('input',()=>{way=0;go()});
 $('city').addEventListener('focus',e=>e.target.select());
 $('chips').addEventListener('click',e=>{const n=e.target.dataset.c;if(n){$('city').value=n;go()}});
@@ -278,5 +278,6 @@ $('copysay').onclick=e=>{if(cur)copy(e.target,$('say').textContent,$('say'));way
 fetch('cities.json').then(r=>r.json()).then(d=>{C=d;go()}).catch(()=>{$('say').textContent='城市表没有加载出来，刷新一下页面。'});
 }
 </script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
 </body>
 </html>
