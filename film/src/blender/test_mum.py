@@ -7,7 +7,7 @@ def petal_mat(name='petal', gold=1.0, em=0.0):
     base = n.ramp(s, [(0, (.34, .050, .001)), (.22, (.78, .24, .004)), (.55, (.98, .50, .016)), (1, (1.0, .72, .13))]); base = n.mix(n.rng(ac, .55, 1.0, 0, .55), base, (1.0, .80, .26)); base = n.mix(n.math('MULTIPLY', r, .26), base, (.98, .36, .008))
     w = n('Comb', {0: n.math('MULTIPLY', c, 6.5), 1: n.math('MULTIPLY', s, 1.4), 2: n.math('MULTIPLY', r, 91.)}); nz = n('Noise', {'Vector': w, 'Scale': 1.6, 'Detail': 4.}); bump = n('Bump', {'Height': nz, 'Strength': .35, 'Distance': .006})
     bs = n('Principled', {'Base Color': base, 'Roughness': .42, 'Specular IOR Level': .35, 'Sheen Weight': .25, 'Normal': bump}); tr = n('Translucent', {'Color': n.mix(.30, base, (1.0, .42, .02)), 'Normal': bump}); sh = n('MixS', {0: .42, 1: bs, 2: tr})
-    if em > 0: sh = n('AddS', {0: sh, 1: n('Emission', {'Color': base, 'Strength': em})})
+    if em > 0: v = n('ShaderNodeValue'); v.name = 'glow'; v.outputs[0].default_value = 0; sh = n('AddS', {0: sh, 1: n('Emission', {'Color': n.mix(.25, base, (1.0, .62, .16)), 'Strength': n.math('MULTIPLY', v, n.math('ADD', n.math('MULTIPLY', n.math('POWER', ac, 5.), .9), n.rng(s, 1.0, .0, .12, 1.0)))})})
     return n.out(sh)
 if __name__ == '__main__':
     import time

@@ -20,7 +20,7 @@ class Mum:
         n, m = s.n, s.seg + 1; o = s.opening(op)[:, None]; u = s.u[:, None]; ss = s.s[None]; ds = np.diff(s.s, append=1.0)[None]
         # 仰角沿瓣长的变化：闭合时贴着花苞合抱；开放时内瓣仍合抱、外瓣外展反卷、梢头上勾
         e_close = np.radians(100 - 46 * u) + np.radians(24 + 78 * u) * ss ** 1.1
-        inn = 1 - _ss(.0, .62, u)
+        inn = 1 - _ss(.0, getattr(s, 'inner', .62), u)
         e_open = np.radians(86 * inn ** .8 + 27 * (1 - inn)) + inn * np.radians(66) * ss ** 1.5 - (1 - inn) * s.dr[:, None] * np.radians(50) * _ss(.05, .75, ss) + s.tp[:, None] * np.radians(74) * (.35 + .65 * (1 - inn)) * _ss(.62, 1.0, ss) ** 1.3
         e = e_close * (1 - o) + e_open * o + breathe * np.radians(1.2) * np.sin(s.wav)[:, None] * ss
         L = s.L[:, None] * (.42 + .58 * o ** .8); az = s.az[:, None] + s.side[:, None] * ss ** 2.0 * o
