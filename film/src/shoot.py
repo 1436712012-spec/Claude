@@ -2,7 +2,7 @@
 import sys, os, importlib, time; HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path.join(HERE, 'engine')]
 import cut, look
 def run(name, a=None, b=None, step=1):
-    sh = cut.SHOT[name]; m = importlib.import_module(sh.mod); d = os.path.join(HERE, '..', 'cache', 'final', name); os.makedirs(d, exist_ok=True); f0, f1 = round(sh.t0 * 24), round(sh.t1 * 24); q = time.time(); n = 0
+    sh = cut.SHOT[name]; m = importlib.import_module(sh.mod); d = os.path.join(HERE, '..', 'cache', os.environ.get('FIN', 'final'), name); os.makedirs(d, exist_ok=True); f0, f1 = round(sh.t0 * 24), round(sh.t1 * 24); q = time.time(); n = 0
     for f in range(f0 if a is None else max(a, f0), f1 if b is None else min(b, f1), step):
         p = f'{d}/{f:05d}.png'
         if os.path.exists(p): continue

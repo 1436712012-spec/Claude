@@ -3,7 +3,7 @@ import os, subprocess, ctypes as C, numpy as np, glob
 from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, '..', '..', 'cache', 'build'); os.makedirs(CACHE, exist_ok=True)
-W, H, FPS = 1920, 804, 24
+W, H, FPS = int(os.environ.get('RW', 1920)), int(os.environ.get('RH', 804)), 24          # 竖版预告用 RW=1080 RH=1920
 NT = int(os.environ.get('NT', '4'))
 _pool = ThreadPoolExecutor(NT)
 _libs = {}
