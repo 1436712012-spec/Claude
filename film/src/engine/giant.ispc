@@ -8,7 +8,7 @@ inline float ringd(float r) { // 环的径向密度：多尺度缝隙
 export void giant(uniform float out[], uniform int W, uniform int H, uniform int y0, uniform int y1, const uniform GP * uniform P, uniform float alpha[]) {
     uniform float ct = cos(P->tilt), st = sin(P->tilt), cr = cos(P->ringt), sr = sin(P->ringt); f3 S = norm(F3(P->sun[0], P->sun[1], P->sun[2]));   // 视空间：x右 y上 z朝向观众
     for (uniform int y = y0; y < y1; y++) foreach (x = 0 ... W) {
-        float X = (x + .5f - P->cx) / P->R; float Y = -(y + .5f - P->cy) / P->R; f3 c = F3(0, 0, 0); float a = 0; uniform float aa = 1.2f / P->R;
+        float X = (x + .5f - P->cx) / P->R; float Y = -(y + .5f - P->cy) / P->R; f3 c = F3(0, 0, 0); float a = 0; uniform float aa = max(1.2f / P->R, .0035f);
         // 以自转轴为 y' 的坐标：绕 z 旋 tilt，再绕 x 俯仰 ringt
         float u = X * ct + Y * st; float v = -X * st + Y * ct; float r2 = u * u + v * v; float cov = smooth(1.f + aa, 1.f - aa, sqrt(r2));
         f3 s1 = F3(S.x * ct + S.y * st, -S.x * st + S.y * ct, S.z); f3 sp = F3(s1.x, s1.y * cr - s1.z * sr, s1.y * sr + s1.z * cr);                     // 行星坐标系里的恒星方向 (y'=自转轴)
@@ -20,9 +20,12 @@ export void giant(uniform float out[], uniform int W, uniform int H, uniform int
             float vx = u - .30f; float dl = (lon - P->spin) - .42f; float dv = (lat + .33f) * 2.5f; float vr = sqrt(dl * dl + dv * dv) / .23f; if (vr < 1.6f) { float an = atan2(dv, dl) + 5.f / (vr + .35f); float sw = .5f + .5f * sin(an * 2 + vr * 9.f + t2 * 2.f); f = mixf(f, sat(.30f + .55f * sw), smooth(1.5f, .55f, vr)); }
             f3 c0 = F3(P->col[0], P->col[1], P->col[2]); f3 c1 = F3(P->col[3], P->col[4], P->col[5]); f3 c2 = F3(P->col[6], P->col[7], P->col[8]); f3 c3 = F3(P->col[9], P->col[10], P->col[11]);
             f3 alb = f < .34f ? mix3(c0, c1, f / .34f) : (f < .68f ? mix3(c1, c2, (f - .34f) / .34f) : mix3(c2, c3, sat((f - .68f) / .32f))); alb = alb * (.88f + .24f * (t2 + .5f));
-            float mu = dot(n, sp); float d = smooth(-.10f, .30f, mu) * sat(mu * .85f + .15f); d *= mixf(.55f, 1.f, pow(z, .42f));
+            float mu = dot(n, sp); float d = smooth(-.10f, .30f, mu) * sat(mu * .85f + .15f); d *= mixf(.10f, 1.f, pow(z, .62f));                                            // 临边昏暗
             float ty = -n.y / (abs(sp.y) > 1e-3f ? sp.y : 1e-3f); float sh = 0; if (ty > 0) { f3 h = n + sp * ty; sh = ringd(sqrt(h.x * h.x + h.z * h.z)); } d *= 1 - .80f * sh;
-            float rim = pow(1 - z, 3.5f) * smooth(-.35f, .5f, mu); c = (alb * d + F3(.42f, .60f, 1.0f) * (rim * .30f) + alb * .0035f) * cov; a = cov;
+            float rim = pow(1 - z, 3.2f) * smooth(-.35f, .5f, mu); c = (alb * d + F3(.42f, .60f, 1.0f) * (rim * .20f) + alb * .0035f) * cov; a = cov;
+        }
+        if (cov < 1) {                                                                                                               // 大气层：圆面之外仍有一圈渐隐的蓝光
+            float r = sqrt(r2); float hz = max(r - 1, 0.f); f3 n = F3(u / r, v / r * cr, v / r * sr); float mu = dot(n, sp); float g = (exp(-hz / .009f) * .75f + exp(-hz / .038f) * .25f) * smooth(-.35f, .5f, mu); c = c + F3(.36f, .56f, 1.0f) * (g * .20f * (1 - cov)); a = a + (1 - a) * g * .5f * (1 - cov);
         }
         { // 光环：视线与 y'=0 平面求交
             float zz = v * cr / (abs(sr) > 1e-3f ? sr : 1e-3f); f3 h = F3(u, 0, v * sr + zz * cr); float rr = sqrt(h.x * h.x + h.z * h.z); float zs = sqrt(max(1 - r2, 0.f)); bool front = r2 > 1.f || zz > zs;

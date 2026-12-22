@@ -26,7 +26,9 @@ def render(s, t, grow=0., firek=1., cloudspeed=1., aa=2):
 GRADE = dict(exp=3.6, bloom=.12, halo=.05, streak=.02, streak_col=(1.0, .62, .3), vig=.46, grain=.030)
 def still(t, fi):
     """0-10.5 秒：乌巢一点火；10.5-16 秒：两千年灯火蔓延"""
-    u = np.clip((t - 10.5) / 5.5, 0, 1); return look.finish(render(t + 13, t / 10.5 if t < 10.5 else 1 + u, grow=float(.02 * (u > 0) + .98 * (u ** 1.15)), firek=float(ss(.3, 1.5, t) * (1 - ss(.10, .45, u)))), fi, **GRADE)
+    import shutter
+    def at(t): u = np.clip((t - 10.5) / 5.5, 0, 1); return render(t + 13, t / 10.5 if t < 10.5 else 1 + u, grow=float(.02 * (u > 0) + .98 * (u ** 1.15)), firek=float(ss(.3, 1.5, t) * (1 - ss(.10, .45, u))))
+    return look.finish(shutter.accum(at, t, 3) if 11.3 < t < 15.2 else at(t), fi, **GRADE)
 if __name__ == '__main__':
     import time
     for a in sys.argv[2:]:

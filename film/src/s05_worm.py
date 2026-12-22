@@ -59,7 +59,7 @@ def sprites():
     if not SPR: SPR.extend(exr.rgba(f'{CACHE}/sprites/ark_rear{i}.exr') for i in range(3))
     return SPR
 def frame_at(t, spr=None, aa=2, w=W, h=H): img, m, cam, D = render(t, aa, w, h); return ships(img, t, cam, D, spr)
-def still(t, fi): return look.finish(frame_at(t, sprites()), fi, **GRADE)
+def still(t, fi): import shutter; return look.finish(shutter.accum(lambda x: frame_at(x, sprites(), 1), t, 6), fi, **GRADE)
 if __name__ == '__main__':
     import time
     for a in sys.argv[2:]: q = time.time(); im = frame_at(float(a), sprites(), 1, 960, 402); print(a, round(time.time() - q, 2), im.max(), im.mean()); look.save(f'{sys.argv[1]}/s05_{a}.png', look.finish(im, 0, **GRADE))

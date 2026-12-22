@@ -26,8 +26,12 @@ def hero(t): x = -8 + 9.5 * t + 1.1 * max(t - 4.2, 0) ** 1.8; k = float(ss(2, 9,
 HT = np.array([4.00, 4.25, 4.50, 4.75, 5.00, 5.25, 3.98])                     # 七个喷口的点火时刻（花心先亮）
 def ign(t, T): a = t - T; return np.where(a < 0, 0, (1 - np.exp(-np.maximum(a, 0) / .10)) * (1 + 2.2 * np.exp(-np.maximum(a, 0) / .22))) * .62       # 点火过冲
 def surge(t): return 1 + 1.6 * float(ss(9.9, 11, t))
-def camera(t):
-    el = np.radians(np.interp(t, [0, 2.6, 4.2, 5.4, 7.0, 8.6, 11], [25, 24, 19.5, 12.5, 7.4, 5.0, 4.4])); el = np.radians(np.mean([np.interp(t + d, [-1, 0, 2.6, 4.2, 5.4, 7.0, 8.6, 11, 12], [25.5, 25, 23.5, 19., 12.5, 7.6, 5.0, 4.4, 4.2]) for d in np.linspace(-.8, .8, 9)])); sh = .0035 * np.exp(-((t - 1.9) / 1.2) ** 2); az = np.radians(lerp(3.2, 0, ss(1.5, 7, t))) + sh * np.sin(t * 41); el += sh * np.sin(t * 53 + 1)
+def quake(t):
+    """掠顶时的低频震动（弧度）：2.1 与 3.7 赫兹叠加，24 帧下每个来回有六到十一个采样，是隆隆感而不是卡顿"""
+    e = .0032 * np.exp(-((t - 1.95) / 1.05) ** 2); w = 2 * np.pi * t; return e * (.65 * np.sin(2.1 * w + .4) + .35 * np.sin(3.7 * w)), e * (.65 * np.sin(2.6 * w + 1.) + .35 * np.sin(4.1 * w + 2.))
+def _bake(t): sh = .0035 * np.exp(-((t - 1.9) / 1.2) ** 2); return sh * np.sin(t * 41), sh * np.sin(t * 53 + 1)                                     # 三维层渲染时用的旧震动，合成时抵消
+def camera(t, sk=_bake):
+    el = np.radians(np.interp(t, [0, 2.6, 4.2, 5.4, 7.0, 8.6, 11], [25, 24, 19.5, 12.5, 7.4, 5.0, 4.4])); el = np.radians(np.mean([np.interp(t + d, [-1, 0, 2.6, 4.2, 5.4, 7.0, 8.6, 11, 12], [25.5, 25, 23.5, 19., 12.5, 7.6, 5.0, 4.4, 4.2]) for d in np.linspace(-.8, .8, 9)])); qa, qe = sk(t); az = np.radians(lerp(3.2, 0, ss(1.5, 7, t))) + qa; el += qe
     pos = np.array([-.8 * t * 0, 0, 0.]); d = np.array([np.cos(el) * np.cos(az), np.cos(el) * np.sin(az), np.sin(el)]); return Cam(pos, pos + d, fov=lerp(58, 52, ss(3, 10, t)), roll=lerp(.035, 0, ss(0, 6, t)))
 _B = []; P13 = None
 def backdrop(t, cam):
@@ -48,13 +52,23 @@ def halos(img, t, cam):
     for sg, e in ((.55, 5.), (1.7, 5.), (5.5, 3.2)): splat(img, q[ok], (AMBER * [1, 1.12, 1.25])[None].astype(np.float32) * (k * e * r ** 2 * .02)[ok][:, None].astype(np.float32), (r * sg)[ok])
     P = FP - [12.7, 0, 0]; q, z = cam.project(P); k = ign(t, FT) * surge(t); r = cam.foc / z; m = (k > .01) & (q[:, 0] > -60) & (q[:, 0] < W + 60) & (q[:, 1] > -60) & (q[:, 1] < H + 60); c = (AMBER * [1, 1.12, 1.25])[None].astype(np.float32); splat(img, q[m], c * (k[m] * 20 * (r[m] / 2.4) ** 2)[:, None].astype(np.float32), 1.15); splat(img, q[m], c * (k[m] * 26 * (r[m] / 2.4) ** 2)[:, None].astype(np.float32), 4.5); return img
 _S = {}
+def _off(t, sk):
+    """震动造成的画面位移（像素）"""
+    c0 = camera(t, lambda _: (0., 0.)); q, _ = camera(t, sk).project((c0.pos + c0.f * 1e5)[None]); return np.array([q[0][0] - c0.cx, q[0][1] - c0.cy], np.float32)
 def layer(t):
+    """舰队层：抵消旧震动、换上低频震动，并用相邻帧光流补 180 度快门的运动模糊"""
     import tween
     d = os.environ.get('S22', f'{CACHE}/s22'); 
     if d not in _S: _S[d] = tween.Seq(d, W, H)
-    return _S[d].at(t * 24)
+    S = _S[d]; f = t * 24; A = S.at(f)
+    if t > 5.2: return A
+    B = S.at(f + 1); D = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM); fl = D.calc(S.gray(A), S.gray(B), None) - (_off(t + 1 / 24, _bake) - _off(t, _bake)) + (_off(t + 1 / 24, quake) - _off(t, quake)); fl *= (np.clip(A[..., 3:], 0, 1) > .02)
+    m = np.hypot(fl[..., 0], fl[..., 1]) + 1e-3; g = lambda x: cv2.GaussianBlur(x, (0, 0), 7); fl = g(fl * m[..., None]) / np.maximum(g(m), 1e-2)[..., None]; fl *= np.minimum(1, 40 / np.maximum(np.hypot(fl[..., 0], fl[..., 1]), 1e-3))[..., None]
+    o = _off(t, quake) - _off(t, _bake); yy, xx = np.mgrid[:H, :W].astype(np.float32); xx -= o[0]; yy -= o[1]; o = 0; S5 = np.linspace(-.25, .25, 9)
+    for u in S5: o = o + cv2.remap(A, xx - np.float32(u) * fl[..., 0], yy - np.float32(u) * fl[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    return np.ascontiguousarray(o / len(S5), np.float32)
 GRADE = dict(exp=1.25, bloom=.16, halo=.06, streak=.035, streak_col=(1.0, .72, .42), vig=.40, grain=.024)
-def render(t): cam = camera(t); a = layer(t); img = backdrop(t, cam); return halos(img * (1 - np.clip(a[..., 3:], 0, 1)) + a[..., :3], t, cam)
+def render(t): cam = camera(t, quake); a = layer(t); img = backdrop(t, cam); return halos(img * (1 - np.clip(a[..., 3:], 0, 1)) + a[..., :3], t, cam)
 def still(t, fi): return look.finish(render(t), fi, **GRADE)
 if __name__ == '__main__':
     if sys.argv[1] == 'comp':

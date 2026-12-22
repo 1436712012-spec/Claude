@@ -72,7 +72,8 @@ def render(t, aa=2, w=W, h=H):
         S, _ = unity.sky(W, H, hor=2.0, top=(.0008, .0016, .0040), low=(.0010, .0020, .0046), stars=.8, planet=dict(cx=.80, cy=.02, R=.20, tilt=.42, ringt=.18, lit=.42), dx=-.03 * (t / DUR)); img += S * (1 - mask[..., None])
     return img + L + cv2.resize(gl, (W, H), interpolation=cv2.INTER_CUBIC) * .16
 GRADE = dict(exp=1.65, bloom=.17, halo=.05, streak=.012, streak_col=(1., .7, .4), vig=.40, grain=.022, sat=1.34, con=1.24)
-def still(t, fi): return look.finish(render(t), fi, **GRADE)
+def still(t, fi):
+    import shutter; k = .19 / 24; fl = shutter.ball_flow(camera(t)[0], camera(max(t - k, 0))[0], camera(t + k)[0], RP, W, H); return look.finish(shutter.smear(render(t), fl), fi, **GRADE)
 if __name__ == '__main__':
     import time
     print('TB', np.round(TB, 2), [lamps(t) for t in range(11)])
