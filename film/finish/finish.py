@@ -26,6 +26,13 @@ def paint(f, solid, light, cx, cy, size):
     reg[...] = (np.clip(p, 0, 1) * 65535 + .5).astype(np.uint16)
 
 
+def sink(f, t):
+    """On tall frames the closed eye's cheek ends a hair above the bottom edge; for that second the vignette runs all the way to black."""
+    H, W = f.shape[:2]; k = float(np.clip((t - 64.5) / .5, 0, 1) * np.clip((67.0 - t) / .6, 0, 1))
+    if H > W and k > 0: n = int(H * .055); y = np.linspace(0, 1, n, dtype=np.float32); f[H - n:] = (f[H - n:] * (1 - k * np.minimum(1, y * 1.7) ** 2 * (3 - 2 * np.minimum(1, y * 1.7)))[:, None, None]).astype(np.uint16)
+    return f
+
+
 class Titles:
     def __init__(s, cut, W, H, langs):
         s.W, s.H = W, H; short = min(W, H); tall = H > W; zh = short * (.0480 if tall else .0410); en = zh * .70; slot = dict(low=.738 if tall else .880, top=.232 if tall else .135); s.items = []
@@ -131,7 +138,7 @@ def main():
     src, wav, out = o.files; W, H, N = probe(src); W, H = map(int, o.scale.split("x")) if o.scale else (W, H); start = CUTS[o.cut]["start"] if o.first is None else o.first; s0 = int(round(start * o.fps)) % N; total = int(o.dur * o.fps) if o.dur else N
     titles = None if o.clean else Titles(o.cut, W, H, langs); grain = Grain(W, H)
     af = f"aloop=loop=2:size={int(round(N / o.fps * 48000))},atrim=start={s0 / o.fps:.6f}:duration={total / o.fps:.6f},asetpts=PTS-STARTPTS"          # the score follows the picture round the loop
-    run(encoder(out, W, H, o.fps, wav, af, o.crf, o.maxrate, o.preset), frames(src, W, H, N, s0, total, o.fps, o.scale), lambda f, i, k: grain.add(titles.draw(f, i / o.fps) if titles else f, k), total, out)
+    run(encoder(out, W, H, o.fps, wav, af, o.crf, o.maxrate, o.preset), frames(src, W, H, N, s0, total, o.fps, o.scale), lambda f, i, k: grain.add(titles.draw(sink(f, i / o.fps), i / o.fps) if titles else sink(f, i / o.fps), k), total, out)
 
 
 if __name__ == "__main__": main()
