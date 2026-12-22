@@ -170,7 +170,7 @@ def S21(w, spp):
     for k, tx in enumerate(T):
         n = NT_(f'rf{k}'); im = bpy.data.images.load(tx); im.colorspace_settings.name = 'Non-Color'; uv = n('Coord').outputs['UV']; t = n('Img', {0: uv}, extension='CLIP'); t.image = im; mt = n.out(n('AddS', {0: n('Emission', {0: t.outputs[0], 1: 1.6}), 1: n('ShaderNodeBsdfTransparent')})); p = c + f * .02 * k; q = mesh(f'ref{k}', np.array([p - u * H - v * H, p + u * H - v * H, p + u * H + v * H, p - u * H + v * H]), np.array([[0, 1, 2, 3]]), mt, False); l = q.data.uv_layers.new(name='UV'); l.data.foreach_set('uv', np.array([0, 0, 1, 0, 1, 1, 0, 1], np.float32)); q.visible_camera = False; q.lightgroup = f'r{k}'
     bl.bg(.25, .42, .80, .05, 'amb'); bl.light('AREA', (-1.5, -2.1, 3.3), (1.0, .70, .40), 62, .55, look=(0, 0, 1.78), group='key', size_y=.9); bl.light('AREA', (1.7, 1.2, 2.7), (.55, .74, 1.0), 95, .5, look=(0, 0, 1.8), group='rim', size_y=1.1); bl.light('AREA', (-1.5, 1.3, 2.3), (1.0, .55, .20), 46, .5, look=(0, 0, 1.8), group='rim', size_y=1.1)
-    bl.camera((-.16, -1.62, 1.725), (.035, 0, 1.812 if 'VERT' not in os.environ else 1.752), fov=27 if 'VERT' not in os.environ else 24.6, focus=(0, -.15, 1.80), fstop=2.2); return sc          # VERT：竖版，视角按高度算
+    bl.camera((-.16, -1.62, 1.725), (.035, 0, 1.812 if 'VERT' not in os.environ else 1.885), fov=27 if 'VERT' not in os.environ else 24.6, focus=(0, -.15, 1.80), fstop=2.2); return sc          # VERT：竖版，视角按高度算
 if __name__ == '__main__':
     name, out, w, spp = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]); OUT = out; r = globals()[name](w, spp)
     if name in ('SD', 'S14', 'S15', 'S16', 'S17', 'S18', 'S19', 'S20', 'S21'): print(name, round(bl.render(out), 1), 's', flush=True)
