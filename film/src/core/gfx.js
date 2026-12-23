@@ -29,6 +29,7 @@ for (const sig of [
   'void tex_relief(uint8_t*,int,int,int,int,float,uint32_t,uint32_t,uint32_t,float,float)',
   'void pigment(uint8_t*,int,int,float,float,float,int,int,uint32_t)',
   'void monochrome(uint8_t*,int,int,float,float,float,float,int)',
+  'void pot(uint8_t*,uint8_t*,int,int,float,float,float,float,float,float*,uint32_t)',
 ]) { const n = sig.match(/void (\w+)/)[1]; C[n] = lib.func(sig); }
 const num = c => { const v = U.hex(c); return (v[0] << 16 | v[1] << 8 | v[2]) >>> 0; };
 
@@ -102,13 +103,13 @@ function tube(c, w, { cap0 = 1, cap1 = 1 } = {}) {
   return [...L, ...cap(L[n - 1], R[n - 1], cap1), ...R.reverse(), ...cap(R[n - 1], L[0], cap0)];
 }
 // Two-bone limb with a softly rounded joint.
-function limb(a, b, c, w, r = .38, seg = 0) {
+function limb(a, b, c, w, r = .38, seg = 0, caps) {
   seg = seg || Math.max(7, Math.ceil((Math.hypot(b[0] - a[0], b[1] - a[1]) + Math.hypot(c[0] - b[0], c[1] - b[1])) / 16));
   const p = [a], m1 = [lerp(b[0], a[0], r), lerp(b[1], a[1], r)], m2 = [lerp(b[0], c[0], r), lerp(b[1], c[1], r)];
   for (let i = 1; i < seg; i++) p.push([lerp(a[0], m1[0], i / seg), lerp(a[1], m1[1], i / seg)]);
   for (let i = 0; i <= seg; i++) { const t = i / seg, u = 1 - t; p.push([u * u * m1[0] + 2 * u * t * b[0] + t * t * m2[0], u * u * m1[1] + 2 * u * t * b[1] + t * t * m2[1]]); }
   for (let i = 1; i <= seg; i++) p.push([lerp(m2[0], c[0], i / seg), lerp(m2[1], c[1], i / seg)]);
-  return tube(p, w);
+  return tube(p, w, caps);
 }
 // Pressure-sensitive brush line. prof: half-width multiplier along 0..1.
 const TAPER = t => Math.sin(Math.PI * Math.pow(t, .8)) ** .55;

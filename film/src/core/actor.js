@@ -3,6 +3,7 @@
 const { TAU, DEG, clamp, lerp, smooth, mod, hash, mix, darken, lighten, rgba, noise1 } = require('./util');
 const G = require('./gfx');
 const { poly, limb, tube, spline, ell, stroke, blob, curve } = G;
+const Hm = require('./human');
 
 // ---------- expressions ----------
 // eo eye open, lx/ly gaze, ps pupil size, br brow raise, ba brow angle (+angry -sad), sm smile, op mouth open, mw mouth width, th teeth, tg tongue, bl blush, ll lower lid
@@ -35,7 +36,10 @@ const LOOK = {
 const look = o => ({ ...LOOK, ...o });
 const ink = (ctx, st, p, w = st.lw) => { if (!st.ink || w <= 0) return; ctx.strokeStyle = st.ink; ctx.lineWidth = w; ctx.stroke(p); };
 // Parts of one mass share a single outline: ink every part first, then fill every part.
-function mass(ctx, st, parts, w = st.lw) { if (st.ink && w > 0) { ctx.strokeStyle = st.ink; ctx.lineWidth = w * 2; for (const [p] of parts) ctx.stroke(p); } for (const [p, c] of parts) if (c) { ctx.fillStyle = c; ctx.fill(p); } }
+function mass(ctx, st, parts, w = st.lw) {
+  if (st.ink && w > 0) { ctx.strokeStyle = st.ink; ctx.lineWidth = w * 2; for (const [p] of parts) ctx.stroke(p); const k = st.weight == null ? .32 : st.weight; if (k) { ctx.save(); ctx.translate(-w * k * .5, w * k); for (const [p] of parts) ctx.stroke(p); ctx.restore(); } } // heavier on the shadow side
+  for (const [p, c] of parts) if (c) { ctx.fillStyle = c; ctx.fill(p); if (st.cel) { ctx.save(); ctx.clip(p); const q = new G.Path2D(); q.rect(-3000, -3000, 6000, 6000); q.addPath(p, { a: 1, b: 0, c: 0, d: 1, e: st.cel[0], f: st.cel[1] }); ctx.fillStyle = st.celC || rgba(darken(c, .5), .3); ctx.fill(q, 'evenodd'); ctx.restore(); } }
+}
 
 // Turns an outline into fur: irregular clumps that lean with gravity.
 function fur(pts, amp, seed = 1, step = 15, pick = () => 1) {
@@ -59,34 +63,15 @@ function headSpace(H) {
 }
 
 function eye(ctx, st, h, e, side, B) {
-  const R = h.R, es = B.eye, sx = (B.eye > 1.3 ? .46 : .35) * side, uy = .1 + (B.eye > 1.3 ? .06 : 0), c = h.on(uy, sx, 1.0); const ang = h.th - Math.atan2(sx, .93), fs = Math.sqrt(Math.max(0, Math.cos(ang)) ** 2 + .1); if (Math.cos(ang) < -.12) return;
-  const rx = .225 * es * R * fs, ry = .28 * es * R * (e.eo > 1 ? lerp(1, e.eo, .75) : 1), lw = st.fine; ctx.save(); ctx.translate(c[0], c[1]); ctx.rotate(h.ro);
-  const E0 = ell(0, 0, rx, ry);
-  if (e.mode === 'norm') {
-    ctx.fillStyle = st.eyeW; ctx.fill(E0); ctx.save(); ctx.clip(E0);
-    const pr = .135 * es * R * e.ps * (st.pupilK || 1), px = clamp(e.lx + h.sn * .12, -1, 1) * rx * .5, py = -(-e.ly) * ry * .48;
-    if (st.iris) { ctx.fillStyle = st.iris; ctx.fill(ell(px, py, pr * 1.45 * Math.max(.55, fs), pr * 1.45)); }
-    ctx.fillStyle = st.pupil; ctx.fill(ell(px, py, pr * Math.max(.6, fs), pr)); if (e.ps > .5) { ctx.fillStyle = st.eyeW; ctx.fill(ell(px - pr * .32, py - pr * .38, pr * .33)); if (e.ps > 1.1) ctx.fill(ell(px + pr * .35, py + pr * .35, pr * .2)); }
-    const o = clamp(e.eo, 0, 1), tilt = clamp(e.ba, -1.2, 1.2) * .34 * -side * (h.ct >= 0 ? 1 : 1), ly = lerp(ry * 1.05, -ry * 1.02, o), lid = st.lid || st.skinD;
-    if (o < .985 || Math.abs(e.ba) > .3) { const k = Math.abs(e.ba) > .3 && o > .8 ? ry * .3 : 0; ctx.save(); ctx.translate(0, ly + k); ctx.rotate(tilt); ctx.fillStyle = lid; ctx.fillRect(-rx * 2, -ry * 3, rx * 4, ry * 3); ctx.strokeStyle = st.ink || st.pupil; ctx.lineWidth = lw * 1.25; ctx.beginPath(); ctx.moveTo(-rx * 2, 0); ctx.lineTo(rx * 2, 0); ctx.stroke(); ctx.restore(); }
-    if (e.ll > .02) { ctx.fillStyle = lid; const y = ry - e.ll * ry * 1.3; ctx.beginPath(); ctx.ellipse(0, y + ry, rx * 1.5, ry, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = st.ink || st.pupil; ctx.lineWidth = lw * .8; ctx.stroke(); }
-    ctx.restore(); if (st.ink) { ctx.strokeStyle = st.ink; ctx.lineWidth = lw; ctx.stroke(E0); }
-  } else {
-    ctx.strokeStyle = st.ink || st.pupil; ctx.lineWidth = lw * 1.7; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; const w = rx * 1.05, q = ry * .75; ctx.beginPath();
-    if (e.mode === 'happy') { ctx.moveTo(-w, q * .45); ctx.quadraticCurveTo(0, -q * 1.25, w, q * .45); ctx.stroke(); }
-    else if (e.mode === 'closed') { ctx.moveTo(-w, 0); ctx.quadraticCurveTo(0, q * .8, w, 0); ctx.stroke(); }
-    else if (e.mode === 'x') { const d = side * (h.ct > 0 ? -1 : 1); ctx.moveTo(-w * .8 * -d, -q * .7); ctx.lineTo(w * .7 * -d, 0); ctx.lineTo(-w * .8 * -d, q * .7); ctx.stroke(); }
-    else if (e.mode === 'spiral') { ctx.fillStyle = st.eyeW; ctx.fill(E0); ctx.lineWidth = lw; ctx.stroke(E0); ctx.lineWidth = lw * .9; ctx.beginPath(); for (let i = 0; i <= 40; i++) { const a = i * .33 - (h.t || 0) * 9, r = i / 40; ctx.lineTo(Math.cos(a) * r * rx * .85, Math.sin(a) * r * ry * .85); } ctx.stroke(); }
-    else { const k = ry * 1.12; ctx.fillStyle = e.mode === 'heart' ? '#e23a4c' : (st.starC || '#fff'); const p = new G.Path2D(); if (e.mode === 'heart') { p.moveTo(0, k * .9); p.bezierCurveTo(-k * 1.5, -k * .1, -k * .75, -k * 1.15, 0, -k * .4); p.bezierCurveTo(k * .75, -k * 1.15, k * 1.5, -k * .1, 0, k * .9); } else for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? k * .45 : k * 1.05; p[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r); } p.closePath(); ctx.save(); ctx.scale(Math.max(.6, fs), 1); ctx.fill(p); ctx.lineWidth = lw; ctx.stroke(p); ctx.restore(); }
-  }
-  ctx.restore();
+  const R = h.R, es = B.eye, sx = (B.eye > 1.3 ? .46 : .35) * side, uy = .1 + (B.eye > 1.3 ? .06 : 0), c = h.on(uy, sx, 1.0), ang = h.th - Math.atan2(sx, .93); if (Math.cos(ang) < -.12) return; const fs = Math.sqrt(Math.max(0, Math.cos(ang)) ** 2 + .1);
+  Hm.drawEye(ctx, st, { x: c[0], y: c[1], ro: h.ro, hw: .235 * es * R, hh: .275 * es * R, fs, out: side > 0 ? -1 : 1, R, gaze: h.sn * .12 }, e, h.t || 0);
 }
 
-function tuft(ctx, st, h, sway, k = 1) { // the one curl he keeps for sixty million years
+function tuft(ctx, st, h, sway, k = 1, w = 1) { // the one curl he keeps for sixty million years
   const [x, y] = h.P(.12, .93, 0), R = h.R * k, a = h.ro + sway, r = (px, py) => [x + (px * Math.cos(a) - py * Math.sin(a)) * R, y + (px * Math.sin(a) + py * Math.cos(a)) * R], d = h.sn >= 0 ? 1 : -1;
-  const S1 = stroke([[-.02, .12], [-.06, -.2], [.1, -.47], [.36, -.5], [.44, -.32], [.32, -.24]].map(p => r(p[0] * d, p[1])), R * .115, { prof: t => (t < .12 ? .6 + t * 3.3 : 1.02 - .72 * t) });
-  const S2 = stroke([[-.1, .1], [-.2, -.14], [-.16, -.36], [-.02, -.46]].map(p => r(p[0] * d, p[1])), R * .085, { prof: t => 1 - .85 * t });
-  const S3 = stroke([[-.16, .12], [-.32, -.03], [-.38, -.2]].map(p => r(p[0] * d, p[1])), R * .07, { prof: t => 1 - .85 * t });
+  const S1 = stroke([[-.02, .12], [-.06, -.2], [.1, -.47], [.36, -.5], [.44, -.32], [.32, -.24]].map(p => r(p[0] * d, p[1])), R * .115 * w, { prof: t => (t < .12 ? .6 + t * 3.3 : 1.02 - .72 * t) });
+  const S2 = stroke([[-.1, .1], [-.2, -.14], [-.16, -.36], [-.02, -.46]].map(p => r(p[0] * d, p[1])), R * .085 * w, { prof: t => 1 - .85 * t });
+  const S3 = stroke([[-.16, .12], [-.32, -.03], [-.38, -.2]].map(p => r(p[0] * d, p[1])), R * .07 * w, { prof: t => 1 - .85 * t });
   mass(ctx, st, [[S3, st.hair], [S2, st.hair], [S1, st.hair]], st.lw * .8);
 }
 
@@ -98,6 +83,7 @@ function ear(ctx, st, h, side, B, front) {
 }
 
 function drawHead(ctx, st, H, e, B, wear = {}, t = 0) {
+  if (!st.furry && B.muz < .3) return Hm.drawHumanHead(ctx, st, H, e, B, wear, t, { headSpace, ink, mass, tuft });
   const h = headSpace(H); h.t = t; const { P, on, wide, patch, R } = h, m = B.muz, sway = (H.sway || 0), fine = st.fine; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   if (wear.headBack) wear.headBack(ctx, h, st, e);
   if (!wear.noEars) { ear(ctx, st, h, 1, B, false); ear(ctx, st, h, -1, B, false); }
@@ -167,11 +153,16 @@ function foot(ctx, st, leg, B, col, ape) {
 // ---------- body ----------
 function legShape(l, B, st, k = 1) { const w = [B.wThigh * k, B.wThigh * .92 * k, [B.wKnee * .95 * k, B.wKnee * 1.05 * k], [B.wCalf * 1.12 * k, B.wCalf * .82 * k], B.wAnk * k]; return limb(l.hip, l.kn, l.an, w, .34); }
 function armShape(a, B, k = 1) { return limb(a.sh, a.el, a.ha, [B.wSh * .92 * k, B.wSh * k, B.wElb * k, B.wFore * 1.1 * k, B.wWr * k], .3); }
-function torsoShape(p, B, k = 1) { const c = spline([p.spine[0], p.spine[1], p.spine[2], p.spine[3], p.neckTop], false, 8); return tube(c, [[B.wHip * .96 * k, B.wHip * .8 * k], [B.wBelly * .74 * k, B.wBelly * 1.06 * k], [B.wChest * .9 * k, B.wChest * 1.0 * k], [B.wChest * .72 * k, B.wChest * .74 * k], [B.wNeck * k, B.wNeck * .8 * k], [B.wNeck * .8, B.wNeck * .7]]); }
+function torsoShape(p, B, k = 1, caps) { const c = spline([p.spine[0], p.spine[1], p.spine[2], p.spine[3], p.neckTop], false, 8); return tube(c, [[B.wHip * .96 * k, B.wHip * .8 * k], [B.wBelly * .74 * k, B.wBelly * 1.06 * k], [B.wChest * .9 * k, B.wChest * 1.0 * k], [B.wChest * .72 * k, B.wChest * .74 * k], [B.wNeck * k, B.wNeck * .8 * k], [B.wNeck * .8, B.wNeck * .7]], caps); }
 
+function armMass(ctx, st, path, col, p, sh, r) {
+  const T = poly(torsoShape(p, p.B, 1.06)), R1 = r * 1.75, all = q => { q.rect(-3000, -3000, 6000, 6000); return q; }, o1 = all(new G.Path2D()), o2 = all(new G.Path2D()), cc = ell(sh[0], sh[1], R1, R1); o1.addPath(cc); o2.addPath(T); const pen = () => { ctx.strokeStyle = st.ink; ctx.lineWidth = st.lw * 2; ctx.stroke(path); const k = st.weight == null ? .32 : st.weight; if (k) { ctx.save(); ctx.translate(-st.lw * k * .5, st.lw * k); ctx.stroke(path); ctx.restore(); } };
+  if (st.ink) { ctx.save(); ctx.clip(o1, 'evenodd'); pen(); ctx.restore(); ctx.save(); ctx.clip(cc); ctx.clip(o2, 'evenodd'); pen(); ctx.restore(); }
+  ctx.fillStyle = col; ctx.fill(path); if (st.cel) { ctx.save(); ctx.clip(path); ctx.clip(o1, 'evenodd'); const q = all(new G.Path2D()); q.addPath(path, { a: 1, b: 0, c: 0, d: 1, e: st.cel[0] * .8, f: st.cel[1] * .5 }); ctx.fillStyle = st.celC || rgba(darken(col, .5), .3); ctx.fill(q, 'evenodd'); ctx.restore(); }
+}
 function drawArm(ctx, st, p, k, wear) {
   const a = p.arms[k], B = p.B, far = k === 'L', sh = c => (far && st.far < 1 ? darken(c, 1 - st.far) : c), col = sh(st.furry ? st.fur : st.skin); let s = armShape(a, B); if (st.furry && st.spikes) s = fur(s, 10 * st.spikes, far ? 5 : 8, 16, (x, y, nx, ny) => (nx < .05 ? 1 : .12));
-  if (!(wear.hideArm && wear.hideArm(k))) { if (!far || true) hand(ctx, st, a.ha, a.ang, B.hand, a.pose, sh(st.skin), k, a.spread == null ? 1 : a.spread); mass(ctx, st, [[poly(s), col]]); if (!far && st.ink) { const q = B.wSh * .98; ctx.fillStyle = col; ctx.fill(ell(a.sh[0] - q * .1, a.sh[1] - q * .55, q * (st.furry ? 1.12 : .9), q * .95)); } }
+  if (!(wear.hideArm && wear.hideArm(k))) { if (!far || true) hand(ctx, st, a.ha, a.ang, B.hand, a.pose, sh(st.skin), k, a.spread == null ? 1 : a.spread); if (far) mass(ctx, st, [[poly(s), col]]); else if (st.furry) { mass(ctx, st, [[poly(s), col]]); if (st.ink) { const q = B.wSh * .98; ctx.fillStyle = col; ctx.fill(ell(a.sh[0] - q * .1, a.sh[1] - q * .55, q * 1.12, q * .95)); } } else armMass(ctx, st, poly(s), col, p, a.sh, B.wSh); }
   if (wear.arm) wear.arm(ctx, p, k, st, sh);
 }
 function drawLeg(ctx, st, p, k, wear) {
@@ -201,4 +192,4 @@ function drawActor(ctx, p, face, st, wear = {}, { x = 0, y = 0, k = 1, flip = 1 
   ctx.restore(); return h;
 }
 
-module.exports = { EX, getEx, express, LOOK, look, mass, ink, fur, headSpace, drawHead, hand, foot, legShape, armShape, torsoShape, drawActor, drawArm, drawLeg, drawBody, tuft, eye };
+module.exports = { armMass, EX, getEx, express, LOOK, look, mass, ink, fur, headSpace, drawHead, hand, foot, legShape, armShape, torsoShape, drawActor, drawArm, drawLeg, drawBody, tuft, eye };
