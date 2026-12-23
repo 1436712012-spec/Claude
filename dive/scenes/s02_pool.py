@@ -46,4 +46,4 @@ def build(k):
     lamp("AREA", (0, 8, wz - .4), 60, (.12, .85, .85), 6, rot=(pi, 0, 0), sy=14); lamp("POINT", (0, yw + .7, pz), 14, (1, .55, .5), .3)
     [ripples((sx, c + 1.7, wz + .03), 1500 * h, scale=4.2, sharp=7., floor=.03, seed=c, look=(sx - .5, c + 2.6, 5)) for (c, h), sx in zip([(.6, 1.3)] + sky, (1.7, 1.5, 1.3, 1.5, 1.2))]          # the sun, thrown back up by the water
     sh = [dict(o=(0, c, H), u=(2.05, 0, 0), v=(0, h, 0), d=[float(x) for x in sun], c=[1.0, .88, .62], k=.012) for c, h in sky]
-    return dict(E=frame((.0, .0, 1.35), (0, 1, -.06)), aE=1.0, aspect=.75, exit=way, mid=[((-.55, 6.4, .95), (0, yw, 1.10), -.05), ((.12, 12.2, 1.1), (0, yw, pz), .02)], ev=-.42, fog=[(.24, .46, .47), .0040], shafts=sh, lens=[.66, .28])
+    return dict(E=frame((.0, .0, 1.35), (0, 1, -.06)), aE=1.0, aspect=.75, exit=way, mid=[((-.55, 6.4, .95), (0, yw, 1.10), -.05), ((.12, 12.2, 1.1), (0, yw, pz), .02)], ev=-.66, fog=[(.24, .46, .47), .0025], shafts=sh, lens=[.66, .28])
