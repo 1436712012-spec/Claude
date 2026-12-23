@@ -32,7 +32,7 @@ export interface Palette {
   glassA: number; glassB: number;
   /** what shines through the holes */
   light: number;
-  moon: { x: number; y: number; r: number; color: number };
+  moon: { x: number; y: number; r: number; color: number; gain?: number };
 }
 
 /** normal blending, except that alpha keeps count of how much of the curtain is still visible */
@@ -41,6 +41,7 @@ export const ADD: Partial<THREE.ShaderMaterialParameters> = { transparent: true,
 
 export const SHARED_GLSL = /* glsl */ `
 uniform float uTime;
+uniform float uPixel; // world units per screen pixel at distance 1
 uniform sampler2D tGrain;
 uniform vec4 uLightPos[4]; uniform vec3 uLightCol[4];
 vec3 grain(vec2 p){ return texture(tGrain, p).rgb; }
@@ -94,22 +95,23 @@ class Sheet {
   depth: THREE.ShaderMaterial; paint: THREE.ShaderMaterial; depthMesh: THREE.Mesh; paintMesh: THREE.Mesh;
   constructor(gfx: Gfx, shared: Record<string, THREE.IUniform>, size: number) {
     this.holes = target(size, size / 2, { format: THREE.RGFormat });
-    const own = { uPlace: { value: new THREE.Vector3() }, uFlip: { value: 1 }, uHalf: { value: new THREE.Vector2(1, 1) }, uCam: { value: new THREE.Vector2() }, uMid: { value: new THREE.Vector2() }, tArt: { value: null }, tHoles: { value: this.holes.texture }, uOpen: { value: 0 } };
+    const own = { uPlace: { value: new THREE.Vector3() }, uFlip: { value: 1 }, uHalf: { value: new THREE.Vector2(1, 1) }, uCam: { value: new THREE.Vector2() }, uMid: { value: new THREE.Vector2() }, tArt: { value: null }, tHoles: { value: this.holes.texture }, uOpen: { value: 0 }, uDist: { value: 1 } };
     this.depth = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: SHEET_VERT, uniforms: { ...shared, ...own }, colorWrite: false, depthWrite: true, depthTest: true, transparent: true, blending: THREE.NoBlending,
-      fragmentShader: GLSL_COMMON + SHEET_ART + /* glsl */ `out vec4 o; void main(){ float d = min(artAt(tArt, vP).r, holeAt(tHoles, vP).r) - uOpen; if (d < fwidth(d)) discard; o = vec4(1); }` });
+      fragmentShader: GLSL_COMMON + SHEET_ART + /* glsl */ `out vec4 o; uniform float uPixel, uDist; void main(){ float d = min(artAt(tArt, vP).r, holeAt(tHoles, vP).r) - uOpen; if (d < uPixel * uDist * .55) discard; o = vec4(1); }` });
     this.paint = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: SHEET_VERT, ...OVER, depthTest: true, depthFunc: THREE.LessEqualDepth,
       uniforms: { ...shared, ...own, tFront: { value: null }, tFrontHoles: { value: null }, uFront: { value: new THREE.Vector4(0, 0, 100, 1) }, uFrontOpen: { value: 0 },
         uTone: { value: new THREE.Vector3() }, uCrown: { value: new THREE.Vector3() }, uRim: { value: new THREE.Vector3() }, uLine: { value: new THREE.Vector3() }, uGlassA: { value: new THREE.Vector3() }, uGlassB: { value: new THREE.Vector3() },
-        uSeed: { value: 0 }, uSource: { value: new THREE.Vector2() }, uDist: { value: 1 }, uEmber: { value: new THREE.Vector3(1, 0.4, 0.1) }, uRimWidth: { value: 0.1 }, uHaze: { value: 0 } },
+        uSeed: { value: 0 }, uSource: { value: new THREE.Vector2() }, uEmber: { value: new THREE.Vector3(1, 0.4, 0.1) }, uRimWidth: { value: 0.1 }, uAir: { value: new THREE.Vector3() }, uHaze: { value: 0 }, uGloom: { value: 0 } },
       fragmentShader: GLSL_COMMON + SHARED_GLSL + SHEET_ART + /* glsl */ `
       out vec4 outColor;
       uniform sampler2D tFront, tFrontHoles; uniform vec4 uFront; uniform float uFrontOpen; uniform vec2 uCam;
-      uniform vec3 uTone, uCrown, uRim, uLine, uGlassA, uGlassB, uEmber; uniform vec2 uSource; uniform float uSeed, uDist, uRimWidth, uHaze;
+      uniform vec3 uTone, uCrown, uRim, uLine, uGlassA, uGlassB, uEmber, uAir; uniform vec2 uSource; uniform float uSeed, uDist, uRimWidth, uHaze, uGloom;
       float frontSdf(vec2 w){ vec2 p = w - uFront.xy; p.x *= uFront.w; return min(artAt(tFront, p).r, holeAt(tFrontHoles, p).r) - uFrontOpen; }
       void main(){
         vec4 art = artAt(tArt, vP); vec2 hole = holeAt(tHoles, vP);
         float d = min(art.r, hole.r) - uOpen;
-        float px = max(fwidth(d), 1e-4), cover = clamp(d / px + .5, 0., 1.);
+        // one pixel in world units, known exactly: detail finer than that melts away instead of breaking into blocks
+        float px = uPixel * uDist, cover = clamp(d / px + .5, 0., 1.);
         if (cover < .004) discard;
         vec2 n = vec2(dFdx(d), dFdy(d)) / px;                 // points into the paper, screen space
         vec3 g = grain(vP * .11 + uSeed), g2 = grain(vP * .031 - uSeed);
@@ -143,16 +145,19 @@ class Sheet {
           if (i == 0) { float zf = ${CAM_Z}. - uFront.z; if (zf < L.z - .5 && zf > vWorld.z) { float k = (zf - vWorld.z) / (L.z - vWorld.z); float s = frontSdf(mix(vWorld.xy, L.xy, k)); att *= 1. - .85 * smoothstep(-.9, .5, s); } }
           lit += uLightCol[i] * att;
         }
-        paper += lit * (uCrown * 1.6 + .035) * (1. + tooth * 1.6);
+        paper += lit * (uCrown * (1.6 + 9. * uGloom) + .035) * (1. + tooth * 1.6);
 
         // the thickness of the cut edge: lit on the side of the light, dark on the other
         vec2 toSource = normalize(uSource - (vWorld.xy - uCam) / uDist + 1e-4);
         float edge = 1. - smoothstep(0., w * .55 + px * 1.2, d);
+        float solid = smoothstep(-.4, 2.2, textureLod(tArt, (vP - vec2(${SHEET.x}., ${SHEET.y}.)) / vec2(${SHEET.w}., ${SHEET.h}.), 5.).r / w); // are we part of something big?
+        edge *= mix(1., .25 + .75 * solid, uHaze);
         float facing = dot(-n, toSource);
         vec3 col = paper;
         col += uRim * edge * (max(0., facing) * (.16 + 1.7 * near) + .012);
         col *= 1. - edge * max(0., -facing) * .5;
 
+        col = mix(col, uAir, uHaze * uHaze * (.34 + .16 * exp(-max(0., vWorld.y / uDist + .08) * 9.)));
         // glass: coloured film with the light right behind it
         float cell = hash21(floor(vP * .7) + uSeed);
         float flick = .86 + .14 * sin(uTime * (1.3 + cell * 2.) + cell * 40.);
@@ -183,7 +188,7 @@ export class Sheets {
   speed = 0.55;
   time = 0;
   camX = 0; camY = 0;
-  halfW = 0.889; halfH = 0.5;
+  halfW = 0.889; halfH = 0.5; pixels = 720;
   next: () => { art: THREE.Texture; x: number; flip: number; y?: number } | null = () => null;
   private punch: THREE.ShaderMaterial;
   private queue: { target: THREE.WebGLRenderTarget; uv: [number, number]; size: [number, number]; r: number; seed: number; ragged: number }[] = [];
@@ -195,18 +200,20 @@ export class Sheets {
   /** 0 night … 1 dawn: how far the light behind the curtain has come through */
   dawn = 0;
   eclipse = 0;
+  /** 0 … 1: without the moon only lamps and shots light the paper */
+  gloom = 0;
 
   constructor(private gfx: Gfx, public count = 10, holeSize = 1024, starSize = 2048) {
-    this.shared = { uTime: { value: 0 }, tGrain: { value: makeGrain(gfx) }, uLightPos: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uLightCol: { value: [0, 1, 2, 3].map(() => new THREE.Vector3()) } };
+    this.shared = { uTime: { value: 0 }, uPixel: { value: 0.0014 }, tGrain: { value: makeGrain(gfx) }, uLightPos: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uLightCol: { value: [0, 1, 2, 3].map(() => new THREE.Vector3()) } };
     for (let i = 0; i < count; i++) { const s = new Sheet(gfx, this.shared, holeSize); s.u = (i + 0.5) / count; this.sheets.push(s); }
     this.curtainHoles = target(starSize, Math.round(starSize * 0.5625));
     const g = new THREE.PlaneGeometry(2, 2); this.mesh = new THREE.Mesh(g); this.mesh.frustumCulled = false; this.scene.add(this.mesh);
     this.curtain = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, transparent: true, blending: THREE.NoBlending, depthTest: true, depthWrite: false, vertexShader: SHEET_VERT,
       uniforms: { ...this.shared, uPlace: { value: new THREE.Vector3(0, 0, CAM_Z - CURTAIN_D) }, uFlip: { value: 1 }, uHalf: { value: new THREE.Vector2(1, 1) }, uCam: { value: new THREE.Vector2() }, uMid: { value: new THREE.Vector2() }, tStars: { value: this.curtainHoles.texture },
-        uZenith: { value: this.tones.zenith }, uHorizon: { value: this.tones.horizon }, uGlow: { value: this.tones.glow }, uLight: { value: this.tones.light }, uMoon: { value: new THREE.Vector4() }, uMoonCol: { value: this.tones.moon }, uLine: { value: this.tones.line }, uDawn: { value: 0 }, uEclipse: { value: 0 }, tMoon: { value: null }, tSky: { value: null }, uFeast: { value: 0 } },
+        uZenith: { value: this.tones.zenith }, uHorizon: { value: this.tones.horizon }, uGlow: { value: this.tones.glow }, uLight: { value: this.tones.light }, uMoon: { value: new THREE.Vector4() }, uMoonCol: { value: this.tones.moon }, uLine: { value: this.tones.line }, uDawn: { value: 0 }, uEclipse: { value: 0 }, tMoon: { value: null }, tSky: { value: null }, uFeast: { value: 0 }, uGloom: { value: 0 } },
       fragmentShader: GLSL_COMMON + SHARED_GLSL + /* glsl */ `
       in vec3 vWorld; in vec2 vP; out vec4 outColor;
-      uniform sampler2D tStars, tMoon, tSky; uniform vec3 uZenith, uHorizon, uGlow, uLight, uMoonCol, uLine; uniform vec4 uMoon; uniform float uDawn, uEclipse, uFeast;
+      uniform sampler2D tStars, tMoon, tSky; uniform vec3 uZenith, uHorizon, uGlow, uLight, uMoonCol, uLine; uniform vec4 uMoon; uniform float uDawn, uEclipse, uFeast, uGloom;
       void main(){
         vec2 s = vP / ${CURTAIN_D}.;                              // angular position
         vec3 g = grain(s * 1.9), g2 = grain(s * .55 + .3);
@@ -224,6 +231,7 @@ export class Sheets {
         float glowNear = exp(-max(md, 0.) * 5.);
         col = mix(col, col * (1.22 + .5 * sk.a) + uGlow * (.012 + .10 * glowNear), body);
         col += (uGlow * (.05 + .55 * glowNear)) * body * (1. - smoothstep(0., se * 2.2 + .008, sk.r));
+        col *= 1. - .88 * uGloom;
         // moon: thin tissue over a round window
         float px = fwidth(md); float disc = smoothstep(px, -px, md);
         if (disc > 0.) { vec2 mu = m / uMoon.z * .5 + .5; vec4 art = texture(tMoon, mu); float seas = art.b * .5 + art.a * .18;
@@ -259,8 +267,8 @@ export class Sheets {
 
   setPalette(p: Palette, instant = false) {
     this.palette = p;
-    this.goal = { zenith: hex(p.zenith), horizon: hex(p.horizon), glow: hex(p.glow), far: hex(p.far), mid: hex(p.mid), near: hex(p.near), rim: hex(p.rim), line: hex(p.line), glassA: hex(p.glassA).multiplyScalar(1.9), glassB: hex(p.glassB).multiplyScalar(1.9), light: hex(p.light), moon: hex(p.moon.color).multiplyScalar(0.92) };
-    if (instant) { for (const k of Object.keys(this.tones) as (keyof typeof this.tones)[]) this.tones[k].copy(this.goal[k]); this.moon = { ...p.moon }; }
+    this.goal = { zenith: hex(p.zenith), horizon: hex(p.horizon), glow: hex(p.glow), far: hex(p.far), mid: hex(p.mid), near: hex(p.near), rim: hex(p.rim), line: hex(p.line), glassA: hex(p.glassA).multiplyScalar(1.9), glassB: hex(p.glassB).multiplyScalar(1.9), light: hex(p.light), moon: hex(p.moon.color).multiplyScalar(0.92 * (p.moon.gain ?? 1)) };
+    if (instant) { for (const k of Object.keys(this.tones) as (keyof typeof this.tones)[]) this.tones[k].copy(this.goal[k]); this.moon = { x: p.moon.x, y: p.moon.y, r: p.moon.r }; }
   }
   setMoonArt(t: THREE.Texture) { this.curtain.uniforms.tMoon.value = t; }
   setSky(t: THREE.Texture) { this.curtain.uniforms.tSky.value = t; }
@@ -317,16 +325,16 @@ export class Sheets {
 
   /** before the main target is bound: hole maps and per-sheet uniforms */
   prepare() {
-    this.flush();
-    const col = new THREE.Vector3(), T = this.tones;
+    this.flush(); this.shared.uPixel.value = 2 * this.halfH / this.pixels;
+    const col = new THREE.Vector3(), T = this.tones, lit = 1 - 0.9 * this.gloom;
     const src = this.moon;
     for (let i = 0; i < this.sorted.length; i++) {
       const s = this.sorted[i], u = s.paint.uniforms;
       const k = clamp((s.dist - 7) / 95, 0, 1), haze = Math.pow(k, 0.62);
       col.copy(T.near).lerp(T.mid, clamp(haze * 2, 0, 1)).lerp(T.far, clamp(haze * 2 - 1, 0, 1));
-      u.uTone.value.copy(col).multiplyScalar(0.62); u.uCrown.value.copy(col).lerp(T.glow, 0.02 + 0.16 * haze * haze).multiplyScalar(1.15); u.uHaze.value = haze;
-      u.uRim.value.copy(T.rim).multiplyScalar(0.35 + 0.65 * haze); u.uLine.value.copy(T.line).multiplyScalar(0.35 + 0.5 * haze);
-      u.uGlassA.value.copy(T.glassA); u.uGlassB.value.copy(T.glassB); u.uSeed.value = s.seed; u.uDist.value = s.dist; u.uSource.value.set(src.x, src.y);
+      u.uTone.value.copy(col).multiplyScalar(0.62 * lit); u.uCrown.value.copy(col).lerp(T.glow, 0.02 + 0.16 * haze * haze).multiplyScalar(1.15); u.uGloom.value = this.gloom; u.uHaze.value = haze;
+      u.uAir.value.copy(T.far).multiplyScalar(0.5 * lit).addScaledVector(T.glow, 0.10 * lit); u.uRim.value.copy(T.rim).multiplyScalar((0.35 + 0.65 * haze) * lit); u.uLine.value.copy(T.line).multiplyScalar((0.35 + 0.5 * haze) * lit);
+      u.uGlassA.value.copy(T.glassA).multiplyScalar(1 - 0.72 * this.gloom); u.uGlassB.value.copy(T.glassB).multiplyScalar(1 - 0.72 * this.gloom); u.uSeed.value = s.seed; u.uDist.value = s.dist; u.uSource.value.set(src.x, src.y);
       u.uRimWidth.value = 0.0035 * s.dist + 0.012;
       u.uPlace.value.set(s.x, s.y, s.z); u.uFlip.value = s.flip; u.uCam.value.set(this.camX, this.camY); this.span(s.dist, u);
       s.depthMesh.renderOrder = -1 - i; s.paintMesh.renderOrder = 10 + i * 10; s.depthMesh.visible = s.paintMesh.visible = !!s.art && s.dist > 3.4;
@@ -336,7 +344,7 @@ export class Sheets {
       else { u.tFront.value = s.art; u.tFrontHoles.value = s.holes.texture; u.uFront.value.set(0, 900, 1e5, 1); }
     }
     const c = this.curtain.uniforms;
-    c.uCam.value.set(this.camX, this.camY); this.span(CURTAIN_D, c); c.uMoon.value.set(src.x, src.y, src.r, 0); c.uDawn.value = this.dawn; c.uEclipse.value = this.eclipse;
+    c.uCam.value.set(this.camX, this.camY); this.span(CURTAIN_D, c); c.uMoon.value.set(src.x, src.y, src.r, 0); c.uDawn.value = this.dawn; c.uEclipse.value = this.eclipse; c.uGloom.value = this.gloom;
     c.uPlace.value.set(this.camX, this.camY, CAM_Z - CURTAIN_D);
   }
 }

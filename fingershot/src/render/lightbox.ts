@@ -46,7 +46,7 @@ export class Lightbox {
     this.camera.position.set(ex, ey, CAM_Z); this.camera.rotation.set(0, 0, 0); this.camera.updateMatrixWorld();
     this.camera.projectionMatrix.makePerspective((-w - this.eye.x) * k, (w - this.eye.x) * k, (h - this.eye.y) * k, (-h - this.eye.y) * k, n, f, THREE.WebGLCoordinateSystem);
     this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
-    this.sheets.camX = ex; this.sheets.camY = ey; this.sheets.halfW = w / CAM_Z; this.sheets.halfH = h / CAM_Z;
+    this.sheets.camX = ex; this.sheets.camY = ey; this.sheets.halfW = w / CAM_Z; this.sheets.halfH = h / CAM_Z; this.sheets.pixels = this.post.height;
   }
 
   update(dt: number, time: number) {

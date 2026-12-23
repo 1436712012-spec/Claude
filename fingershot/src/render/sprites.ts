@@ -81,12 +81,12 @@ export class Puppets {
     const index = new Uint16Array(max * 6); for (let i = 0; i < max; i++) index.set([0, 1, 2, 0, 2, 3].map((k) => k + i * 4), i * 6);
     const ib = new THREE.BufferAttribute(index, 1);
     this.material = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, ...OVER, depthTest: true, side: THREE.DoubleSide,
-      uniforms: { ...shared, tAtlas: { value: atlas.texture }, uRim: { value: new THREE.Vector3(1, 0.8, 0.5) }, uAir: { value: new THREE.Vector4(0, 0, 0, 0) } },
+      uniforms: { ...shared, tAtlas: { value: atlas.texture }, uRim: { value: new THREE.Vector3(1, 0.8, 0.5) }, uAir: { value: new THREE.Vector4(0, 0, 0, 0) }, uGloom: { value: 0 } },
       vertexShader: /* glsl */ `in vec2 aUv; in vec4 aTint, aGold, aMore; out vec2 vUv; out vec4 vTint, vGold, vMore; out vec3 vWorld;
         void main(){ vUv = aUv; vTint = aTint; vGold = aGold; vMore = aMore; vWorld = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`,
       fragmentShader: GLSL_COMMON + SHARED_GLSL + /* glsl */ `
         in vec2 vUv; in vec4 vTint, vGold, vMore; in vec3 vWorld; out vec4 outColor;
-        uniform sampler2D tAtlas; uniform vec3 uRim; uniform vec4 uAir;
+        uniform sampler2D tAtlas; uniform vec3 uRim; uniform vec4 uAir; uniform float uGloom;
         void main(){
           vec4 art = texture(tAtlas, vUv); float unit = vMore.z, d = art.r * unit, burn = vMore.x, flash = vMore.y;
           vec3 g = grain(vUv * 3.1 + vMore.w), g2 = grain(vUv * 1.3 - vMore.w);
@@ -100,10 +100,11 @@ export class Puppets {
           vec3 col = vTint.rgb * (.40 + .75 * art.a) * (.80 + .40 * g.g + .35 * g2.b);
           col += vTint.rgb * exp(-max(d, 0.) / (w * 1.3)) * .55;
           col = mix(col, vTint.rgb * .10 + vGold.rgb * .55, art.b * .85);
+          col *= 1. - .82 * uGloom;
           vec3 lit = vec3(0); for (int i=0;i<4;i++){ vec4 L = uLightPos[i]; if (L.w <= 0.) continue; vec3 v = L.xyz - vWorld; float r2 = dot(v, v); lit += uLightCol[i] / (1. + r2 / (L.w * L.w)); }
           lit = lit / (1. + .55 * lit); col += lit * (vTint.rgb * .62 + .035);
           vec2 n = vec2(dFdx(d), dFdy(d)) / px; float edge = 1. - smoothstep(0., w * .5 + px, d);
-          col += uRim * edge * (.10 + .55 * max(0., -n.y));
+          col += uRim * edge * (.10 + .55 * max(0., -n.y)) * (1. - .6 * uGloom);
           col = mix(col, vGold.rgb * vGold.a * (1.15 + .35 * g2.b), art.g);
           col = mix(col, uAir.rgb, clamp(uAir.a * smoothstep(20., 110., ${CAM_Z}. - vWorld.z), 0., .8) * (1. - art.g * .7));
           col = mix(col, vec3(3.2, 2.6, 1.9), flash);

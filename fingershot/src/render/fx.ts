@@ -6,7 +6,7 @@ import { SHARED_GLSL } from './sheets';
 /** premultiplied: alpha 0 adds light, alpha 1 covers */
 const PRE: Partial<THREE.ShaderMaterialParameters> = { transparent: true, depthWrite: false, depthTest: true, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor };
 
-export const enum Fx { Glow = 0, Flare = 1, Ring = 2, Cross = 3, Marker = 4, Flame = 5, Shield = 6, Blossom = 10, Ink = 11, Rice = 12, Blade = 13, Bubble = 14, Cracker = 15, Crescent = 16 }
+export const enum Fx { Glow = 0, Flare = 1, Ring = 2, Cross = 3, Marker = 4, Flame = 5, Shield = 6, Arc = 7, Blossom = 10, Ink = 11, Rice = 12, Blade = 13, Bubble = 14, Cracker = 15, Crescent = 16 }
 const N = 12;
 
 export class Billboards {
@@ -22,7 +22,7 @@ export class Billboards {
         float aa(float d){ float w = max(fwidth(d), 1e-4); return clamp(.5 - d / w, 0., 1.); }
         void main(){
           float r = length(q), a = atan(q.y, q.x); vec3 c = vC.rgb; float A = vC.a; vec4 res = vec4(0); int k = int(kind + .5);
-          if (k == 0) res.rgb = c * exp(-r * r * 3.6) * smoothstep(1.35, .8, r);
+          if (k == 0) { float g0 = exp(-r * r * 3.6) * smoothstep(1.35, .8, r); res.rgb = c * g0; res.a = par * g0; } // par: how much it darkens what is behind
           else if (k == 1) { float s = 0.; for (int i=0;i<3;i++){ vec2 p = rot(float(i) * 1.0472) * q; s += exp(-abs(p.y) * 34.) * exp(-p.x * p.x * (i == 0 ? 2.6 : 6.)); } res.rgb = c * (s * .8 + exp(-r * r * 26.) * 2.) * smoothstep(1.35, .7, r); }
           else if (k == 2) res.rgb = c * (exp(-pow((r - .9) / max(par, .005), 2.)) + .18 * exp(-pow((r - .9) / (max(par, .005) * 5.), 2.)));
           else if (k == 3) { // crosshair: a six-chambered paper flower; par = hammer + charge * 2
@@ -33,6 +33,7 @@ export class Billboards {
           else if (k == 4) { // where a bullet will cross the plane: a closing ring, par 0 far … 1 now
             float R = mix(1.15, .42, par); float e = fwidth(r); float ring = smoothstep(e * 1.5, 0., abs(r - R) - .02); float d = abs(q.x) + abs(q.y); float dia = smoothstep(e * 1.5, 0., abs(d - .34) - .025) + .5 * smoothstep(e, 0., d - .10); res.rgb = c * (ring * .9 + dia) * par * par * A; res.a = .30 * par * smoothstep(.8, .3, r) * A; }
           else if (k == 5) { vec2 p = q; float n = vnoise(vec2(p.x * 2.4 + par, p.y * 1.8 - uTime * 4.2 + par)) - .5; p.x += n * .34 * smoothstep(-.7, 1., p.y); float w = .52 * sqrt(max(0., (p.y + .95) * .55)) * smoothstep(1.15, -.45, p.y); float d = abs(p.x) - w; float body = smoothstep(.10, -.16, d) * step(-.95, p.y); float core = smoothstep(.02, -.22, d + .10 + .2 * max(0., p.y)); res.rgb = (c * body * 1.5 + vec3(1., .92, .72) * core * 2.6) + c * .35 * exp(-r * r * 2.4); res.a = 0.; }
+          else if (k == 7) { float e = fwidth(r) * 1.3; float u = fract(.25 - a / 6.28318); float on = smoothstep(par + .006, par - .006, u); float ring = smoothstep(e, 0., abs(r - .92) - .008), thin = smoothstep(e, 0., abs(r - .92) - .001) * step(.35, fract(a * 11.459)); float head = exp(-pow(length(q - .92 * vec2(sin(par * 6.28318), cos(par * 6.28318))) / .07, 2.)) * step(.01, par); res.rgb = c * (ring * on * 1.2 + thin * .28 + head * 1.6); res.a = ring * .35 * on; }
           else if (k == 6) { float e = fwidth(r); float hexa = smoothstep(.86, 1., abs(sin(a * 8. + uTime)) ) * .25; float rim = exp(-pow((r - .95) / .05, 2.)); res.rgb = c * (rim * 1.4 + hexa * smoothstep(1., .5, r) * step(r, .95) + .10 * smoothstep(.2, .95, r) * step(r, .95)) * A; }
           else { // bullets
             float d, core = 0., fill = 1.; vec3 body = c;

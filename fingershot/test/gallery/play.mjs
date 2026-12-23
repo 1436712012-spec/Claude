@@ -1,0 +1,7 @@
+/** node test/gallery/play.mjs <name> '<json>' [<name> '<json>' …]  → test/out/<name>-<n>.png */
+import fs from 'node:fs'; import path from 'node:path'; import { createRequire } from 'node:module'; import { serve, bundle, ROOT } from '../../tools/serve.mjs';
+const { chromium } = createRequire(import.meta.url)('playwright'); const jobs = []; for (let i = 2; i < process.argv.length; i += 2) jobs.push([process.argv[i], JSON.parse(process.argv[i + 1] ?? '{}')]);
+const js = await bundle(path.join(ROOT, 'test/gallery/play.ts')); const s = await serve({ routes: { '/g.html': '<!doctype html><body style="margin:0;background:#000"><canvas></canvas><script src="/g.js"></script>', '/g.js': Buffer.from(js) } });
+const b = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--use-angle=swiftshader'] });
+await Promise.all(jobs.map(async ([name, o]) => { const p = await b.newPage(); p.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/GPU stall|ReadPixels/.test(m.text())) console.log('[page]', m.text().slice(0, 1500)); }); p.on('pageerror', (e) => console.log('[pageerror]', e.stack?.slice(0, 600))); await p.goto(s.url + '/g.html'); await p.waitForFunction('window.ready'); const r = await p.evaluate((q) => window.play(q), o); fs.mkdirSync(path.join(ROOT, 'test/out'), { recursive: true }); r.out.forEach((u, i) => { fs.writeFileSync(path.join(ROOT, `test/out/${name}-${i}.png`), Buffer.from(u.split(',')[1], 'base64')); console.log(name, i, r.info[i]); }); }));
+await b.close(); s.server.close();
