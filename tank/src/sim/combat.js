@@ -1,5 +1,13 @@
 import { C } from '../data/palette.js';
 
+/** continuous damage: one number per plane that keeps counting (and growing) for as long as it burns */
+function tally(fx, e, dmg) {
+  const q = e.tally, on = q && q.life > 0;
+  const sum = e.tallySum = (on ? e.tallySum : 0) + dmg, size = Math.min(32, 16 + sum / 22), col = sum >= 60 ? '#ffd27a' : '#e8f4ff';
+  if (on) { q.str = String(Math.round(sum)); q.size = size; q.color = col; q.life = q.max * 0.84; q.x = e.x; q.y = e.y + 30; }
+  else e.tally = fx.text(e.x, e.y + 30, String(Math.round(sum)), col, size, 0.8);
+}
+
 /** Central damage / kill / combo logic shared by every weapon. */
 export function damageEnemy(w, e, dmg, hx, hy, o = {}) {
   if (e.state === 'dying' || e.hp <= 0) return false;
@@ -13,10 +21,11 @@ export function damageEnemy(w, e, dmg, hx, hy, o = {}) {
     if (dmg >= 15 && w.time - (e.topT ?? -9) > 0.7) { e.topT = w.time; w.fx.text(hx, hy + 36, '顶甲击穿', '#ffb347', 18, 0.9); }
   }
   e.hp -= dmg;
-  e.flash = 1;
+  e.flash = Math.max(e.flash, Math.min(1, 0.22 + dmg / 36)); // small hits tint the hull, heavy ones burn it white
   const fx = w.fx;
   fx.sparks(hx, hy, hx - e.x, hy - e.y + 20, o.sparks ?? Math.min(26, 5 + dmg * 0.3), 380, o.color || [1, 0.7, 0.3]);
-  if (dmg >= 8) fx.text(e.x, e.y + 28, String(Math.round(dmg)), dmg >= 60 ? '#ffd27a' : '#e8f4ff', dmg >= 60 ? 24 : 17);
+  if (o.dot) tally(fx, e, dmg);
+  else if (dmg >= 8) fx.text(e.x, e.y + 28, String(Math.round(dmg)), dmg >= 60 ? '#ffd27a' : '#e8f4ff', dmg >= 60 ? 24 : 17);
   if (o.stop !== 0) fx.stop(o.stop ?? (dmg >= 70 ? 4 : dmg >= 30 ? 3 : dmg >= 10 ? 2 : 0));
   if (!w.combo.odT) w.combo.meter = Math.min(100, w.combo.meter + dmg * 0.035);
   if (e.hp <= 0) { killEnemy(w, e, o.chain, hx, hy); return true; }

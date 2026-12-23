@@ -3,81 +3,9 @@ import { SH } from '../gfx/shapes.js';
 import { damageEnemy, splash } from './combat.js';
 import { solveBallistic, WIND_ACC, fireMissiles } from './weapons.js';
 import { seen } from './night.js';
+import { rr, TAU, hsv, nearest, cluster, shove, segDist, jagged, buildBolt, polyDraw } from './armsutil.js';
+import { EVO, crystal } from './evolve.js';
 
-const rr = (a, b) => a + (b - a) * Math.random();
-const TAU = Math.PI * 2;
-
-// ---------------------------------------------------------------------------------------------
-// helpers
-// ---------------------------------------------------------------------------------------------
-function hsv(h, s = 1, v = 1) {
-  h = ((h % 1) + 1) % 1;
-  const i = Math.floor(h * 6), f = h * 6 - i, p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
-  return [[v, t, p], [q, v, p], [p, v, t], [p, q, v], [t, p, v], [v, p, q]][i % 6];
-}
-const live = (w) => w.enemies.filter((e) => e.state !== 'dying');
-function nearest(w, x, y, range, skip) {
-  let best = null, bd = range;
-  for (const e of w.enemies) {
-    if (!seen(e) || (skip && skip.has(e.id))) continue;
-    const d = Math.hypot(e.x - x, e.y - y);
-    if (d < bd) { bd = d; best = e; }
-  }
-  return best;
-}
-/** densest group of aircraft near (x,y); bombers weigh double. returns {x,y,n,score} or null */
-function cluster(w, x, y, range, rad) {
-  let best = null;
-  for (const e of w.enemies) {
-    if (!seen(e) || Math.hypot(e.x - x, e.y - y) > range) continue;
-    let sc = e.kind === 'bomber' ? 2 : 1, cx = e.x * sc, cy = e.y * sc, wt = sc, n = 1;
-    for (const o of w.enemies) {
-      if (o === e || o.state === 'dying') continue;
-      if (Math.hypot(o.x - e.x, o.y - e.y) < rad) { const k = o.kind === 'bomber' ? 2 : 1; cx += o.x * k; cy += o.y * k; wt += k; n++; sc += k; }
-    }
-    if (!best || sc > best.score) best = { x: cx / wt, y: cy / wt, n, score: sc };
-  }
-  return best;
-}
-function shove(e, dx, dy) {
-  e.x += dx; e.y += dy;
-  if (e.y0 !== undefined) e.y0 += dy;
-  if (e.tgtY !== undefined) e.tgtY += dy;
-}
-function segDist(px, py, x0, y0, x1, y1) {
-  const dx = x1 - x0, dy = y1 - y0, l2 = dx * dx + dy * dy + 1e-6;
-  let t = ((px - x0) * dx + (py - y0) * dy) / l2; t = Math.max(0, Math.min(1, t));
-  return { d: Math.hypot(px - (x0 + dx * t), py - (y0 + dy * t)), t };
-}
-export function jagged(ax, ay, bx, by, levels, amp = 0.28) {
-  let pts = [[ax, ay], [bx, by]];
-  for (let lv = 0; lv < levels; lv++) {
-    const out = [pts[0]];
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
-      const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, len = Math.hypot(x1 - x0, y1 - y0) + 1e-6;
-      const nx = -(y1 - y0) / len, ny = (x1 - x0) / len, off = (Math.random() - 0.5) * len * amp * 2;
-      out.push([mx + nx * off, my + ny * off], pts[i + 1]);
-    }
-    pts = out;
-  }
-  return pts;
-}
-export function buildBolt(pts) {
-  const main = [], branches = [];
-  for (let i = 0; i < pts.length - 1; i++) {
-    const seg = jagged(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], 4, 0.22);
-    main.push(seg);
-    for (let k = 3; k < seg.length - 3; k += 3) {
-      if (Math.random() < 0.3) {
-        const a = seg[k], dir = Math.atan2(seg[k + 2][1] - a[1], seg[k + 2][0] - a[0]) + (Math.random() < 0.5 ? -1 : 1) * rr(0.5, 0.9);
-        const L = rr(25, 70);
-        branches.push(jagged(a[0], a[1], a[0] + Math.cos(dir) * L, a[1] + Math.sin(dir) * L, 2, 0.25));
-      }
-    }
-  }
-  return { main, branches };
-}
 function skyBolt(w, s, x, y) {
   const fx = w.fx, top = w.camera.y + w.camera.halfH + 60;
   const pts = [[x + rr(-80, 80), top], [x + rr(-30, 30), (top + y) / 2], [x, y]];
@@ -92,9 +20,6 @@ function skyBolt(w, s, x, y) {
   fx.glow(x, y, 60, 0.2, [0.7, 0.9, 1], 2.5);
   fx.addTrauma(0.3); fx.pulse(0.03, 0.004, 0.03);
   w.sfx('zap', x, { n: 6 }); w.sfx('explosion', x, { size: 1.2 });
-}
-export function polyDraw(LA, poly, thick, soft, col, inten) {
-  for (let i = 0; i < poly.length - 1; i++) LA.glowLine(poly[i][0], poly[i][1], poly[i + 1][0], poly[i + 1][1], thick, soft, col, inten);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -115,6 +40,7 @@ export const DEFS = {
     name: '蜂群导弹', glyph: '弹', col: [1, 0.3, 0.75], max: 5,
     desc: '齐射追踪导弹，自动锁定最危险的目标',
     stat: (lv) => `${3 + lv} 发 · 伤害 ${Math.round(80 * (1 + 0.15 * (lv - 1)))}`,
+    evo: EVO.missiles,
     init(s) { s.cd = 1.5; },
     update(w, s, dt, rate) {
       s.cd -= dt * rate;
@@ -340,6 +266,7 @@ export const DEFS = {
     name: '引力奇点', glyph: '引', col: [0.7, 0.4, 1], max: 5,
     desc: '抛出微型黑洞，吸住飞机、炸弹与粒子，末尾坍缩爆炸',
     stat: (lv) => `半径 ${150 + 15 * lv} · 持续 ${(3.2 + 0.5 * lv).toFixed(1)}s · 坍缩 ${70 + 25 * lv}`,
+    evo: EVO.gravity,
     init(s) { s.cd = 4; s.orb = null; s.wells = []; s.uid = 0; },
     update(w, s, dt, rate) {
       const t = w.tank, fx = w.fx;
@@ -359,7 +286,7 @@ export const DEFS = {
         const dx = o.tx - o.x, dy = o.ty - o.y, d = Math.hypot(dx, dy);
         const sp = 600 * dt;
         if (d <= sp + 8 || o.t > 2.4) {
-          s.wells.push({ id: ++s.uid, x: o.tx, y: o.ty, r: 150 + 15 * s.lv, life: 3.2 + 0.5 * s.lv, age: 0, tick: 0.2, spin: 0 });
+          s.wells.push({ id: ++s.uid, x: o.tx, y: o.ty, r: 150 + 15 * s.lv, life: 3.2 + 0.5 * s.lv, age: 0, tick: 0.2, spin: 0, ate: 0 });
           fx.shock(o.tx, o.ty, 180, 0.03, 0.5); fx.ring(o.tx, o.ty, 8, 120, 4, 0.4, [0.7, 0.4, 1], 3);
           fx.glow(o.tx, o.ty, 40, 0.2, [0.8, 0.6, 1], 4);
           w.sfx('gravityOpen', o.tx, {});
@@ -388,7 +315,7 @@ export const DEFS = {
           for (let j = arr.length - 1; j >= 0; j--) {
             const b = arr[j], dx = g.x - b.x, dy = g.y - b.y, d = Math.hypot(dx, dy);
             if (d < R) { const f = 1 - d / R, pull = (520 * f + 120) * dt; b.x += dx / (d + 1) * pull; b.y += dy / (d + 1) * pull; }
-            if (d < 24) { fx.explosion(b.x, b.y, 0.35, { debris: false }); arr.splice(j, 1); w.score += 20; }
+            if (d < 24) { fx.explosion(b.x, b.y, 0.35, { debris: false }); arr.splice(j, 1); w.score += 20; g.ate++; }
           }
         }
         g.tick -= dt;
@@ -396,7 +323,7 @@ export const DEFS = {
           g.tick += 0.25;
           for (const e of w.enemies) {
             if (e.state === 'dying') continue;
-            if (Math.hypot(e.x - g.x, e.y - g.y) < g.r) damageEnemy(w, e, (16 + 7 * s.lv) * 0.25 * (Math.random() < 0.15 ? 3 : 1), e.x, e.y, { stop: 0, sparks: 3, color: [0.8, 0.5, 1], noOD: false });
+            if (Math.hypot(e.x - g.x, e.y - g.y) < g.r && damageEnemy(w, e, (16 + 7 * s.lv) * 0.25 * (Math.random() < 0.15 ? 3 : 1), e.x, e.y, { stop: 0, sparks: 3, color: [0.8, 0.5, 1], dot: true })) g.ate += 3;
           }
         }
         if (g.charged > 0) {
@@ -422,6 +349,7 @@ export const DEFS = {
           splash(w, g.x, g.y, g.r * 1.1 * (g.combo ? 1.3 : 1), (70 + 25 * s.lv) * cm, { stop: 0 });
           if (g.combo) { fx.shock(g.x, g.y, g.r * 3, 0.08, 0.8); fx.ring(g.x, g.y, 10, g.r * 2.2, 8, 0.7, [0.85, 0.6, 1], 3); }
           w.sfx('explosion', g.x, { size: 1.6 });
+          if (s.evo) EVO.gravity.open(w, s, g);
           s.wells.splice(i, 1);
         }
       }
@@ -465,6 +393,7 @@ export const DEFS = {
     name: '棱镜激光', glyph: '棱', col: [1, 0.5, 0.9], max: 5,
     desc: '多色光束编织缠绕，持续灼烧并贯穿沿线敌机',
     stat: (lv) => `${[3, 3, 5, 5, 7][lv - 1]} 束 · 灼烧 ${30 + 14 * lv}/s · 持续 ${(2 + 0.3 * lv).toFixed(1)}s`,
+    evo: EVO.prism,
     init(s) { s.cd = 2; s.state = 'cool'; s.t = 0; s.target = null; s.tick = 0; },
     origin(w) { return w.tank.T(14, 72); },
     update(w, s, dt, rate) {
@@ -484,10 +413,10 @@ export const DEFS = {
       if (s.tick <= 0) {
         s.tick += 0.1;
         const tg = s.target, dmg = (30 + 14 * s.lv) * 0.1;
-        damageEnemy(w, tg, dmg, tg.x, tg.y, { stop: 0, sparks: 2, color: hsv(Math.random(), 0.7, 1), noOD: false });
+        damageEnemy(w, tg, dmg, tg.x, tg.y, { stop: 0, sparks: 2, color: hsv(Math.random(), 0.7, 1), dot: true });
         for (const e of w.enemies) {
           if (e === tg || e.state === 'dying') continue;
-          if (segDist(e.x, e.y, from.x, from.y, tg.x, tg.y).d < e.r + 8) damageEnemy(w, e, dmg * 0.5, e.x, e.y, { stop: 0, sparks: 1, color: [1, 0.7, 1] });
+          if (segDist(e.x, e.y, from.x, from.y, tg.x, tg.y).d < e.r + 8) damageEnemy(w, e, dmg * 0.5, e.x, e.y, { stop: 0, sparks: 1, color: [1, 0.7, 1], dot: true });
         }
         if (Math.random() < 0.3) w.sfx('laserHit', tg.x, {});
       }
@@ -497,13 +426,7 @@ export const DEFS = {
     },
     draw(w, s, L0, L1, LA) {
       const from = this.origin(w), t = w.tank;
-      if (!t.dead) {
-        // crystal on the turret roof
-        L0.rbox(from.x, from.y, 4.6, 6.6, t.ang + 0.78, 1.2, [0.55, 0.75, 1, 0.9], 2.5, 0.25, 2);
-        L0.rbox(from.x, from.y, 3, 4.5, t.ang - 0.5, 1, [1, 0.6, 0.9, 0.7], 2, 0.4, 2);
-        const on = s.state === 'fire' ? 1 : 0.25;
-        LA.glowDot(from.x, from.y, 3, 14, [1, 0.8, 1, 1], 1 + 2.5 * on);
-      }
+      if (!t.dead) crystal(w, s.state === 'fire' ? 1 : 0.25, L0, LA);
       if (s.state !== 'fire' || !s.target) return;
       const tg = s.target, N = [3, 3, 5, 5, 7][s.lv - 1], tt = s.t;
       const ax = tg.x - from.x, ay = tg.y - from.y, L = Math.hypot(ax, ay) + 1, nx = -ay / L, ny = ax / L;
@@ -533,6 +456,7 @@ export const DEFS = {
     name: '烟花榴弹', glyph: '花', col: [1, 0.85, 0.3], max: 5,
     desc: '空中绽放为圆环、螺旋、爱心或垂柳，每一颗星火都会造成伤害',
     stat: (lv) => `${14 + 3 * lv}+ 颗星 · 星伤 ${11 + 3 * lv} · 间隔 ${(3.5 - 0.3 * lv).toFixed(1)}s`,
+    evo: EVO.firework,
     init(s) { s.cd = 2; s.shells = []; s.stars = []; },
     update(w, s, dt, rate) {
       const t = w.tank, fx = w.fx;
@@ -544,8 +468,8 @@ export const DEFS = {
           const dx = Math.abs(c.x - from.x), dy = c.y - from.y;
           const sol = solveBallistic(dx, dy, 780, 430);
           const a = c.x >= from.x ? sol.th : Math.PI - sol.th;
-          s.shells.push({ x: from.x, y: from.y, vx: Math.cos(a) * 780, vy: Math.sin(a) * 780, t: 0, fuse: sol.tof, pat: ['ring', 'dbl', 'spiral', 'heart', 'saturn', 'willow'][(Math.random() * 6) | 0], hue: Math.random() });
-          s.cd = 3.5 - 0.3 * s.lv;
+          s.shells.push({ x: from.x, y: from.y, vx: Math.cos(a) * 780, vy: Math.sin(a) * 780, t: 0, fuse: sol.tof, pat: s.evo ? 'kiku' : ['ring', 'dbl', 'spiral', 'heart', 'saturn', 'willow'][(Math.random() * 6) | 0], hue: Math.random() });
+          s.cd = s.evo ? 3 : 3.5 - 0.3 * s.lv;
           fx.muzzle(from.x, from.y, a, 0.5);
           w.sfx('fwLaunch', t.x, {});
         } else s.cd = 0.4;
@@ -560,13 +484,18 @@ export const DEFS = {
         const st = s.stars[i];
         st.life -= dt;
         const dr = Math.pow(st.drag, dt * 60);
-        st.vx *= dr; st.vy = st.vy * dr - st.grav * dt; st.vx += w.wind.v * 20 * dt;
+        st.vx *= dr; st.vy = st.vy * dr - (st.word !== undefined && st.life < 0.6 ? 420 : st.grav) * dt; st.vx += w.wind.v * 20 * dt;
         st.x += st.vx * dt; st.y += st.vy * dt;
-        fx.ember(st.x, st.y, rr(-12, 12), rr(-12, 12) - 10, 2.2, st.trail, st.col);
+        if (st.em === undefined || Math.random() < st.em * fx.k) fx.ember(st.x, st.y, rr(-12, 12), rr(-12, 12) - 10, 2.2, st.trail, st.col);
         let dead = st.life <= 0 || st.y < w.terrain.heightAt(st.x);
-        if (!dead) for (const e of w.enemies) {
+        if (st.hot > 0) st.hot -= dt;
+        else if (!dead) for (const e of w.enemies) {
           if (e.state === 'dying') continue;
-          if (Math.hypot(e.x - st.x, e.y - st.y) < e.r + 5) { damageEnemy(w, e, 11 + 3 * s.lv, st.x, st.y, { stop: 0, sparks: 6, color: st.col }); dead = true; break; }
+          if (Math.hypot(e.x - st.x, e.y - st.y) < e.r + 5) {
+            damageEnemy(w, e, st.dmg || 11 + 3 * s.lv, st.x, st.y, { stop: 0, sparks: 6, color: st.col, dot: !!st.dmg });
+            if (st.dmg) st.hot = 9; else dead = true; // an evolved star burns on after its hit, so the picture stays whole
+            break;
+          }
         }
         if (dead) {
           for (let k = 0; k < 4; k++) fx.P.emit(st.x, st.y, rr(-140, 140), rr(-140, 140), rr(0.25, 0.6), 2, 0, st.col[0], st.col[1], st.col[2]);
@@ -576,6 +505,7 @@ export const DEFS = {
       }
     },
     burst(w, s, sh) {
+      if (sh.pat === 'kiku') { EVO.firework.burst(w, s, sh); return; }
       const fx = w.fx, N = 14 + 3 * s.lv, vel = [];
       const col = hsv(sh.hue, 0.8, 1), col2 = hsv(sh.hue + 0.5, 0.8, 1);
       let life = 1.1, grav = 40, drag = 0.985, trail = 0.45, cols = [col];
@@ -603,7 +533,12 @@ export const DEFS = {
     },
     draw(w, s, L0, L1, LA) {
       for (const sh of s.shells) LA.glowDot(sh.x, sh.y, 3.5, 9, [1, 0.9, 0.6, 1], 3.5);
-      for (const st of s.stars) LA.glowDot(st.x, st.y, 2.8, 7, st.col, 2.6 * Math.min(1, st.life * 3));
+      for (const st of s.stars) {
+        // evolved stars brighten as they leave the centre (dozens start on one spot); those of a character stay small and crisp
+        const k = Math.min(1, st.life * 3) * (st.max ? Math.min(1, (st.max - st.life) * 4) : 1);
+        if (st.word === undefined) LA.glowDot(st.x, st.y, 2.8, st.max ? 5 : 7, st.col, 2.6 * k);
+        else LA.glowDot(st.x, st.y, 2.6, 2.6, st.col, (2.3 + 0.8 * Math.sin(w.time * 13 + st.word)) * k);
+      }
     },
   },
 
@@ -612,6 +547,7 @@ export const DEFS = {
     name: '蜂群无人机', glyph: '机', col: [0.4, 1, 0.7], max: 5,
     desc: '无人机群环绕坦克，自动出击扫射并撞击敌机',
     stat: (lv) => `${2 + lv} 架 · 撞击 ${14 + 4 * lv} · 扫射 ${(3.2 * (1 + 0.2 * (lv - 1))).toFixed(1)}`,
+    evo: EVO.drones,
     init(s) { s.list = []; s.n = 0; },
     update(w, s, dt, rate) {
       const t = w.tank, fx = w.fx;
@@ -649,6 +585,7 @@ export const DEFS = {
             fx.explosion(d.x, d.y, 0.3, { debris: false });
             d.mode = 'return'; d.vx *= -0.6; d.vy = Math.abs(d.vy) * 0.5 + 120;
           } else if (d.shots <= 0 && dist > 200) d.mode = 'return';
+        } else if (d.mode === 'net') { // 天网 steers this one
         } else {
           d.vx += ((ox - d.x) * 7 - d.vx * 2.6) * dt; d.vy += ((oy - d.y) * 7 - d.vy * 2.6) * dt;
           if (Math.hypot(ox - d.x, oy - d.y) < 50) { d.mode = 'orbit'; d.cd = rr(0.6, 1.6); }
@@ -682,6 +619,7 @@ export const DEFS = {
     name: '音爆脉冲', glyph: '波', col: [1, 0.6, 0.25], max: 5,
     desc: '感知威胁时释放冲击波：摧毁炸弹与子弹，震退并击伤敌机',
     stat: (lv) => `半径 ${430 + 35 * lv} · 伤害 ${26 + 8 * lv} · 间隔 ${(6.9 - 0.4 * lv).toFixed(1)}s`,
+    evo: EVO.pulse,
     init(s) { s.cd = 2; s.ring = null; },
     update(w, s, dt, rate) {
       const t = w.tank, fx = w.fx;
@@ -826,6 +764,7 @@ export const DEFS = {
     name: '照明弹', glyph: '照', col: [1, 0.92, 0.65], max: 5,
     desc: '夜里向敌群上空打出缓降照明弹：照亮大片天空，被照到的敌机受到 +25% 伤害',
     stat: (lv) => `半径 ${520 + 40 * lv} · 持续 ${6 + lv}s · 间隔 ${(6.6 - 0.6 * lv).toFixed(1)}s`,
+    evo: EVO.flare,
     init(s) { s.cd = 1; s.shells = []; s.flares = []; },
     update(w, s, dt, rate) {
       const t = w.tank, fx = w.fx;
@@ -884,6 +823,7 @@ export const DEFS = {
     name: '高射弹幕', glyph: '幕', col: [1, 0.5, 0.25], max: 5,
     desc: '连发一串空爆弹，排成一堵火墙封锁航线',
     stat: (lv) => `${4 + lv} 发 · 间隔 ${(9.2 - 0.8 * lv).toFixed(1)}s`,
+    evo: EVO.barrage,
     init(s) { s.cd = 3; s.queue = []; },
     update(w, s, dt, rate) {
       const t = w.tank;
@@ -893,7 +833,8 @@ export const DEFS = {
         if (c) {
           const n = 4 + s.lv, sp = 95 + 5 * s.lv;
           for (let i = 0; i < n; i++) s.queue.push({ delay: i * 0.1, tx: c.x + (i - (n - 1) / 2) * sp, ty: c.y + rr(-22, 22) });
-          s.cd = 9.2 - 0.8 * s.lv;
+          s.cd = s.evo ? 7.5 : 9.2 - 0.8 * s.lv;
+          if (s.evo) s.hang = { x: c.x, t: 1.25 };
         } else s.cd = 0.4;
       }
       for (let i = s.queue.length - 1; i >= 0; i--) {
@@ -917,60 +858,101 @@ export const ORDER = ['cannon', 'mg', 'missiles', 'tesla', 'rail', 'gravity', 'p
 
 // ---------------------------------------------------------------------------------------------
 export class Arsenal {
-  constructor(w) { this.w = w; this.list = []; this.by = {}; this.add('cannon'); this.add('mg'); }
+  constructor(w) { this.w = w; this.list = []; this.by = {}; this.picks = 0; this.add('cannon'); this.add('mg'); }
   has(id) { return !!this.by[id]; }
   lv(id) { return this.by[id] ? this.by[id].lv : 0; }
   add(id) {
     const def = DEFS[id];
     if (!def) return null;
     let s = this.by[id];
-    if (s) { s.lv = Math.min(def.max, s.lv + 1); return s; }
-    s = { id, lv: 1, cd: 0 };
+    if (s) { s.lv = Math.min(def.max, s.lv + 1); s.pick = ++this.picks; return s; }
+    s = { id, lv: 1, cd: 0, pick: ++this.picks };
     if (def.init) def.init(s);
     this.by[id] = s; this.list.push(s);
     return s;
   }
+  evolve(id) {
+    const s = this.by[id];
+    if (!s || !DEFS[id].evo) return null;
+    s.evo = true; this._evo(s);
+    return s;
+  }
+  /** the evolution running on a slot (set up on first use), or null */
+  _evo(s) {
+    if (!s.evo) return null;
+    const ev = DEFS[s.id].evo;
+    if (ev && ev.init && !s.evoOn) { s.evoOn = true; ev.init(s); }
+    return ev || null;
+  }
   update(dt) {
     const w = this.w, rate = (w.combo.odT > 0 ? 1.6 : 1) * (w.tank && w.tank.ty ? w.tank.ty.aux : 1);
-    for (const s of this.list) { const d = DEFS[s.id]; if (d.update) d.update(w, s, dt, rate); }
-    // gravity-well attractors for the GPU particles
+    // gravity wells pull the GPU particles in, white holes push them out
     const arr = [];
     let n = 0;
-    for (const s of this.list) { const d = DEFS[s.id]; if (d.attractors) n += d.attractors(s, arr); }
+    for (const s of this.list) {
+      const d = DEFS[s.id], ev = this._evo(s);
+      if (d.update && !(ev && ev.replace)) d.update(w, s, dt, rate);
+      if (ev && ev.update) ev.update(w, s, dt, rate);
+      if (d.attractors) n += d.attractors(s, arr);
+      if (ev && ev.attractors) n += ev.attractors(s, arr);
+    }
     w.attr.fill(0);
     for (let i = 0; i < arr.length && i < 16; i++) w.attr[i] = arr[i];
     w.attrCount = Math.min(4, n);
   }
   lights(out) {
     const f = this.by.flare;
-    if (f) for (const fl of f.flares) out.push({ x: fl.x, y: fl.y, z: 90, r: fl.r * 1.15, col: [1, 0.85, 0.6], i: 2.6 * Math.min(1, fl.life / 1.2) });
+    if (f && !f.evo) for (const fl of f.flares) out.push({ x: fl.x, y: fl.y, z: 90, r: fl.r * 1.15, col: [1, 0.85, 0.6], i: 2.6 * Math.min(1, fl.life / 1.2) });
+    for (const s of this.list) { const ev = this._evo(s); if (ev && ev.lights) ev.lights(s, out, this.w); }
   }
   draw(L0, L1, LA) {
-    for (const s of this.list) { const d = DEFS[s.id]; if (d.draw) d.draw(this.w, s, L0, L1, LA); }
+    for (const s of this.list) {
+      const d = DEFS[s.id], ev = this._evo(s);
+      if (d.draw && !(ev && ev.replace)) d.draw(this.w, s, L0, L1, LA);
+      if (ev && ev.draw) ev.draw(this.w, s, L0, L1, LA);
+    }
   }
   /** cooldown readiness 0..1 for the HUD */
   ready(s) {
     if (s.id === 'rail') return s.state === 'charge' ? 0.9 : Math.max(0, 1 - Math.max(0, s.cd) / (7.4 - 0.7 * s.lv));
     if (s.id === 'prism') return s.state === 'fire' ? 1 : Math.max(0, 1 - Math.max(0, s.cd) / (4.2 - 0.3 * s.lv));
+    if (s.id === 'drones' && s.evo) return s.net ? 1 : Math.max(0, 1 - Math.max(0, s.netCd || 0) / 6);
     if (s.id === 'drones' || s.id === 'cannon' || s.id === 'mg') return 1;
-    return Math.max(0, Math.min(1, 1 - Math.max(0, s.cd) / 8));
+    return Math.max(0, Math.min(1, 1 - Math.max(0, s.cd) / (s.cdMax || 8)));
   }
-  /** three distinct cards: new weapons and upgrades */
+  /**
+   * The run's main weapon: the auxiliary one closest to evolving (highest level, then most recently picked).
+   * Its next step is always on the table, so committing to a weapon pays off around wave 5 instead of depending on luck.
+   */
+  main() {
+    let best = null, bs = -1;
+    for (const s of this.list) {
+      const d = DEFS[s.id];
+      if (d.passive || (s.lv >= d.max && (s.evo || !d.evo))) continue;
+      const sc = s.lv * 100 + s.pick;
+      if (sc > bs) { bs = sc; best = s; }
+    }
+    return best;
+  }
+  /** distinct cards: the main weapon's next step plus a draw from new weapons and other upgrades */
   offer(rng, n = 3) {
     const pool = [];
     for (const id of ORDER) {
       const d = DEFS[id], lv = this.lv(id);
       if (lv >= d.max) { const st = this.by[id]; if (d.evo && st && !st.evo) pool.push({ id, lv, weight: 1.4, evo: true }); continue; }
-      if (id === 'flare' && (this.w.wave.n || 1) < 3) continue;
+      if (id === 'flare' && lv === 0 && (this.w.wave.n || 1) < 3) continue;
       pool.push({ id, lv, weight: lv === 0 ? 1.5 : (d.passive ? 0.6 : 1) });
     }
+    const m = this.main(), at = m ? pool.findIndex((p) => p.id === m.id) : -1;
+    const lead = at >= 0 ? { ...pool.splice(at, 1)[0], main: true } : null;
     const out = [];
-    while (out.length < n && pool.length) {
+    while (out.length < n - (lead ? 1 : 0) && pool.length) {
       const tot = pool.reduce((a, p) => a + p.weight, 0);
       let r = rng.next() * tot, k = 0;
       for (; k < pool.length - 1; k++) { r -= pool[k].weight; if (r <= 0) break; }
       out.push(pool.splice(k, 1)[0]);
     }
+    if (lead) out.splice(Math.floor(rng.next() * (out.length + 1)), 0, lead);
     return out;
   }
 }

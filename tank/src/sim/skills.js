@@ -101,7 +101,7 @@ const UPDATE = {
       const dmg = 10 * (1 + 0.05 * Math.max(0, (w.wave.n || 1) - 1));
       for (const e of w.enemies) {
         if (e.state === 'dying' || e.dead || !N.inCone(w, e.x, e.y)) continue;
-        damageEnemy(w, e, dmg, e.x + rr(-8, 8), e.y + rr(-6, 6), { stop: 0, sparks: 6, color: [1, 0.75, 0.35], noOD: true });
+        damageEnemy(w, e, dmg, e.x + rr(-8, 8), e.y + rr(-6, 6), { stop: 0, sparks: 6, color: [1, 0.75, 0.35], noOD: true, dot: true });
         e.spot = 0.6;
         fx.glow(e.x, e.y, 26, 0.12, [1, 0.7, 0.35], 1.6);
       }

@@ -129,6 +129,9 @@ export class AudioEngine {
     this.last[name] = now; return true;
   }
 
+  /** n-th tone of the chord the score is playing at this moment, climbing through the octaves */
+  _chord(n) { const c = this.music.tones; return NOTE(c[n % 3] + 12 * Math.floor(n / 3)); }
+
   // ---- one-shots -------------------------------------------------------------------------------
   play(name, pan, a) {
     const ctx = this.ctx;
@@ -283,6 +286,77 @@ export class AudioEngine {
         break;
       case 'cardOpen': [523, 659, 784].forEach((f, i) => this.tone(t + i * 0.07, 0.25, { f0: f, type: 'triangle', gain: 0.09, pan: 0, rev: 0.3 })); break;
       case 'cardPick': [523, 659, 784, 1047].forEach((f, i) => this.tone(t + i * 0.05, 0.5, { f0: f, type: 'triangle', gain: 0.11, pan: 0, rev: 0.4 })); this.noise(t, 0.3, { type: 'highpass', f0: 4000, f1: 9000, gain: 0.08 }); break;
+      // ---- evolved weapons: everything pitched is tuned to the chord of the score -----------------
+      case 'starChart': for (let i = 0; i < 9; i++) this.tone(t + i * 0.065, 0.7, { f0: this._chord(i % 6) * 2, gain: 0.03, pan, rev: 0.7 }); break;
+      case 'starHit': {
+        const big = a.last;
+        this.noise(t, big ? 0.7 : 0.26, { type: 'lowpass', f0: 2800, f1: 150, gain: big ? 0.7 : 0.32, pan, rev: 0.4 });
+        this.tone(t, big ? 0.9 : 0.26, { f0: big ? 88 : 125, f1: big ? 25 : 44, gain: big ? 0.75 : 0.3, pan, rev: 0.3 });
+        this.tone(t, 0.7, { f0: this._chord(a.n % 9), type: 'triangle', gain: 0.075, pan, rev: 0.6 });
+        break;
+      }
+      case 'whiteHole': // a collapse played backwards: the swell opens into the chord
+        this.noise(t, 1.2, { type: 'bandpass', f0: 220, f1: 6500, q: 1.1, gain: 0.26, pan, a: 0.25, rev: 0.6 });
+        this.tone(t, 1.3, { f0: 38, f1: 120, gain: 0.34, pan, a: 0.06 });
+        for (let i = 0; i < 4; i++) this.tone(t + 0.12 + i * 0.05, 1.5, { f0: this._chord(i), type: 'triangle', gain: 0.045, pan, a: 0.12, rev: 0.7 });
+        break;
+      case 'shard': if (this._gate('shard', 70)) this.tone(t, 0.16, { f0: this._chord(a.n % 9) * 2, type: 'triangle', gain: 0.028, pan, rev: 0.4 }); break;
+      case 'kaleido': // light finding its way from mirror to mirror
+        for (let i = 0; i < 7; i++) { this.tone(t + i * 0.06, 0.55, { f0: this._chord([0, 2, 1, 3, 5, 4, 6][i]) * 2, gain: 0.035, pan, rev: 0.6 }); }
+        this.tone(t, 0.6, { f0: 300, f1: 1500, type: 'sawtooth', gain: 0.03, pan, rev: 0.3 });
+        break;
+      case 'glass':
+        this.noise(t, 0.45, { type: 'highpass', f0: 5200, f1: 2600, gain: 0.3, pan, rev: 0.4 });
+        this.tone(t, 0.3, { f0: 150, f1: 48, gain: 0.35, pan });
+        for (let i = 0; i < 9; i++) this.tone(t + Math.random() * 0.35, 0.18, { f0: rr(2600, 6800), gain: 0.03, pan: Math.max(-1, Math.min(1, pan + rr(-0.4, 0.4))), rev: 0.5 });
+        break;
+      case 'kiku':
+        this.noise(t, 0.3, { type: 'lowpass', f0: 2200, f1: 140, gain: 0.6, pan, rev: 0.6 });
+        this.tone(t, 0.5, { f0: 100, f1: 30, gain: 0.6, pan, rev: 0.5 });
+        for (let i = 0; i < 12; i++) this.noise(t + 0.15 + Math.random() * 1.3, 0.04, { type: 'highpass', f0: rr(3500, 8500), gain: 0.07, pan, rev: 0.3 });
+        break;
+      case 'fwCrackle': if (this._gate('fwc', 50)) {
+        this.noise(t, 0.12, { type: 'bandpass', f0: 1900, q: 0.8, gain: 0.26, pan, rev: 0.4 }); this.tone(t, 0.14, { f0: 150, f1: 60, gain: 0.22, pan });
+        for (let i = 0; i < 3; i++) this.noise(t + 0.06 + Math.random() * 0.35, 0.03, { type: 'highpass', f0: rr(4000, 8000), gain: 0.07, pan });
+      } break;
+      case 'net': for (let i = 0; i < 6; i++) this.tone(t + i * 0.055, 0.1, { f0: this._chord(i) * 2, type: 'square', gain: 0.022, pan, rev: 0.2 }); break;
+      case 'netClose': // winding up while the web is drawn shut
+        this.tone(t, 1.45, { f0: 90, f1: 420, type: 'sawtooth', gain: 0.06, pan, a: 0.2 });
+        this.noise(t, 1.45, { type: 'bandpass', f0: 700, f1: 5200, q: 3, gain: 0.13, pan, a: 0.3 });
+        break;
+      case 'netSnap':
+        this.tone(t, 0.5, { f0: 160, f1: 34, gain: 0.7, pan, rev: 0.4 });
+        this.noise(t, 0.3, { type: 'highpass', f0: 2400, f1: 6000, gain: 0.34, pan, rev: 0.4 });
+        for (let i = 0; i < 3; i++) this.tone(t, 0.9, { f0: this._chord(i + 3), type: 'triangle', gain: 0.06, pan, rev: 0.6 });
+        break;
+      case 'echo': { // three swells, each softer and a chord tone higher
+        const k = [1, 0.62, 0.42][a.n];
+        this.tone(t, 0.8, { f0: 100, f1: 24, gain: 0.8 * k, pan, rev: 0.5 });
+        this.noise(t, 0.5, { type: 'lowpass', f0: 900, f1: 70, gain: 0.5 * k, pan, rev: 0.5 });
+        for (const q of [a.n, a.n + 2]) this.tone(t, 0.9, { f0: this._chord(q), type: 'triangle', gain: 0.075 * k + 0.02, pan, rev: 0.6 });
+        break;
+      }
+      case 'note': { // hits queue up on the sixteenth-note grid of the score: a volley becomes a run in its harmony
+        const s = 15 / this.music.bpm, at = Math.max(this.music.beat(t), (this.noteT || 0) + s);
+        if (at > t + 0.5) break; // the queue is full, let this one pass in silence
+        this.noteT = at;
+        const f = this._chord([0, 1, 2, 3, 4, 5, 4, 3, 2, 1][a.n % 10]) * (a.big ? 0.5 : 1);
+        this.tone(at, 0.55, { f0: f, type: 'triangle', gain: 0.12, pan, rev: 0.5 });
+        this.tone(at, 0.25, { f0: f * 2, gain: 0.05, pan, rev: 0.5 });
+        if (a.big) this.tone(at, 0.3, { f0: f / 2, f1: f / 4, gain: 0.3, pan });
+        break;
+      }
+      case 'aurora': // a curtain of slow glassy fifths
+        for (let i = 0; i < 6; i++) this.tone(t + i * 0.11, 2.4, { f0: this._chord(i) * (1 + rr(-0.003, 0.003)), gain: 0.035, pan: Math.max(-1, Math.min(1, pan + (i - 2.5) * 0.2)), a: 0.5, rev: 0.9 });
+        this.noise(t, 2.0, { type: 'bandpass', f0: 1200, f1: 5200, q: 2, gain: 0.07, pan, a: 0.6, rev: 0.6 });
+        break;
+      case 'auroraTap': if (this._gate('atap', 60)) this.tone(t, 0.4, { f0: this._chord((Math.random() * 6) | 0) * 2, gain: 0.05, pan, rev: 0.7 }); break;
+      case 'sunUp':
+        for (let i = 0; i < 6; i++) this.tone(t + i * 0.04, 2.0, { f0: this._chord(i) / 2, type: 'triangle', gain: 0.05, pan: 0, a: 0.2, rev: 0.7 });
+        this.noise(t, 1.4, { type: 'lowpass', f0: 300, f1: 4200, gain: 0.24, pan, a: 0.3, rev: 0.5 });
+        this.tone(t, 0.8, { f0: 60, f1: 36, gain: 0.5, pan });
+        break;
+      case 'sunFall': this.tone(t, 0.9, { f0: 1500, f1: 180, type: 'sawtooth', gain: 0.05, pan, rev: 0.3 }); this.noise(t, 0.9, { type: 'bandpass', f0: 3000, f1: 300, q: 1.2, gain: 0.24, pan, a: 0.1 }); break;
       default: break;
     }
   }

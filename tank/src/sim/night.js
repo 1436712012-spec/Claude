@@ -27,7 +27,8 @@ export class Night {
   }
 
   update(w, dt) {
-    this.k = Night.darkness(w.skyPhase);
+    const day = w.arms.by.flare && w.arms.by.flare.day; // an artificial sun pushes the night back
+    this.k = Night.darkness(w.skyPhase) * (1 - 0.85 * (day ? day.k : 0));
     const wx = w.weather;
     const sk = w.tank.sk, lance = !!(sk && sk.id === 'lance' && sk.t > 0 && !w.tank.dead); // 烛龙: the beam becomes a weapon
     this.lance = lance;
@@ -60,6 +61,7 @@ export class Night {
     for (const e of w.enemies) {
       let v = 0;
       e.spot = Math.max(0, (e.spot || 0) - dt);
+      if (e.blind > 0) e.blind -= dt;
       if (this.on > 0.5 && this.inCone(w, e.x, e.y)) { v = 1; e.spot = 0.6; }
       for (const f of flares) if (Math.hypot(e.x - f.x, e.y - f.y) < f.r) { v = 1; e.spot = Math.max(e.spot, 0.4); }
       if (wx.reveal > 0) { v = 1; e.spot = Math.max(e.spot, 0.3); } // lightning: the whole sky is exposed
@@ -119,3 +121,5 @@ export class Night {
 
 /** aircraft the auto systems are allowed to engage */
 export const seen = (e) => e.state !== 'dying' && (e.vis === undefined || e.vis > 0.32);
+/** looking into the artificial sun: cannot aim, bomb or shoot */
+export const dazzled = (e) => e.blind > 0;

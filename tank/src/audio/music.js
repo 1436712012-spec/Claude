@@ -52,7 +52,10 @@ const LOOP_FROM = INTRO.length; // after the first pass skip the intro
 export class Music {
   constructor(eng) {
     this.e = eng; this.step = 0; this.nextT = 0; this.bpm = 160;
+    this.tones = CH.D[1]; // the chord that is sounding now
   }
+  /** first sixteenth note of the score at or after t, so a sound effect can land on the beat */
+  beat(t) { const s = 15 / this.bpm; return this.nextT ? this.nextT + Math.ceil((t - this.nextT) / s - 1e-6) * s : t; }
   get ctx() { return this.e.ctx; }
   tick() {
     const ctx = this.ctx;
@@ -96,6 +99,7 @@ export class Music {
     const barIdx = Math.floor(s / 16), st = s % 16;
     const [chName, mel, sec] = this._bar(barIdx);
     const [root, tones] = CH[chName];
+    this.tones = tones;
     const full = sec !== 'intro';
     const drums = full && (title ? 0.6 : Math.min(1, 0.35 + I));
     // string pad on each bar

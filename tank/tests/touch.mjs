@@ -43,6 +43,31 @@ const x1 = await G(() => window.__game.game.tank.x);
 check('stick drives the tank right', x1 > x0 + 30, `x ${x0.toFixed(0)} -> ${x1.toFixed(0)}`);
 check('stick release stops input', (await G(() => window.__game.input.touch.stick.axis)) === 0);
 
+// pressing an arrow drawn inside the ring, without dragging, drives at once
+const home = await G(() => ({ ...window.__game.input.stickHome, R: window.__game.input.stickR }));
+const press = async (dx) => {
+  await G(() => window.__game.advance(1.2)); const a = await G(() => window.__game.game.tank.x);
+  await touch('touchStart', [[home.x + home.R * dx, home.y, 8]]); await G(() => window.__game.advance(0.8)); await touch('touchEnd', []);
+  return (await G(() => window.__game.game.tank.x)) - a;
+};
+const right = await press(0.62), left = await press(-0.62);
+check('holding an arrow of the stick drives both ways', right > 80 && left < -80, `${right.toFixed(0)} / ${left.toFixed(0)}`);
+
+// a finger whose pointerup never arrives (system gesture, full-screen switch) must not keep the stick
+const lost = await G((h) => {
+  const I = window.__game.input, c = document.getElementById('hud');
+  const T = (id, x, y) => new Touch({ identifier: id, target: c, clientX: x, clientY: y });
+  const pe = (t, x, y, id) => c.dispatchEvent(new PointerEvent(t, { pointerId: id, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+  const te = (t, list, ch) => c.dispatchEvent(new TouchEvent(t, { touches: list, targetTouches: list, changedTouches: ch, bubbles: true, cancelable: true }));
+  pe('pointerdown', h.x, h.y, 901); te('touchstart', [T(1, h.x, h.y)], [T(1, h.x, h.y)]);
+  pe('pointerdown', h.x + 5, h.y, 902); te('touchstart', [T(2, h.x + 5, h.y)], [T(2, h.x + 5, h.y)]);
+  pe('pointermove', h.x + h.R, h.y, 902);
+  const r = { id: I.touch.stick.id, axis: I.touch.stick.axis, aim: I.touch.aim.active };
+  pe('pointerup', h.x, h.y, 902); te('touchend', [], [T(2, h.x, h.y)]); I.releaseTouches();
+  return r;
+}, home);
+check('a lost finger gives the stick back to the next one', lost.id === 902 && lost.axis > 0.5 && !lost.aim, JSON.stringify(lost));
+
 // flick up = jump
 await touch('touchStart', [[110, 300, 3]]); await touch('touchMove', [[110, 215, 3]]);
 await G(() => window.__game.advance(0.1));

@@ -1,7 +1,7 @@
 import { clamp, smoothstep, lerp } from '../core/math.js';
 import { PT } from '../gfx/particles.js';
 import { WAVES } from '../data/consts.js';
-import { buildBolt, polyDraw } from './arsenal.js';
+import { buildBolt, polyDraw } from './armsutil.js';
 import { damageEnemy } from './combat.js';
 
 const rr = (a, b) => a + (b - a) * Math.random();

@@ -131,7 +131,7 @@ export class Game {
     if (this.state !== 'pick' || !this.offer || !this.offer[i]) return;
     const o = this.offer[i], id = o.id, d = DEFS[id];
     let s;
-    if (o.evo) { s = this.arms.by[id]; s.evo = true; this.fx.text(this.tank.x, this.tank.y + 170, '进化 · ' + d.evo.name, '#ffd27a', 34, 2.2); this.fx.shock(this.tank.x, this.tank.y + 60, 500, 0.05, 0.8); }
+    if (o.evo) { s = this.arms.evolve(id); this.fx.text(this.tank.x, this.tank.y + 170, '进化 · ' + d.evo.name, '#ffd27a', 34, 2.2); this.fx.shock(this.tank.x, this.tank.y + 60, 500, 0.05, 0.8); }
     else { s = this.arms.add(id); this.fx.text(this.tank.x, this.tank.y + 170, (s.lv === 1 ? '获得 ' : '升级 ') + d.name + ' Lv' + s.lv, '#fff', 28, 1.8); }
     this.fx.ring(this.tank.x, this.tank.y + 50, 10, 200, 5, 0.6, d.col, 3);
     this.fx.light(this.tank.x, this.tank.y + 60, 80, 400, d.col, 5, 0.5);
@@ -269,7 +269,7 @@ export class Game {
   _botPick() {
     const offer = this.arms.offer(this.rng, 3);
     const o = offer.find((x) => x.evo) || offer.find((x) => !DEFS[x.id].passive) || offer[0];
-    if (o && o.evo) this.arms.by[o.id].evo = true; else if (o) this.arms.add(o.id);
+    if (o && o.evo) this.arms.evolve(o.id); else if (o) this.arms.add(o.id);
   }
   /** pay out stardust once per run segment (a win, then again when an endless run ends) */
   _award(win) {
@@ -479,7 +479,8 @@ export class Game {
     cam.halfH = (this.state === 'hangar' ? 290 : 470) / zoom;
     cam.halfW = cam.halfH * (cam.cssW / cam.cssH);
     const shake = fx.shakeOffset();
-    const sky = computeSky(this.skyPhase);
+    const day = this.arms.by.flare && this.arms.by.flare.day; // 照明弹's evolution hangs its own sun in the sky
+    const sky = computeSky(this.skyPhase, day && day.k > 0.001 ? { k: day.k, red: day.red, uv: [(day.x - cam.x) / (2 * cam.halfW) + 0.5, (day.y - cam.y) / (2 * cam.halfH) + 0.5] } : null);
 
     const sh = r.shapes;
     sh.clear();

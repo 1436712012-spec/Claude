@@ -122,7 +122,7 @@ export function updateClouds(w, dt) {
         const d = Math.hypot(e.x - c.x, e.y - c.y);
         if (d < c.R + e.r * 0.5) {
           e.inCloud = 0.25;
-          damageEnemy(w, e, c.dps * 0.2, e.x + (Math.random() - 0.5) * 20, e.y + (Math.random() - 0.5) * 10, { stop: 0, sparks: 4, color: c.plasma ? C.plasma : [1, 0.6, 0.2], noOD: true });
+          damageEnemy(w, e, c.dps * 0.2, e.x + (Math.random() - 0.5) * 20, e.y + (Math.random() - 0.5) * 10, { stop: 0, dot: true, sparks: 4, color: c.plasma ? C.plasma : [1, 0.6, 0.2], noOD: true });
         }
       }
     }
@@ -161,8 +161,8 @@ export function updateTracers(w, dt) {
 }
 
 export function fireMissiles(w, tank, n = 3, dmg = 80, sr = 66) {
-  const rank = { bomber: 0, diver: 1, scout: 2 };
-  const cands = w.enemies.filter((e) => e.state !== 'dying' && (e.vis === undefined || e.vis > 0.32)).sort((a, b) => (rank[a.kind] - rank[b.kind]) * 400 + (Math.hypot(a.x - tank.x, a.y - tank.y) - Math.hypot(b.x - tank.x, b.y - tank.y)));
+  const rank = { bomber: 0, etank: 0.5, diver: 1, transport: 1.2, part: 1.5, turret: 1.5, scout: 2, para: 3 };
+  const cands = w.enemies.filter((e) => e.state !== 'dying' && (e.vis === undefined || e.vis > 0.32)).sort((a, b) => ((rank[a.kind] ?? 2) - (rank[b.kind] ?? 2)) * 400 + (Math.hypot(a.x - tank.x, a.y - tank.y) - Math.hypot(b.x - tank.x, b.y - tank.y)));
   for (let i = 0; i < n; i++) {
     const target = cands.length ? cands[i % cands.length] : null;
     const a = Math.PI / 2 + (i - (n - 1) / 2) * 0.28 + (tank.f > 0 ? -0.15 : 0.15);

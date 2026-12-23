@@ -1,6 +1,7 @@
 import { SH } from '../gfx/shapes.js';
 import { rgba, damp, clamp } from '../core/math.js';
 import { C } from '../data/palette.js';
+import { dazzled } from './night.js';
 
 const rr = (a, b) => a + (b - a) * Math.random();
 const TRANS = rgba(0x2b3140), TRANS2 = rgba(0x1d2230), CANOPY = rgba(0xd9d2e6), SOLDIER = rgba(0x1a1622), TUR = rgba(0x3a2f45);
@@ -140,6 +141,7 @@ export function updateTurret(w, e, dt) {
   const want = Math.atan2(t.y + 30 - (e.y + 14), t.x - e.x);
   e.ang += clamp(want - e.ang, -2 * dt, 2 * dt);
   e.fireT -= dt;
+  if (dazzled(e)) { e.burst = 0; e.fireT = Math.max(e.fireT, 0.4); }
   if (e.fireT <= 0 && Math.abs(t.x - e.x) < 1000 && !t.dead) {
     e.fireT = 2.4; e.burst = 4; e.burstT = 0;
   }

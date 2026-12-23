@@ -4,7 +4,9 @@ import { clamp } from './math.js';
  * Keyboard + mouse + touch input.
  *  - `virtual` lets the demo bot drive the tank.
  *  - `auto` lets the Gunner drive cannon + machine gun (full-auto mode).
- *  - Touch: floating left stick (move / flick up = jump), right-side drag = manual aim, buttons for jump / overdrive / pause.
+ *  - Touch: left stick (move / flick up = jump), right-side drag = manual aim, buttons for jump / overdrive / pause.
+ *    The stick is fixed where it is drawn: a finger landing on its ring steers at once, so pressing an arrow drives
+ *    without any drag. A finger landing elsewhere on the left side brings a floating stick to that spot.
  */
 export class Input {
   constructor(target) {
@@ -17,7 +19,7 @@ export class Input {
     this.onPause = null; this.onPointer = null;
     this.touch = {
       enabled: (window.matchMedia && matchMedia('(pointer: coarse)').matches) || 'ontouchstart' in window,
-      stick: { id: -1, bx: 0, by: 0, x: 0, y: 0, axis: 0, up: false, ay: 0 },
+      stick: { id: -1, bx: 0, by: 0, x: 0, y: 0, axis: 0, up: false, low: 0 },
       aim: { id: -1, x: 0, y: 0, active: false, off: 70 },
       btn: { jump: -1, od: -1, pause: -1 },
     };
@@ -48,6 +50,11 @@ export class Input {
     addEventListener('pointermove', (e) => this._pm(e), { passive: false });
     addEventListener('pointerup', (e) => this._pu(e));
     addEventListener('pointercancel', (e) => this._pu(e));
+    // The browser's own list of fingers is the truth: system gestures and the switch to full screen can swallow a
+    // pointerup, which would leave a dead finger holding the stick. Cancelling touchstart also stops the long-press
+    // callout, double-tap zoom and page scrolling from stealing the drag (menus keep their normal behaviour).
+    this.ptrs = new Map();
+    for (const ev of ['touchstart', 'touchend', 'touchcancel']) addEventListener(ev, (e) => this._sync(e), { passive: false });
     addEventListener('resize', () => { this.W = innerWidth; this.H = innerHeight; this.layout(); });
   }
 
@@ -77,6 +84,7 @@ export class Input {
     e.preventDefault();
     this.anyPress = true;
     const x = e.clientX, y = e.clientY, T = this.touch;
+    if (e.pointerType === 'touch') this.ptrs.set(e.pointerId, { x, y });
     const b = this.hitBtn(x, y);
     if (b) {
       T.btn[b] = e.pointerId;
@@ -85,42 +93,73 @@ export class Input {
       else if (b === 'pause' && this.onPause) this.onPause();
       return;
     }
-    if (x < this.W * 0.42 && T.stick.id < 0) {
-      T.stick.id = e.pointerId; T.stick.bx = x; T.stick.by = y; T.stick.x = x; T.stick.y = y; T.stick.axis = 0; T.stick.up = false;
+    this._claim(e.pointerId, x, y);
+  }
+  /** give a new finger its job: steering on the left, aiming everywhere else */
+  _claim(id, x, y) {
+    const T = this.touch, s = T.stick;
+    if (x < this.W * 0.42 && s.id < 0) {
+      const h = this.stickHome, onRing = Math.hypot(x - h.x, y - h.y) < this.stickR * 1.35;
+      s.id = id; s.up = false;
+      s.bx = onRing ? h.x : x; s.by = onRing ? h.y : y;
+      this._steer(x, y, false);
     } else if (T.aim.id < 0) {
-      T.aim.id = e.pointerId; T.aim.x = x; T.aim.y = y; T.aim.active = true;
+      T.aim.id = id; T.aim.x = x; T.aim.y = y; T.aim.active = true;
+    }
+  }
+  _steer(x, y, moved) {
+    const s = this.touch.stick, R = this.stickR;
+    let dx = x - s.bx, dy = y - s.by;
+    const l = Math.hypot(dx, dy);
+    if (l > R) { // drag the base along so the thumb never leaves it
+      s.bx += dx / l * (l - R); s.by += dy / l * (l - R); dx = x - s.bx; dy = y - s.by;
+    }
+    s.x = s.bx + dx; s.y = s.by + dy;
+    const a = dx / R;
+    s.axis = Math.abs(a) < 0.13 ? 0 : clamp((Math.abs(a) - 0.13) / 0.42, 0, 1) * Math.sign(a);
+    // jump = a flick upwards from the lowest recent point, wherever on the ring the thumb came down
+    if (!moved || y > s.low) s.low = y;
+    else if (s.low - y > R) s.low = y + R;
+    const up = (s.low - y) / R > 0.75;
+    if (up && !s.up) this.edge.add('Space');
+    s.up = up;
+  }
+  /** forget fingers the browser no longer lists, then hand their jobs to the ones still down */
+  _sync(e) {
+    if (e.type === 'touchstart' && e.cancelable && !(e.target instanceof Element && e.target.closest('#panel'))) e.preventDefault();
+    const list = [...e.touches], T = this.touch;
+    if (this.ptrs.size > list.length) {
+      for (const [id, p] of this.ptrs) if (!list.some((t) => Math.hypot(t.clientX - p.x, t.clientY - p.y) < 48)) this._release(id);
+      for (const id of this.ptrs.keys()) { if (this.ptrs.size <= list.length) break; this._release(id); } // same spot: the older one is the ghost
+    }
+    if (T.stick.id < 0 && T.aim.id >= 0 && e.type === 'touchstart') {
+      const p = this.ptrs.get(T.aim.id);
+      if (p && p.x < this.W * 0.42) { const id = T.aim.id; T.aim.id = -1; T.aim.active = false; this._claim(id, p.x, p.y); }
     }
   }
   _pm(e) {
     if (e.pointerType === 'mouse') return;
-    const T = this.touch;
+    const T = this.touch, p = this.ptrs.get(e.pointerId);
+    if (p) { p.x = e.clientX; p.y = e.clientY; }
     if (e.pointerId === T.stick.id) {
       e.preventDefault();
-      const s = T.stick, R = this.stickR;
-      let dx = e.clientX - s.bx, dy = e.clientY - s.by;
-      const l = Math.hypot(dx, dy);
-      if (l > R) { // drag the base along so the thumb never leaves it
-        s.bx += dx / l * (l - R); s.by += dy / l * (l - R); dx = e.clientX - s.bx; dy = e.clientY - s.by;
-      }
-      s.x = s.bx + dx; s.y = s.by + dy;
-      const a = dx / R;
-      s.axis = Math.abs(a) < 0.14 ? 0 : clamp((Math.abs(a) - 0.14) / 0.7, 0, 1) * Math.sign(a);
-      const up = dy / R < -0.8;
-      if (up && !s.up) this.edge.add('Space');
-      s.up = up;
+      this._steer(e.clientX, e.clientY, true);
     } else if (e.pointerId === T.aim.id) {
       e.preventDefault();
       T.aim.x = e.clientX; T.aim.y = e.clientY;
     }
   }
-  _pu(e) {
+  _pu(e) { this._release(e.pointerId); }
+  _release(id) {
     const T = this.touch;
-    if (e.pointerId === T.stick.id) { T.stick.id = -1; T.stick.axis = 0; T.stick.up = false; }
-    if (e.pointerId === T.aim.id) { T.aim.id = -1; T.aim.active = false; }
-    for (const k of Object.keys(T.btn)) if (T.btn[k] === e.pointerId) T.btn[k] = -1;
+    this.ptrs.delete(id);
+    if (id === T.stick.id) { T.stick.id = -1; T.stick.axis = 0; T.stick.up = false; }
+    if (id === T.aim.id) { T.aim.id = -1; T.aim.active = false; }
+    for (const k of Object.keys(T.btn)) if (T.btn[k] === id) T.btn[k] = -1;
   }
   releaseTouches() {
     const T = this.touch;
+    this.ptrs.clear();
     T.stick.id = -1; T.stick.axis = 0; T.aim.id = -1; T.aim.active = false;
     for (const k of Object.keys(T.btn)) T.btn[k] = -1;
   }

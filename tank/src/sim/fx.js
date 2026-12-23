@@ -46,7 +46,11 @@ export class Fx {
     this.glows.push({ x, y, r, hh: hh === null ? r : hh, rot, life, max: life, col, i: intensity, shape });
   }
   ring(x, y, r0, r1, thick, life, col, intensity) { this.rings.push({ x, y, r0, r1, thick, life, max: life, col, i: intensity }); }
-  text(x, y, str, color = '#ffe9b0', size = 18, life = 0.9) { if (this.set.numbers) this.texts.push({ x, y, str, color, size, life, max: life }); }
+  text(x, y, str, color = '#ffe9b0', size = 18, life = 0.9) {
+    if (!this.set.numbers) return null;
+    const t = { x, y, str, color, size, life, max: life };
+    this.texts.push(t); return t;
+  }
 
   tickReal(dt) {
     this.hitstop = Math.max(0, this.hitstop - dt);

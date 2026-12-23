@@ -2,6 +2,7 @@ import { C } from '../data/palette.js';
 import { SH } from '../gfx/shapes.js';
 import { damageEnemy, hurtTank } from './combat.js';
 import { clamp, damp } from '../core/math.js';
+import { dazzled } from './night.js';
 import { initTransport, updateTransport, drawTransport, updatePara, drawPara, updateTurret, drawTurret } from './ground.js';
 import { spawnETank, updateETank, drawETank, updateHeavy, drawHeavy, updateWrecks, drawWrecks } from './armor.js';
 
@@ -55,7 +56,7 @@ function enemyBullet(w, e, tx, ty, speed = 540) {
 }
 /** danmaku: aimed fan or full ring of slow, big, clearly visible bullets */
 function barrage(w, e, ring) {
-  if (w.time - (w.lastBarrage ?? -9) < 1.3 || Math.abs(e.x - w.camera.x) > w.camera.halfW) return false;
+  if (dazzled(e) || w.time - (w.lastBarrage ?? -9) < 1.3 || Math.abs(e.x - w.camera.x) > w.camera.halfW) return false;
   w.lastBarrage = w.time;
   const t = w.tank, n = ring ? 14 : 7, base = ring ? Math.random() * 6.28 : Math.atan2(t.y + 36 - e.y, t.x - e.x);
   for (let i = 0; i < n; i++) {
@@ -93,7 +94,7 @@ export function updateEnemies(w, dt) {
       e.bombCd -= edt;
       e.fireCd = (e.fireCd ?? 2.5) - edt;
       if (e.fireCd <= 0 && Math.abs(e.x - tank.x) < 800 && tank.y < e.y) { e.fireCd = barrage(w, e, w.wave.n >= 3 && Math.random() < 0.35) ? 3.6 - Math.min(1.2, w.wave.n * 0.15) : 0.5; }
-      if (e.bombs > 0 && e.bombCd <= 0) {
+      if (e.bombs > 0 && e.bombCd <= 0 && !dazzled(e)) {
         const gh = T.heightAt(e.x), fall = Math.sqrt(2 * Math.max(40, e.y - gh - 30) / BOMB_G);
         const ix = e.x + e.vx * 0.9 * fall;
         for (const h of town.houses) {
@@ -137,6 +138,7 @@ function updateScout(w, e, dt) {
   }
   if (e.phase2 === 'attack') {
     e.fireCd -= dt;
+    if (dazzled(e)) { e.burst = 0; e.fireCd = Math.max(e.fireCd, 0.3); }
     if (e.fireCd <= 0 && e.burst === 0 && Math.abs(toTank) < 520 && Math.sign(toTank) === e.dir) { e.burst = 5; e.burstCd = 0; e.fireCd = rr(1.0, 1.5); }
     if (e.burst > 0) {
       e.burstCd -= dt;
@@ -177,7 +179,7 @@ function updateDiver(w, e, dt) {
     }
     const tx = e.target.x;
     const dx = tx - e.x;
-    if (Math.abs(dx) < 330 && Math.sign(dx) === e.dir) {
+    if (Math.abs(dx) < 330 && Math.sign(dx) === e.dir && !dazzled(e)) {
       e.phase2 = 'dive';
       const ty = (e.target === tank ? tank.y + 30 : T.heightAt(tx) + 30);
       const ang = Math.atan2(ty - e.y, tx - e.x);
@@ -189,7 +191,8 @@ function updateDiver(w, e, dt) {
     e.x += e.vx * dt; e.y += e.vy * dt;
     e.rot = (e.vx >= 0 ? 1 : -1) * Math.atan2(e.vy, Math.abs(e.vx));
     const gh = T.heightAt(e.x);
-    if (e.y < gh + 120) {
+    if (dazzled(e)) { e.phase2 = 'climb'; e.vy = 60; e.vx = Math.sign(e.vx || e.dir) * 240; e.dir = Math.sign(e.vx); } // breaks off with the bomb still aboard
+    else if (e.y < gh + 120) {
       dropBomb(w, e); e.bombs = 0; e.phase2 = 'climb'; e.vy = 120;
       e.vx = Math.sign(e.vx || e.dir) * 240; e.dir = Math.sign(e.vx);
     }
@@ -319,6 +322,13 @@ export function drawEnemies(w, L0, LA) {
     else drawDiver(w, e, L0, LA);
     if (w.night) w.night.shade(e, L0, n0, LA, nA);
     if (e.spot > 0 && e.state !== 'dying') LA.push(e.x, e.y, e.r + 10, 1, 0, 0, SH.RING, 2.5, 0.8, 0.95, 1, 1, 0.9 * Math.min(1, e.spot * 3), 3, 0, 0);
+    if (dazzled(e) && e.state !== 'dying') { // the canopy burns white and the crew sees stars
+      LA.glowDot(e.x + e.dir * e.r * 0.45, e.y + 5, 2.6, 7, [1, 0.95, 0.8, 1], 1.5);
+      for (let i = 0; i < 4; i++) {
+        const a = w.time * 5 + e.id + i * 1.571, near = 0.55 - 0.45 * Math.sin(a), x = e.x + Math.cos(a) * e.r * 0.75, y = e.y + e.r * 0.7 + 14 + Math.sin(a) * 5, q = 3.4 + 2 * near;
+        LA.glowLine(x - q, y, x + q, y, 0.6, 1.8, [1, 0.88, 0.45, 1], 1.7 * near); LA.glowLine(x, y - q, x, y + q, 0.6, 1.8, [1, 0.88, 0.45, 1], 1.7 * near);
+      }
+    }
   }
   for (const b of w.bombs) {
     LA.glowDot(b.x, b.y, 8, 12, [1, 0.2, 0.2, 1], 0.8);

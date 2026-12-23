@@ -449,11 +449,15 @@ export class Hud {
     else ctx.rect(x, y, w, h);
   }
   rgb(c, a = 1) { return `rgba(${Math.round(Math.min(1, Math.pow(c[0], 1 / 2.2)) * 255)},${Math.round(Math.min(1, Math.pow(c[1], 1 / 2.2)) * 255)},${Math.round(Math.min(1, Math.pow(c[2], 1 / 2.2)) * 255)},${a})`; }
+  /** numbers and latin words stay whole; no line starts with closing punctuation or ends with an opening bracket */
   wrap(text, maxW) {
     const ctx = this.ctx, lines = [];
     let cur = '';
-    for (const ch of text) {
-      if (ctx.measureText(cur + ch).width > maxW && cur) { lines.push(cur); cur = ch; } else cur += ch;
+    for (const tok of text.match(/[\w.%+×/]+|[^]/g) || []) {
+      if (cur && !/^[，。；：！？、」）·]/.test(tok) && ctx.measureText(cur + tok).width > maxW) {
+        const open = /[「（]$/.test(cur) ? cur.slice(-1) : '';
+        lines.push(open ? cur.slice(0, -1) : cur); cur = open + tok.trimStart();
+      } else cur += tok;
     }
     if (cur) lines.push(cur);
     return lines;
@@ -489,7 +493,7 @@ export class Hud {
     const t = Math.min(1, g.pickT / 0.35), e = 1 - Math.pow(1 - t, 3);
     ctx.globalAlpha = e;
     this.glowText(g.pickStart ? '选择开局武器' : '补给 · 选择武器或升级', W / 2, H * 0.12, 30, '#fff', 'center', 800, 20, 8);
-    this.glowText('所有武器都会自动开火 · 你负责走位、风向与时机', W / 2, H * 0.12 + 36, 15, 'rgba(160,220,255,0.9)', 'center', 500, 6, 2);
+    this.glowText(g.pickStart ? '所有武器都会自动开火 · 你负责走位、风向与时机' : '「主修」武器每次补给都会出现 · 升满 5 级后进化', W / 2, H * 0.12 + 36, 15, 'rgba(160,220,255,0.9)', 'center', 500, 6, 2);
     const cw = 236, ch = 318, gap = 26, n = g.offer.length;
     const x0 = W / 2 - (n * cw + (n - 1) * gap) / 2, y0 = H / 2 - ch / 2 + 22 + (1 - e) * 60;
     this.cards = [];
@@ -515,6 +519,17 @@ export class Hud {
       // tag
       ctx.globalAlpha = e;
       this.glowText(o.evo ? 'EVOLVE · 进化 ← ' + d0.name : o.lv === 0 ? 'NEW · 新武器' : `LV ${o.lv} → ${o.lv + 1}`, x + 16, y + 22, 13, o.evo ? '#ffd27a' : o.lv === 0 ? '#7af0ff' : '#ffb347', 'left', 800, 6, 1);
+      if (o.main && !o.evo) this.glowText('主修', x + cw - (this.touch ? 14 : 38), y + 22, 13, '#ffd27a', 'right', 800, 6, 2);
+      // the road to the evolution: one bar per level, the gem at the end is the evolved form
+      if (d0.evo && !o.evo) {
+        const px = x + 18, py = y + 42;
+        for (let k = 0; k < d0.max; k++) {
+          ctx.globalAlpha = e * (k < o.lv ? 1 : k === o.lv ? 0.65 + 0.35 * Math.sin(g.pickT * 7) : 0.22);
+          ctx.fillStyle = col; ctx.fillRect(px + k * 15, py - 2, 11, 4);
+        }
+        ctx.globalAlpha = e;
+        this.glowText('◆ ' + d0.evo.name, px + d0.max * 15 + 5, py + 0.5, 12.5, '#ffd27a', 'left', 700, 6, 1);
+      }
       this.glowText(d.name, cx, y + 170, 22, '#fff', 'center', 800, 10, 2);
       ctx.font = `500 14px ${FONT}`;
       const lines = this.wrap(d.desc, cw - 40);
@@ -523,10 +538,13 @@ export class Hud {
       ctx.font = `600 13px ${FONT}`;
       const stat = d.stat(o.lv + 1);
       ctx.fillStyle = '#ffb347';
-      const sl = this.wrap(stat, cw - 32);
+      const sl = []; // lines break between the figures, never inside one
+      for (const seg of stat.split(' · ')) {
+        const j = sl.length - 1, joined = j >= 0 ? sl[j] + ' · ' + seg : '';
+        if (joined && ctx.measureText(joined).width <= cw - 28) sl[j] = joined; else sl.push(seg);
+      }
       sl.slice(0, 2).forEach((ln, k) => ctx.fillText(ln, cx, y + ch - 44 + k * 17));
-      ctx.fillStyle = 'rgba(150,170,210,0.7)'; ctx.textAlign = 'right'; ctx.font = `600 12px ${FONT}`;
-      ctx.fillText(`[${i + 1}]`, x + cw - 12, y + 22);
+      if (!this.touch) { ctx.fillStyle = 'rgba(150,170,210,0.7)'; ctx.textAlign = 'right'; ctx.font = `600 12px ${FONT}`; ctx.fillText(`[${i + 1}]`, x + cw - 12, y + 22); }
       ctx.restore();
     });
     ctx.globalAlpha = 1;

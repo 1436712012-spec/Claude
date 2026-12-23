@@ -118,7 +118,8 @@ export class Tank {
       w.sfx('jump', this.x, {});
     } else if (inp.jump && this.air && this.canDbl) {
       // 雨燕: a second burst of the lift jets in mid-air
-      this.canDbl = false; this.vy = Math.max(this.vy + ty.jump * 0.35, ty.jump * 0.85); // always a felt kick, even right after take-off this.thrustT = 0.55;
+      this.canDbl = false; this.thrustT = 0.55;
+      this.vy = Math.max(this.vy + ty.jump * 0.35, ty.jump * 0.85); // always a felt kick, even right after take-off
       fx.ring(this.x, this.y + 6, 8, 120, 3, 0.35, [0.45, 0.9, 1], 2.6);
       fx.shock(this.x, this.y, 140, 0.02, 0.3);
       w.sfx('jump', this.x, {});

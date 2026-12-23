@@ -1,6 +1,7 @@
 import { SH } from '../gfx/shapes.js';
 import { rgba, clamp, damp } from '../core/math.js';
 import { damageEnemy, hurtTank } from './combat.js';
+import { dazzled } from './night.js';
 
 const rr = (a, b) => a + (b - a) * Math.random();
 const TAU = Math.PI * 2;
@@ -63,7 +64,7 @@ export function updateETank(w, e, dt) {
     e.reload -= dt;
     if (adx > e.range + 70) tv = want * e.speed;
     else if (adx < e.range - 170) tv = -want * e.speed * 0.55; // keep its distance
-    if (e.reload <= 0 && want === e.dir && adx < 1100 && onScreen && !t.dead && w.state === 'play') {
+    if (e.reload <= 0 && want === e.dir && adx < 1100 && onScreen && !t.dead && !dazzled(e) && w.state === 'play') {
       e.mode = 'aim'; e.aimT = 0; e.beep = 0;
     }
   } else if (e.mode === 'aim') {
@@ -75,7 +76,7 @@ export function updateETank(w, e, dt) {
     e.el = damp(e.el, solve(e, e.lockX, e.lockY), 7, dt);
     e.beep -= dt;
     if (e.beep <= 0) { e.beep = e.aimT > e.aimMax - 0.38 ? 0.09 : 0.26; w.sfx('lock', e.x, { hi: e.aimT > e.aimMax - 0.38 }); }
-    if (want !== e.dir || adx > 1250 || t.dead) { e.mode = 'move'; e.reload = 0.6; }
+    if (want !== e.dir || adx > 1250 || t.dead || dazzled(e)) { e.mode = 'move'; e.reload = 0.6; }
     else if (e.aimT >= e.aimMax) fire(w, e);
   }
   e.vx = damp(e.vx, tv, 2.6, dt);

@@ -1479,7 +1479,9 @@ const { clamp } = __M[7];
  * Keyboard + mouse + touch input.
  *  - `virtual` lets the demo bot drive the tank.
  *  - `auto` lets the Gunner drive cannon + machine gun (full-auto mode).
- *  - Touch: floating left stick (move / flick up = jump), right-side drag = manual aim, buttons for jump / overdrive / pause.
+ *  - Touch: left stick (move / flick up = jump), right-side drag = manual aim, buttons for jump / overdrive / pause.
+ *    The stick is fixed where it is drawn: a finger landing on its ring steers at once, so pressing an arrow drives
+ *    without any drag. A finger landing elsewhere on the left side brings a floating stick to that spot.
  */
 class Input {
   constructor(target) {
@@ -1492,7 +1494,7 @@ class Input {
     this.onPause = null; this.onPointer = null;
     this.touch = {
       enabled: (window.matchMedia && matchMedia('(pointer: coarse)').matches) || 'ontouchstart' in window,
-      stick: { id: -1, bx: 0, by: 0, x: 0, y: 0, axis: 0, up: false, ay: 0 },
+      stick: { id: -1, bx: 0, by: 0, x: 0, y: 0, axis: 0, up: false, low: 0 },
       aim: { id: -1, x: 0, y: 0, active: false, off: 70 },
       btn: { jump: -1, od: -1, pause: -1 },
     };
@@ -1523,6 +1525,11 @@ class Input {
     addEventListener('pointermove', (e) => this._pm(e), { passive: false });
     addEventListener('pointerup', (e) => this._pu(e));
     addEventListener('pointercancel', (e) => this._pu(e));
+    // The browser's own list of fingers is the truth: system gestures and the switch to full screen can swallow a
+    // pointerup, which would leave a dead finger holding the stick. Cancelling touchstart also stops the long-press
+    // callout, double-tap zoom and page scrolling from stealing the drag (menus keep their normal behaviour).
+    this.ptrs = new Map();
+    for (const ev of ['touchstart', 'touchend', 'touchcancel']) addEventListener(ev, (e) => this._sync(e), { passive: false });
     addEventListener('resize', () => { this.W = innerWidth; this.H = innerHeight; this.layout(); });
   }
 
@@ -1552,6 +1559,7 @@ class Input {
     e.preventDefault();
     this.anyPress = true;
     const x = e.clientX, y = e.clientY, T = this.touch;
+    if (e.pointerType === 'touch') this.ptrs.set(e.pointerId, { x, y });
     const b = this.hitBtn(x, y);
     if (b) {
       T.btn[b] = e.pointerId;
@@ -1560,42 +1568,73 @@ class Input {
       else if (b === 'pause' && this.onPause) this.onPause();
       return;
     }
-    if (x < this.W * 0.42 && T.stick.id < 0) {
-      T.stick.id = e.pointerId; T.stick.bx = x; T.stick.by = y; T.stick.x = x; T.stick.y = y; T.stick.axis = 0; T.stick.up = false;
+    this._claim(e.pointerId, x, y);
+  }
+  /** give a new finger its job: steering on the left, aiming everywhere else */
+  _claim(id, x, y) {
+    const T = this.touch, s = T.stick;
+    if (x < this.W * 0.42 && s.id < 0) {
+      const h = this.stickHome, onRing = Math.hypot(x - h.x, y - h.y) < this.stickR * 1.35;
+      s.id = id; s.up = false;
+      s.bx = onRing ? h.x : x; s.by = onRing ? h.y : y;
+      this._steer(x, y, false);
     } else if (T.aim.id < 0) {
-      T.aim.id = e.pointerId; T.aim.x = x; T.aim.y = y; T.aim.active = true;
+      T.aim.id = id; T.aim.x = x; T.aim.y = y; T.aim.active = true;
+    }
+  }
+  _steer(x, y, moved) {
+    const s = this.touch.stick, R = this.stickR;
+    let dx = x - s.bx, dy = y - s.by;
+    const l = Math.hypot(dx, dy);
+    if (l > R) { // drag the base along so the thumb never leaves it
+      s.bx += dx / l * (l - R); s.by += dy / l * (l - R); dx = x - s.bx; dy = y - s.by;
+    }
+    s.x = s.bx + dx; s.y = s.by + dy;
+    const a = dx / R;
+    s.axis = Math.abs(a) < 0.13 ? 0 : clamp((Math.abs(a) - 0.13) / 0.42, 0, 1) * Math.sign(a);
+    // jump = a flick upwards from the lowest recent point, wherever on the ring the thumb came down
+    if (!moved || y > s.low) s.low = y;
+    else if (s.low - y > R) s.low = y + R;
+    const up = (s.low - y) / R > 0.75;
+    if (up && !s.up) this.edge.add('Space');
+    s.up = up;
+  }
+  /** forget fingers the browser no longer lists, then hand their jobs to the ones still down */
+  _sync(e) {
+    if (e.type === 'touchstart' && e.cancelable && !(e.target instanceof Element && e.target.closest('#panel'))) e.preventDefault();
+    const list = [...e.touches], T = this.touch;
+    if (this.ptrs.size > list.length) {
+      for (const [id, p] of this.ptrs) if (!list.some((t) => Math.hypot(t.clientX - p.x, t.clientY - p.y) < 48)) this._release(id);
+      for (const id of this.ptrs.keys()) { if (this.ptrs.size <= list.length) break; this._release(id); } // same spot: the older one is the ghost
+    }
+    if (T.stick.id < 0 && T.aim.id >= 0 && e.type === 'touchstart') {
+      const p = this.ptrs.get(T.aim.id);
+      if (p && p.x < this.W * 0.42) { const id = T.aim.id; T.aim.id = -1; T.aim.active = false; this._claim(id, p.x, p.y); }
     }
   }
   _pm(e) {
     if (e.pointerType === 'mouse') return;
-    const T = this.touch;
+    const T = this.touch, p = this.ptrs.get(e.pointerId);
+    if (p) { p.x = e.clientX; p.y = e.clientY; }
     if (e.pointerId === T.stick.id) {
       e.preventDefault();
-      const s = T.stick, R = this.stickR;
-      let dx = e.clientX - s.bx, dy = e.clientY - s.by;
-      const l = Math.hypot(dx, dy);
-      if (l > R) { // drag the base along so the thumb never leaves it
-        s.bx += dx / l * (l - R); s.by += dy / l * (l - R); dx = e.clientX - s.bx; dy = e.clientY - s.by;
-      }
-      s.x = s.bx + dx; s.y = s.by + dy;
-      const a = dx / R;
-      s.axis = Math.abs(a) < 0.14 ? 0 : clamp((Math.abs(a) - 0.14) / 0.7, 0, 1) * Math.sign(a);
-      const up = dy / R < -0.8;
-      if (up && !s.up) this.edge.add('Space');
-      s.up = up;
+      this._steer(e.clientX, e.clientY, true);
     } else if (e.pointerId === T.aim.id) {
       e.preventDefault();
       T.aim.x = e.clientX; T.aim.y = e.clientY;
     }
   }
-  _pu(e) {
+  _pu(e) { this._release(e.pointerId); }
+  _release(id) {
     const T = this.touch;
-    if (e.pointerId === T.stick.id) { T.stick.id = -1; T.stick.axis = 0; T.stick.up = false; }
-    if (e.pointerId === T.aim.id) { T.aim.id = -1; T.aim.active = false; }
-    for (const k of Object.keys(T.btn)) if (T.btn[k] === e.pointerId) T.btn[k] = -1;
+    this.ptrs.delete(id);
+    if (id === T.stick.id) { T.stick.id = -1; T.stick.axis = 0; T.stick.up = false; }
+    if (id === T.aim.id) { T.aim.id = -1; T.aim.active = false; }
+    for (const k of Object.keys(T.btn)) if (T.btn[k] === id) T.btn[k] = -1;
   }
   releaseTouches() {
     const T = this.touch;
+    this.ptrs.clear();
     T.stick.id = -1; T.stick.axis = 0; T.aim.id = -1; T.aim.active = false;
     for (const k of Object.keys(T.btn)) T.btn[k] = -1;
   }
@@ -1741,6 +1780,14 @@ return { C };
 __M[14] = (() => {
 const { C } = __M[12];
 
+/** continuous damage: one number per plane that keeps counting (and growing) for as long as it burns */
+function tally(fx, e, dmg) {
+  const q = e.tally, on = q && q.life > 0;
+  const sum = e.tallySum = (on ? e.tallySum : 0) + dmg, size = Math.min(32, 16 + sum / 22), col = sum >= 60 ? '#ffd27a' : '#e8f4ff';
+  if (on) { q.str = String(Math.round(sum)); q.size = size; q.color = col; q.life = q.max * 0.84; q.x = e.x; q.y = e.y + 30; }
+  else e.tally = fx.text(e.x, e.y + 30, String(Math.round(sum)), col, size, 0.8);
+}
+
 /** Central damage / kill / combo logic shared by every weapon. */
 function damageEnemy(w, e, dmg, hx, hy, o = {}) {
   if (e.state === 'dying' || e.hp <= 0) return false;
@@ -1754,10 +1801,11 @@ function damageEnemy(w, e, dmg, hx, hy, o = {}) {
     if (dmg >= 15 && w.time - (e.topT ?? -9) > 0.7) { e.topT = w.time; w.fx.text(hx, hy + 36, '顶甲击穿', '#ffb347', 18, 0.9); }
   }
   e.hp -= dmg;
-  e.flash = 1;
+  e.flash = Math.max(e.flash, Math.min(1, 0.22 + dmg / 36)); // small hits tint the hull, heavy ones burn it white
   const fx = w.fx;
   fx.sparks(hx, hy, hx - e.x, hy - e.y + 20, o.sparks ?? Math.min(26, 5 + dmg * 0.3), 380, o.color || [1, 0.7, 0.3]);
-  if (dmg >= 8) fx.text(e.x, e.y + 28, String(Math.round(dmg)), dmg >= 60 ? '#ffd27a' : '#e8f4ff', dmg >= 60 ? 24 : 17);
+  if (o.dot) tally(fx, e, dmg);
+  else if (dmg >= 8) fx.text(e.x, e.y + 28, String(Math.round(dmg)), dmg >= 60 ? '#ffd27a' : '#e8f4ff', dmg >= 60 ? 24 : 17);
   if (o.stop !== 0) fx.stop(o.stop ?? (dmg >= 70 ? 4 : dmg >= 30 ? 3 : dmg >= 10 ? 2 : 0));
   if (!w.combo.odT) w.combo.meter = Math.min(100, w.combo.meter + dmg * 0.035);
   if (e.hp <= 0) { killEnemy(w, e, o.chain, hx, hy); return true; }
@@ -1974,7 +2022,7 @@ function updateClouds(w, dt) {
         const d = Math.hypot(e.x - c.x, e.y - c.y);
         if (d < c.R + e.r * 0.5) {
           e.inCloud = 0.25;
-          damageEnemy(w, e, c.dps * 0.2, e.x + (Math.random() - 0.5) * 20, e.y + (Math.random() - 0.5) * 10, { stop: 0, sparks: 4, color: c.plasma ? C.plasma : [1, 0.6, 0.2], noOD: true });
+          damageEnemy(w, e, c.dps * 0.2, e.x + (Math.random() - 0.5) * 20, e.y + (Math.random() - 0.5) * 10, { stop: 0, dot: true, sparks: 4, color: c.plasma ? C.plasma : [1, 0.6, 0.2], noOD: true });
         }
       }
     }
@@ -2013,8 +2061,8 @@ function updateTracers(w, dt) {
 }
 
 function fireMissiles(w, tank, n = 3, dmg = 80, sr = 66) {
-  const rank = { bomber: 0, diver: 1, scout: 2 };
-  const cands = w.enemies.filter((e) => e.state !== 'dying' && (e.vis === undefined || e.vis > 0.32)).sort((a, b) => (rank[a.kind] - rank[b.kind]) * 400 + (Math.hypot(a.x - tank.x, a.y - tank.y) - Math.hypot(b.x - tank.x, b.y - tank.y)));
+  const rank = { bomber: 0, etank: 0.5, diver: 1, transport: 1.2, part: 1.5, turret: 1.5, scout: 2, para: 3 };
+  const cands = w.enemies.filter((e) => e.state !== 'dying' && (e.vis === undefined || e.vis > 0.32)).sort((a, b) => ((rank[a.kind] ?? 2) - (rank[b.kind] ?? 2)) * 400 + (Math.hypot(a.x - tank.x, a.y - tank.y) - Math.hypot(b.x - tank.x, b.y - tank.y)));
   for (let i = 0; i < n; i++) {
     const target = cands.length ? cands[i % cands.length] : null;
     const a = Math.PI / 2 + (i - (n - 1) / 2) * 0.28 + (tank.f > 0 ? -0.15 : 0.15);
@@ -2272,7 +2320,7 @@ const UPDATE = {
       const dmg = 10 * (1 + 0.05 * Math.max(0, (w.wave.n || 1) - 1));
       for (const e of w.enemies) {
         if (e.state === 'dying' || e.dead || !N.inCone(w, e.x, e.y)) continue;
-        damageEnemy(w, e, dmg, e.x + rr(-8, 8), e.y + rr(-6, 6), { stop: 0, sparks: 6, color: [1, 0.75, 0.35], noOD: true });
+        damageEnemy(w, e, dmg, e.x + rr(-8, 8), e.y + rr(-6, 6), { stop: 0, sparks: 6, color: [1, 0.75, 0.35], noOD: true, dot: true });
         e.spot = 0.6;
         fx.glow(e.x, e.y, 26, 0.12, [1, 0.7, 0.35], 1.6);
       }
@@ -2534,7 +2582,8 @@ class Tank {
       w.sfx('jump', this.x, {});
     } else if (inp.jump && this.air && this.canDbl) {
       // 雨燕: a second burst of the lift jets in mid-air
-      this.canDbl = false; this.vy = Math.max(this.vy + ty.jump * 0.35, ty.jump * 0.85); // always a felt kick, even right after take-off this.thrustT = 0.55;
+      this.canDbl = false; this.thrustT = 0.55;
+      this.vy = Math.max(this.vy + ty.jump * 0.35, ty.jump * 0.85); // always a felt kick, even right after take-off
       fx.ring(this.x, this.y + 6, 8, 120, 3, 0.35, [0.45, 0.9, 1], 2.6);
       fx.shock(this.x, this.y, 140, 0.02, 0.3);
       w.sfx('jump', this.x, {});
@@ -2839,7 +2888,11 @@ class Fx {
     this.glows.push({ x, y, r, hh: hh === null ? r : hh, rot, life, max: life, col, i: intensity, shape });
   }
   ring(x, y, r0, r1, thick, life, col, intensity) { this.rings.push({ x, y, r0, r1, thick, life, max: life, col, i: intensity }); }
-  text(x, y, str, color = '#ffe9b0', size = 18, life = 0.9) { if (this.set.numbers) this.texts.push({ x, y, str, color, size, life, max: life }); }
+  text(x, y, str, color = '#ffe9b0', size = 18, life = 0.9) {
+    if (!this.set.numbers) return null;
+    const t = { x, y, str, color, size, life, max: life };
+    this.texts.push(t); return t;
+  }
 
   tickReal(dt) {
     this.hitstop = Math.max(0, this.hitstop - dt);
@@ -3248,17 +3301,30 @@ const mix3 = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], 
 const sc = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 
-/** phase 0 (dusk) .. 1 (dawn) -> everything the shaders need */
-function computeSky(phase) {
+// colours an artificial sun lends to the scene, at its height and just before it goes down
+const DAY = { top: hexLin(0x2f6fd0), mid: hexLin(0x86c2ee), hor: hexLin(0xffefc8) };
+const DUSK = { top: hexLin(0x2a1458), mid: hexLin(0xb03a7a), hor: hexLin(0xff8a3c) };
+
+/**
+ * phase 0 (dusk) .. 1 (dawn) -> everything the shaders need.
+ * day (optional) = { k: strength, red: 0 noon .. 1 sunset, uv: where the artificial sun stands on screen }
+ */
+function computeSky(phase, day = null) {
   phase = clamp(phase, 0, 1);
   let i = 0;
   while (i < KF.length - 2 && phase > KF[i + 1].t) i++;
   const a = KF[i], b = KF[i + 1];
   const t = clamp((phase - a.t) / (b.t - a.t), 0, 1);
   const e = t * t * (3 - 2 * t);
-  const top = mix3(a.topL, b.topL, e), mid = mix3(a.midL, b.midL, e), hor = mix3(a.horL, b.horL, e);
+  let top = mix3(a.topL, b.topL, e), mid = mix3(a.midL, b.midL, e), hor = mix3(a.horL, b.horL, e);
   const sunE = lerp(a.sunE, b.sunE, e), sunX = lerp(a.sunX, b.sunX, e);
-  const stars = lerp(a.stars, b.stars, e), city = lerp(a.city, b.city, e);
+  let stars = lerp(a.stars, b.stars, e), city = lerp(a.city, b.city, e);
+  const dk = day ? day.k : 0;
+  if (dk > 0.001) {
+    const tint = (c, n) => mix3(c, mix3(DAY[n], DUSK[n], day.red), dk * 0.5);
+    top = tint(top, 'top'); mid = tint(mid, 'mid'); hor = tint(hor, 'hor');
+    stars *= 1 - dk; city *= 1 - 0.45 * dk;
+  }
   const sunVis = clamp((sunE + 0.12) / 0.14, 0, 1);
   const moonVis = smoothstep(0.22, 0.34, phase) * (1 - smoothstep(0.78, 0.9, phase));
   const mt = clamp((phase - 0.25) / 0.6, 0, 1);
@@ -3267,9 +3333,9 @@ function computeSky(phase) {
   const moonActive = moonVis > sunVis;
   const lx = moonActive ? moonPos[0] : sunX;
   const dirx = lx > 0.5 ? 1 : -1;
-  const sunDir = [dirx * 0.8, 0.28];
+  const sunDir = dk > 0.001 ? [lerp(dirx * 0.8, clamp((day.uv[0] - 0.5) * 2.4, -0.8, 0.8), dk), lerp(0.28, 0.6, dk)] : [dirx * 0.8, 0.28];
   const sunOrange = [1.0, 0.5, 0.22];
-  const sunLight = add(sc(sunOrange, sunVis * 1.5), sc([0.22, 0.34, 0.72], moonVis * 0.55));
+  const sunLight = add(add(sc(sunOrange, sunVis * 1.5), sc([0.22, 0.34, 0.72], moonVis * 0.55 * (1 - 0.7 * dk))), sc([1, lerp(0.86, 0.5, day ? day.red : 0), lerp(0.62, 0.24, day ? day.red : 0)], 0.75 * dk));
   const ambS = add(sc(add(sc(top, 0.5), sc(mid, 0.85)), 1.15), [0.018, 0.024, 0.05]);
   const ambG = add(sc(hor, 0.32), sc(mid, 0.1));
   const rim = add(sc(hor, 1.15), [0.0, 0.07, 0.11]);
@@ -3278,19 +3344,151 @@ function computeSky(phase) {
     sunDisc: [1.0, 0.45, 0.2], sunLight, sunDir, ambS, ambG, rim,
     rimA: [0.08, 0.85, 1.0], rimB: [1.0, 0.18, 0.62],
     gradeLift: [0.9, 0.96, 1.14], gradeGain: [1.09, 1.0, 0.93],
-    rayAmt: 0.065 * sunVis + 0.035 * moonVis,
-    rayUv: moonActive ? [moonPos[0], moonPos[1]] : [sunPos[0], sunPos[1]],
+    rayAmt: dk > 0.4 ? 0.06 * dk : 0.065 * sunVis + 0.035 * moonVis,
+    rayUv: dk > 0.4 ? day.uv : moonActive ? [moonPos[0], moonPos[1]] : [sunPos[0], sunPos[1]],
   };
 }
 
 return { computeSky };
 })();
 
-// ---- sim/ground.js
+// ---- sim/night.js
 __M[21] = (() => {
+const { smoothstep, clamp } = __M[7];
+const { SH } = __M[4];
+
+const TAU = Math.PI * 2;
+const BEAM_LEN = 1100;
+const HALF = 0.13; // cone half-angle (rad)
+
+/**
+ * Night combat: how dark it is, the tank's searchlight, and how visible each aircraft is.
+ * Visibility (e.vis 0..1) drives both rendering (unlit planes are dark silhouettes) and targeting
+ * (auto weapons and the auto gunner only engage what they can see). Being caught in the searchlight
+ * or under a flare marks a plane as "spotted": +25% damage taken.
+ */
+class Night {
+  constructor() { this.k = 0; this.ang = 1.2; this.lock = null; this.sweep = 0; this.on = 0; this.len = BEAM_LEN; this.beamK = 0; }
+
+  static darkness(phase) { return smoothstep(0.28, 0.42, phase) * (1 - smoothstep(0.86, 0.96, phase)); }
+
+  lamp(w) { return w.tank.T(-14, 70); }
+
+  inCone(w, x, y) {
+    const p = this.lamp(w), dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy);
+    if (d > this.len || d < 1) return false;
+    let da = Math.atan2(dy, dx) - this.ang;
+    while (da > Math.PI) da -= TAU; while (da < -Math.PI) da += TAU;
+    return Math.abs(da) < HALF + 18 / d;
+  }
+
+  update(w, dt) {
+    const day = w.arms.by.flare && w.arms.by.flare.day; // an artificial sun pushes the night back
+    this.k = Night.darkness(w.skyPhase) * (1 - 0.85 * (day ? day.k : 0));
+    const wx = w.weather;
+    const sk = w.tank.sk, lance = !!(sk && sk.id === 'lance' && sk.t > 0 && !w.tank.dead); // 烛龙: the beam becomes a weapon
+    this.lance = lance;
+    this.len = lance ? 1350 : BEAM_LEN * (1 - 0.3 * wx.rain); // rain swallows the beam
+    this.beamK = Math.max(this.k, wx.sand * 0.75, wx.rain * 0.6); // the cone shows in dust and rain even before full night
+    this.rimK = Math.max(this.k, wx.sand * 0.8);
+    this.on += (((this.k > 0.12 || wx.sand > 0.35 || lance) && !w.tank.dead ? 1 : 0) - this.on) * Math.min(1, dt * (lance ? 10 : 3));
+    const t = w.tank, p = this.lamp(w);
+    // --- aim the searchlight ---
+    let want;
+    const manual = w.ctrl === 'manual';
+    if (manual) want = Math.atan2(t.aimY - p.y, t.aimX - p.x);
+    else {
+      if (this.lock && (this.lock.state === 'dying' || !w.enemies.includes(this.lock) || Math.hypot(this.lock.x - p.x, this.lock.y - p.y) > this.len)) this.lock = null;
+      if (!this.lock) {
+        // pick up whatever the sweeping beam touches, preferring bombers
+        for (const e of w.enemies) if (e.state !== 'dying' && this.inCone(w, e.x, e.y) && (!this.lock || e.kind === 'bomber')) this.lock = e;
+      }
+      if (this.lock) want = Math.atan2(this.lock.y - p.y, this.lock.x - p.x);
+      else { this.sweep += dt * 0.9; want = Math.PI / 2 + Math.sin(this.sweep) * 1.15; }
+    }
+    want = clamp(want < -Math.PI / 2 ? want + TAU : want, 0.08, Math.PI - 0.08);
+    let d = want - this.ang; while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU;
+    this.ang += d * Math.min(1, dt * (manual ? 14 : this.lance ? 8 : 5));
+
+    // --- visibility for every aircraft ---
+    const flares = w.arms.by.flare ? w.arms.by.flare.flares : [];
+    const lights = w.fx.lights, lr = 0.7 * (1 - 0.25 * wx.rain), tx = w.tank.x;
+    const tracers = wx.rain > 0.3 ? w.tracers : null;
+    for (const e of w.enemies) {
+      let v = 0;
+      e.spot = Math.max(0, (e.spot || 0) - dt);
+      if (e.blind > 0) e.blind -= dt;
+      if (this.on > 0.5 && this.inCone(w, e.x, e.y)) { v = 1; e.spot = 0.6; }
+      for (const f of flares) if (Math.hypot(e.x - f.x, e.y - f.y) < f.r) { v = 1; e.spot = Math.max(e.spot, 0.4); }
+      if (wx.reveal > 0) { v = 1; e.spot = Math.max(e.spot, 0.3); } // lightning: the whole sky is exposed
+      if (tracers) for (const b of tracers) if (Math.abs(b.x - e.x) < 90 && Math.abs(b.y - e.y) < 90) { v = Math.max(v, 0.9); e.spot = Math.max(e.spot, 0.25); break; }
+      for (const L of lights) {
+        const r = L.r * lr, dd = Math.hypot(e.x - L.x, e.y - L.y);
+        if (dd < r) v = Math.max(v, Math.min(1, (L.i * (L.life / L.max)) / 3) * (1 - dd / r));
+      }
+      if (e.state === 'dying' || e.alwaysSeen) v = 1;
+      if (e.hp < e.maxHp * 0.35) v = Math.max(v, 0.55);
+      if (e.inCloud > 0) v = Math.max(v, 0.5);
+      if (e.stun > 0) v = Math.max(v, 0.7);
+      if (!e.dark) v = Math.max(v, 0.3); // ordinary planes keep their running lights on
+      const target = Math.max(v, 1 - Math.max(this.k, wx.hide(Math.abs(e.x - tx))));
+      e.vis = e.vis === undefined ? target : e.vis + (target - e.vis) * Math.min(1, dt * (target > e.vis ? 12 : 2.5));
+    }
+  }
+
+  lights(w, out) {
+    if (this.on < 0.05) return;
+    const p = this.lamp(w), c = Math.cos(this.ang), s = Math.sin(this.ang);
+    const i = 1.6 * this.on * (0.4 + 0.6 * this.beamK);
+    out.push({ x: p.x + c * 380, y: p.y + s * 380, z: 60, r: 300, col: [0.75, 0.9, 1], i });
+    out.push({ x: p.x + c * 760, y: p.y + s * 760, z: 60, r: 340, col: [0.75, 0.9, 1], i: i * 0.8 });
+  }
+
+  draw(w, L0, LA) {
+    const t = w.tank;
+    if (t.dead) return;
+    const p = this.lamp(w);
+    // lamp housing on the turret
+    L0.rbox(p.x, p.y, 6, 4.5, this.ang, 2.5, [0.14, 0.16, 0.24, 1], 2.5, 0, 0);
+    if (this.on < 0.05) return;
+    const k = this.on * (0.35 + 0.65 * this.beamK);
+    const c = Math.cos(this.ang), s = Math.sin(this.ang);
+    // volumetric cone: a soft additive triangle, apex at the lamp
+    const L = this.len, hw = Math.tan(HALF) * L;
+    const cx = p.x + c * L / 2, cy = p.y + s * L / 2;
+    const rot = Math.atan2(-s, -c) - Math.PI / 2;
+    LA.push(cx, cy, hw, L / 2, rot, 0, SH.TRI, 40, 0.55, 0.75, 1, 1, 0.12 * k, 3, 0, 0);
+    LA.push(cx + c * L * 0.1, cy + s * L * 0.1, hw * 0.45, L * 0.4, rot, 0, SH.TRI, 16, 0.8, 0.9, 1, 1, 0.14 * k, 3, 0, 0);
+    LA.glowLine(p.x, p.y, p.x + c * L * 0.85, p.y + s * L * 0.85, 1, 6, [0.8, 0.92, 1, 1], 0.18 * k);
+    LA.glowDot(p.x + c * 5, p.y + s * 5, 5, 16, [0.9, 0.95, 1, 1], 3.2 * this.on);
+  }
+
+  /** after an aircraft has been drawn: dim it to a silhouette when it is in the dark */
+  shade(e, L0, n0, LA, nA) {
+    const v = e.vis === undefined ? 1 : e.vis;
+    if (v > 0.98) return;
+    const body = 0.08 + 0.92 * v, glow = e.dark ? v * v : 0.25 + 0.75 * v;
+    for (let i = n0; i < L0.n; i++) { const o = i * 16; L0.a[o + 8] *= body; L0.a[o + 9] *= body; L0.a[o + 10] *= body; L0.a[o + 12] *= body; }
+    for (let i = nA; i < LA.n; i++) LA.a[i * 16 + 12] *= glow;
+    // faint red rim so a hidden plane is never completely invisible
+    LA.glowDot(e.x, e.y, e.r * 0.9, e.r * 0.5, [0.7, 0.08, 0.2, 1], 0.22 * (1 - v) * (this.rimK || this.k));
+  }
+}
+
+/** aircraft the auto systems are allowed to engage */
+const seen = (e) => e.state !== 'dying' && (e.vis === undefined || e.vis > 0.32);
+/** looking into the artificial sun: cannot aim, bomb or shoot */
+const dazzled = (e) => e.blind > 0;
+
+return { Night, seen, dazzled };
+})();
+
+// ---- sim/ground.js
+__M[22] = (() => {
 const { SH } = __M[4];
 const { rgba, damp, clamp } = __M[7];
 const { C } = __M[12];
+const { dazzled } = __M[21];
 
 const rr = (a, b) => a + (b - a) * Math.random();
 const TRANS = rgba(0x2b3140), TRANS2 = rgba(0x1d2230), CANOPY = rgba(0xd9d2e6), SOLDIER = rgba(0x1a1622), TUR = rgba(0x3a2f45);
@@ -3430,6 +3628,7 @@ function updateTurret(w, e, dt) {
   const want = Math.atan2(t.y + 30 - (e.y + 14), t.x - e.x);
   e.ang += clamp(want - e.ang, -2 * dt, 2 * dt);
   e.fireT -= dt;
+  if (dazzled(e)) { e.burst = 0; e.fireT = Math.max(e.fireT, 0.4); }
   if (e.fireT <= 0 && Math.abs(t.x - e.x) < 1000 && !t.dead) {
     e.fireT = 2.4; e.burst = 4; e.burstT = 0;
   }
@@ -3464,10 +3663,11 @@ return { initTransport, updateTransport, drawTransport, spawnPara, updatePara, d
 })();
 
 // ---- sim/armor.js
-__M[22] = (() => {
+__M[23] = (() => {
 const { SH } = __M[4];
 const { rgba, clamp, damp } = __M[7];
 const { damageEnemy, hurtTank } = __M[14];
+const { dazzled } = __M[21];
 
 const rr = (a, b) => a + (b - a) * Math.random();
 const TAU = Math.PI * 2;
@@ -3530,7 +3730,7 @@ function updateETank(w, e, dt) {
     e.reload -= dt;
     if (adx > e.range + 70) tv = want * e.speed;
     else if (adx < e.range - 170) tv = -want * e.speed * 0.55; // keep its distance
-    if (e.reload <= 0 && want === e.dir && adx < 1100 && onScreen && !t.dead && w.state === 'play') {
+    if (e.reload <= 0 && want === e.dir && adx < 1100 && onScreen && !t.dead && !dazzled(e) && w.state === 'play') {
       e.mode = 'aim'; e.aimT = 0; e.beep = 0;
     }
   } else if (e.mode === 'aim') {
@@ -3542,7 +3742,7 @@ function updateETank(w, e, dt) {
     e.el = damp(e.el, solve(e, e.lockX, e.lockY), 7, dt);
     e.beep -= dt;
     if (e.beep <= 0) { e.beep = e.aimT > e.aimMax - 0.38 ? 0.09 : 0.26; w.sfx('lock', e.x, { hi: e.aimT > e.aimMax - 0.38 }); }
-    if (want !== e.dir || adx > 1250 || t.dead) { e.mode = 'move'; e.reload = 0.6; }
+    if (want !== e.dir || adx > 1250 || t.dead || dazzled(e)) { e.mode = 'move'; e.reload = 0.6; }
     else if (e.aimT >= e.aimMax) fire(w, e);
   }
   e.vx = damp(e.vx, tv, 2.6, dt);
@@ -3913,8 +4113,9 @@ const { C } = __M[12];
 const { SH } = __M[4];
 const { damageEnemy, hurtTank } = __M[14];
 const { clamp, damp } = __M[7];
-const { initTransport, updateTransport, drawTransport, updatePara, drawPara, updateTurret, drawTurret } = __M[21];
-const { spawnETank, updateETank, drawETank, updateHeavy, drawHeavy, updateWrecks, drawWrecks } = __M[22];
+const { dazzled } = __M[21];
+const { initTransport, updateTransport, drawTransport, updatePara, drawPara, updateTurret, drawTurret } = __M[22];
+const { spawnETank, updateETank, drawETank, updateHeavy, drawHeavy, updateWrecks, drawWrecks } = __M[23];
 
 const rr = (a, b) => a + (b - a) * Math.random();
 const BOMB_G = 520;
@@ -3966,7 +4167,7 @@ function enemyBullet(w, e, tx, ty, speed = 540) {
 }
 /** danmaku: aimed fan or full ring of slow, big, clearly visible bullets */
 function barrage(w, e, ring) {
-  if (w.time - (w.lastBarrage ?? -9) < 1.3 || Math.abs(e.x - w.camera.x) > w.camera.halfW) return false;
+  if (dazzled(e) || w.time - (w.lastBarrage ?? -9) < 1.3 || Math.abs(e.x - w.camera.x) > w.camera.halfW) return false;
   w.lastBarrage = w.time;
   const t = w.tank, n = ring ? 14 : 7, base = ring ? Math.random() * 6.28 : Math.atan2(t.y + 36 - e.y, t.x - e.x);
   for (let i = 0; i < n; i++) {
@@ -4004,7 +4205,7 @@ function updateEnemies(w, dt) {
       e.bombCd -= edt;
       e.fireCd = (e.fireCd ?? 2.5) - edt;
       if (e.fireCd <= 0 && Math.abs(e.x - tank.x) < 800 && tank.y < e.y) { e.fireCd = barrage(w, e, w.wave.n >= 3 && Math.random() < 0.35) ? 3.6 - Math.min(1.2, w.wave.n * 0.15) : 0.5; }
-      if (e.bombs > 0 && e.bombCd <= 0) {
+      if (e.bombs > 0 && e.bombCd <= 0 && !dazzled(e)) {
         const gh = T.heightAt(e.x), fall = Math.sqrt(2 * Math.max(40, e.y - gh - 30) / BOMB_G);
         const ix = e.x + e.vx * 0.9 * fall;
         for (const h of town.houses) {
@@ -4048,6 +4249,7 @@ function updateScout(w, e, dt) {
   }
   if (e.phase2 === 'attack') {
     e.fireCd -= dt;
+    if (dazzled(e)) { e.burst = 0; e.fireCd = Math.max(e.fireCd, 0.3); }
     if (e.fireCd <= 0 && e.burst === 0 && Math.abs(toTank) < 520 && Math.sign(toTank) === e.dir) { e.burst = 5; e.burstCd = 0; e.fireCd = rr(1.0, 1.5); }
     if (e.burst > 0) {
       e.burstCd -= dt;
@@ -4088,7 +4290,7 @@ function updateDiver(w, e, dt) {
     }
     const tx = e.target.x;
     const dx = tx - e.x;
-    if (Math.abs(dx) < 330 && Math.sign(dx) === e.dir) {
+    if (Math.abs(dx) < 330 && Math.sign(dx) === e.dir && !dazzled(e)) {
       e.phase2 = 'dive';
       const ty = (e.target === tank ? tank.y + 30 : T.heightAt(tx) + 30);
       const ang = Math.atan2(ty - e.y, tx - e.x);
@@ -4100,7 +4302,8 @@ function updateDiver(w, e, dt) {
     e.x += e.vx * dt; e.y += e.vy * dt;
     e.rot = (e.vx >= 0 ? 1 : -1) * Math.atan2(e.vy, Math.abs(e.vx));
     const gh = T.heightAt(e.x);
-    if (e.y < gh + 120) {
+    if (dazzled(e)) { e.phase2 = 'climb'; e.vy = 60; e.vx = Math.sign(e.vx || e.dir) * 240; e.dir = Math.sign(e.vx); } // breaks off with the bomb still aboard
+    else if (e.y < gh + 120) {
       dropBomb(w, e); e.bombs = 0; e.phase2 = 'climb'; e.vy = 120;
       e.vx = Math.sign(e.vx || e.dir) * 240; e.dir = Math.sign(e.vx);
     }
@@ -4230,6 +4433,13 @@ function drawEnemies(w, L0, LA) {
     else drawDiver(w, e, L0, LA);
     if (w.night) w.night.shade(e, L0, n0, LA, nA);
     if (e.spot > 0 && e.state !== 'dying') LA.push(e.x, e.y, e.r + 10, 1, 0, 0, SH.RING, 2.5, 0.8, 0.95, 1, 1, 0.9 * Math.min(1, e.spot * 3), 3, 0, 0);
+    if (dazzled(e) && e.state !== 'dying') { // the canopy burns white and the crew sees stars
+      LA.glowDot(e.x + e.dir * e.r * 0.45, e.y + 5, 2.6, 7, [1, 0.95, 0.8, 1], 1.5);
+      for (let i = 0; i < 4; i++) {
+        const a = w.time * 5 + e.id + i * 1.571, near = 0.55 - 0.45 * Math.sin(a), x = e.x + Math.cos(a) * e.r * 0.75, y = e.y + e.r * 0.7 + 14 + Math.sin(a) * 5, q = 3.4 + 2 * near;
+        LA.glowLine(x - q, y, x + q, y, 0.6, 1.8, [1, 0.88, 0.45, 1], 1.7 * near); LA.glowLine(x, y - q, x, y + q, 0.6, 1.8, [1, 0.88, 0.45, 1], 1.7 * near);
+      }
+    }
   }
   for (const b of w.bombs) {
     LA.glowDot(b.x, b.y, 8, 12, [1, 0.2, 0.2, 1], 0.8);
@@ -4349,147 +4559,14 @@ function drawDiver(w, e, L0, LA) {
 return { KINDS, spawnEnemy, updateEnemies, updateEnemyShots, drawEnemies };
 })();
 
-// ---- sim/night.js
-__M[24] = (() => {
-const { smoothstep, clamp } = __M[7];
-const { SH } = __M[4];
+// ---- sim/armsutil.js
+__M[25] = (() => {
+const { seen } = __M[21];
 
-const TAU = Math.PI * 2;
-const BEAM_LEN = 1100;
-const HALF = 0.13; // cone half-angle (rad)
-
-/**
- * Night combat: how dark it is, the tank's searchlight, and how visible each aircraft is.
- * Visibility (e.vis 0..1) drives both rendering (unlit planes are dark silhouettes) and targeting
- * (auto weapons and the auto gunner only engage what they can see). Being caught in the searchlight
- * or under a flare marks a plane as "spotted": +25% damage taken.
- */
-class Night {
-  constructor() { this.k = 0; this.ang = 1.2; this.lock = null; this.sweep = 0; this.on = 0; this.len = BEAM_LEN; this.beamK = 0; }
-
-  static darkness(phase) { return smoothstep(0.28, 0.42, phase) * (1 - smoothstep(0.86, 0.96, phase)); }
-
-  lamp(w) { return w.tank.T(-14, 70); }
-
-  inCone(w, x, y) {
-    const p = this.lamp(w), dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy);
-    if (d > this.len || d < 1) return false;
-    let da = Math.atan2(dy, dx) - this.ang;
-    while (da > Math.PI) da -= TAU; while (da < -Math.PI) da += TAU;
-    return Math.abs(da) < HALF + 18 / d;
-  }
-
-  update(w, dt) {
-    this.k = Night.darkness(w.skyPhase);
-    const wx = w.weather;
-    const sk = w.tank.sk, lance = !!(sk && sk.id === 'lance' && sk.t > 0 && !w.tank.dead); // 烛龙: the beam becomes a weapon
-    this.lance = lance;
-    this.len = lance ? 1350 : BEAM_LEN * (1 - 0.3 * wx.rain); // rain swallows the beam
-    this.beamK = Math.max(this.k, wx.sand * 0.75, wx.rain * 0.6); // the cone shows in dust and rain even before full night
-    this.rimK = Math.max(this.k, wx.sand * 0.8);
-    this.on += (((this.k > 0.12 || wx.sand > 0.35 || lance) && !w.tank.dead ? 1 : 0) - this.on) * Math.min(1, dt * (lance ? 10 : 3));
-    const t = w.tank, p = this.lamp(w);
-    // --- aim the searchlight ---
-    let want;
-    const manual = w.ctrl === 'manual';
-    if (manual) want = Math.atan2(t.aimY - p.y, t.aimX - p.x);
-    else {
-      if (this.lock && (this.lock.state === 'dying' || !w.enemies.includes(this.lock) || Math.hypot(this.lock.x - p.x, this.lock.y - p.y) > this.len)) this.lock = null;
-      if (!this.lock) {
-        // pick up whatever the sweeping beam touches, preferring bombers
-        for (const e of w.enemies) if (e.state !== 'dying' && this.inCone(w, e.x, e.y) && (!this.lock || e.kind === 'bomber')) this.lock = e;
-      }
-      if (this.lock) want = Math.atan2(this.lock.y - p.y, this.lock.x - p.x);
-      else { this.sweep += dt * 0.9; want = Math.PI / 2 + Math.sin(this.sweep) * 1.15; }
-    }
-    want = clamp(want < -Math.PI / 2 ? want + TAU : want, 0.08, Math.PI - 0.08);
-    let d = want - this.ang; while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU;
-    this.ang += d * Math.min(1, dt * (manual ? 14 : this.lance ? 8 : 5));
-
-    // --- visibility for every aircraft ---
-    const flares = w.arms.by.flare ? w.arms.by.flare.flares : [];
-    const lights = w.fx.lights, lr = 0.7 * (1 - 0.25 * wx.rain), tx = w.tank.x;
-    const tracers = wx.rain > 0.3 ? w.tracers : null;
-    for (const e of w.enemies) {
-      let v = 0;
-      e.spot = Math.max(0, (e.spot || 0) - dt);
-      if (this.on > 0.5 && this.inCone(w, e.x, e.y)) { v = 1; e.spot = 0.6; }
-      for (const f of flares) if (Math.hypot(e.x - f.x, e.y - f.y) < f.r) { v = 1; e.spot = Math.max(e.spot, 0.4); }
-      if (wx.reveal > 0) { v = 1; e.spot = Math.max(e.spot, 0.3); } // lightning: the whole sky is exposed
-      if (tracers) for (const b of tracers) if (Math.abs(b.x - e.x) < 90 && Math.abs(b.y - e.y) < 90) { v = Math.max(v, 0.9); e.spot = Math.max(e.spot, 0.25); break; }
-      for (const L of lights) {
-        const r = L.r * lr, dd = Math.hypot(e.x - L.x, e.y - L.y);
-        if (dd < r) v = Math.max(v, Math.min(1, (L.i * (L.life / L.max)) / 3) * (1 - dd / r));
-      }
-      if (e.state === 'dying' || e.alwaysSeen) v = 1;
-      if (e.hp < e.maxHp * 0.35) v = Math.max(v, 0.55);
-      if (e.inCloud > 0) v = Math.max(v, 0.5);
-      if (e.stun > 0) v = Math.max(v, 0.7);
-      if (!e.dark) v = Math.max(v, 0.3); // ordinary planes keep their running lights on
-      const target = Math.max(v, 1 - Math.max(this.k, wx.hide(Math.abs(e.x - tx))));
-      e.vis = e.vis === undefined ? target : e.vis + (target - e.vis) * Math.min(1, dt * (target > e.vis ? 12 : 2.5));
-    }
-  }
-
-  lights(w, out) {
-    if (this.on < 0.05) return;
-    const p = this.lamp(w), c = Math.cos(this.ang), s = Math.sin(this.ang);
-    const i = 1.6 * this.on * (0.4 + 0.6 * this.beamK);
-    out.push({ x: p.x + c * 380, y: p.y + s * 380, z: 60, r: 300, col: [0.75, 0.9, 1], i });
-    out.push({ x: p.x + c * 760, y: p.y + s * 760, z: 60, r: 340, col: [0.75, 0.9, 1], i: i * 0.8 });
-  }
-
-  draw(w, L0, LA) {
-    const t = w.tank;
-    if (t.dead) return;
-    const p = this.lamp(w);
-    // lamp housing on the turret
-    L0.rbox(p.x, p.y, 6, 4.5, this.ang, 2.5, [0.14, 0.16, 0.24, 1], 2.5, 0, 0);
-    if (this.on < 0.05) return;
-    const k = this.on * (0.35 + 0.65 * this.beamK);
-    const c = Math.cos(this.ang), s = Math.sin(this.ang);
-    // volumetric cone: a soft additive triangle, apex at the lamp
-    const L = this.len, hw = Math.tan(HALF) * L;
-    const cx = p.x + c * L / 2, cy = p.y + s * L / 2;
-    const rot = Math.atan2(-s, -c) - Math.PI / 2;
-    LA.push(cx, cy, hw, L / 2, rot, 0, SH.TRI, 40, 0.55, 0.75, 1, 1, 0.12 * k, 3, 0, 0);
-    LA.push(cx + c * L * 0.1, cy + s * L * 0.1, hw * 0.45, L * 0.4, rot, 0, SH.TRI, 16, 0.8, 0.9, 1, 1, 0.14 * k, 3, 0, 0);
-    LA.glowLine(p.x, p.y, p.x + c * L * 0.85, p.y + s * L * 0.85, 1, 6, [0.8, 0.92, 1, 1], 0.18 * k);
-    LA.glowDot(p.x + c * 5, p.y + s * 5, 5, 16, [0.9, 0.95, 1, 1], 3.2 * this.on);
-  }
-
-  /** after an aircraft has been drawn: dim it to a silhouette when it is in the dark */
-  shade(e, L0, n0, LA, nA) {
-    const v = e.vis === undefined ? 1 : e.vis;
-    if (v > 0.98) return;
-    const body = 0.08 + 0.92 * v, glow = e.dark ? v * v : 0.25 + 0.75 * v;
-    for (let i = n0; i < L0.n; i++) { const o = i * 16; L0.a[o + 8] *= body; L0.a[o + 9] *= body; L0.a[o + 10] *= body; L0.a[o + 12] *= body; }
-    for (let i = nA; i < LA.n; i++) LA.a[i * 16 + 12] *= glow;
-    // faint red rim so a hidden plane is never completely invisible
-    LA.glowDot(e.x, e.y, e.r * 0.9, e.r * 0.5, [0.7, 0.08, 0.2, 1], 0.22 * (1 - v) * (this.rimK || this.k));
-  }
-}
-
-/** aircraft the auto systems are allowed to engage */
-const seen = (e) => e.state !== 'dying' && (e.vis === undefined || e.vis > 0.32);
-
-return { Night, seen };
-})();
-
-// ---- sim/arsenal.js
-__M[23] = (() => {
-const { C } = __M[12];
-const { SH } = __M[4];
-const { damageEnemy, splash } = __M[14];
-const { solveBallistic, WIND_ACC, fireMissiles } = __M[13];
-const { seen } = __M[24];
-
+/** Targeting and geometry helpers shared by the weapons, their evolutions and the weather. */
 const rr = (a, b) => a + (b - a) * Math.random();
 const TAU = Math.PI * 2;
 
-// ---------------------------------------------------------------------------------------------
-// helpers
-// ---------------------------------------------------------------------------------------------
 function hsv(h, s = 1, v = 1) {
   h = ((h % 1) + 1) % 1;
   const i = Math.floor(h * 6), f = h * 6 - i, p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
@@ -4558,6 +4635,878 @@ function buildBolt(pts) {
   }
   return { main, branches };
 }
+function polyDraw(LA, poly, thick, soft, col, inten) {
+  for (let i = 0; i < poly.length - 1; i++) LA.glowLine(poly[i][0], poly[i][1], poly[i + 1][0], poly[i + 1][1], thick, soft, col, inten);
+}
+
+return { rr, TAU, hsv, live, nearest, cluster, shove, segDist, jagged, buildBolt, polyDraw };
+})();
+
+// ---- sim/evolve.js
+__M[26] = (() => {
+const { SH } = __M[4];
+const { damageEnemy, splash } = __M[14];
+const { seen } = __M[21];
+const { rr, TAU, hsv, nearest, cluster, shove, segDist } = __M[25];
+
+/**
+ * Evolved forms of the auxiliary weapons. A weapon at level 5 that takes its evolution card keeps its identity
+ * and gains a second idea on top of it. Each entry is both the card and the behaviour:
+ *   replace                       true: runs instead of the weapon's own update/draw, otherwise after them
+ *   init(s)                       extra state on the weapon's slot
+ *   update/draw/lights/attractors same meaning as in the weapon definitions
+ */
+
+const WHITE = [1, 1, 1, 1];
+const sin = Math.sin, cos = Math.cos;
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
+const alive = (e) => e.state !== 'dying' && !e.dead;
+
+/** four-point glint: two crossed needles over a hot dot */
+function glint(LA, x, y, r, col, i, rot = 0) {
+  LA.glow(x, y, r, 0.8, rot, 0, SH.ELL, 1.2, col, i);
+  LA.glow(x, y, r, 0.8, rot + Math.PI / 2, 0, SH.ELL, 1.2, col, i);
+  LA.glowDot(x, y, 1.7, 3.6, WHITE, i * 0.9);
+}
+/** steer a small projectile {x,y,a,sp,t,seat} at one of the nearest planes; `seat` spreads a volley over several */
+function chase(w, b, dt, top) {
+  if (!b.tg || !alive(b.tg) || !w.enemies.includes(b.tg)) {
+    const near = w.enemies.filter(seen).map((e) => [Math.hypot(e.x - b.x, e.y - b.y), e]).filter((q) => q[0] < 1100).sort((p, q) => p[0] - q[0]);
+    b.tg = near.length ? near[b.seat % Math.min(5, near.length)][1] : null;
+  }
+  b.sp = Math.min(top, b.sp + 1500 * dt);
+  if (!b.tg) return;
+  let da = Math.atan2(b.tg.y - b.y, b.tg.x - b.x) - b.a;
+  while (da > Math.PI) da -= TAU; while (da < -Math.PI) da += TAU;
+  const turn = (6 + 12 * b.t) * dt; // tightens with age, so nothing circles its target for ever
+  b.a += Math.max(-turn, Math.min(turn, da));
+}
+function touching(w, b, pad) {
+  for (const e of w.enemies) if (e.state !== 'dying' && Math.hypot(e.x - b.x, e.y - b.y) < e.r + pad) return e;
+  return null;
+}
+function inside(px, py, V) {
+  let c = false;
+  for (let i = 0, j = V.length - 1; i < V.length; j = i++) {
+    const a = V[i], b = V[j];
+    if ((a.y > py) !== (b.y > py) && px < (b.x - a.x) * (py - a.y) / (b.y - a.y) + a.x) c = !c;
+  }
+  return c;
+}
+/** heart of the densest group, whether or not it can be seen in the dark */
+function densest(w, x, range, rad) {
+  let best = null, bs = 0;
+  for (const e of w.enemies) {
+    if (!alive(e) || Math.abs(e.x - x) > range) continue;
+    let sc = 0, cx = 0, cy = 0;
+    for (const o of w.enemies) if (alive(o) && Math.hypot(o.x - e.x, o.y - e.y) < rad) { const k = o.kind === 'bomber' ? 2 : 1; sc += k; cx += o.x * k; cy += o.y * k; }
+    if (sc > bs) { bs = sc; best = { x: cx / sc, y: cy / sc, n: sc }; }
+  }
+  return best;
+}
+/** the prism on the turret roof, shared with the base weapon */
+function crystal(w, on, L0, LA) {
+  const t = w.tank, p = t.T(14, 72);
+  L0.rbox(p.x, p.y, 4.6, 6.6, t.ang + 0.78, 1.2, [0.55, 0.75, 1, 0.9], 2.5, 0.25, 2);
+  L0.rbox(p.x, p.y, 3, 4.5, t.ang - 0.5, 1, [1, 0.6, 0.9, 0.7], 2, 0.4, 2);
+  LA.glowDot(p.x, p.y, 3, 14, [1, 0.8, 1, 1], 1 + 2.5 * on);
+}
+
+// ---- 蜂群导弹 -> 星陨: the salvo leaves the sky, comes back as a constellation -------------------
+const STARS = 10;
+const STAR_RANK = { bomber: 0, etank: 0, part: 0.5, transport: 1, turret: 1, diver: 1, scout: 2, para: 3 };
+const SKIES = ['北斗', '天琴', '猎户', '仙后', '天鹅', '天蝎', '御夫', '南十字'];
+const missiles = {
+  replace: true,
+  name: '星陨', glyph: '陨',
+  desc: '导弹升空连成星座，再沿连线逐颗坠落：一颗比一颗重，从正上方击穿坦克顶甲',
+  stat: '10 颗 · 伤害 105 起，逐颗 +8% · 间隔 5.2s',
+  init(s) { s.up = []; s.sky = null; s.falling = []; s.cd = Math.min(s.cd, 0.6); s.cdMax = 5.2; },
+  /** ten stars over the visible planes, left to right; planes that take several get them side by side */
+  chart(w) {
+    const t = w.tank, cam = w.camera;
+    const c = w.enemies.filter((e) => seen(e) && !e.dead && Math.abs(e.x - cam.x) < cam.halfW * 1.15)
+      .sort((a, b) => (STAR_RANK[a.kind] ?? 2) - (STAR_RANK[b.kind] ?? 2) || Math.abs(a.x - t.x) - Math.abs(b.x - t.x));
+    if (!c.length) return null;
+    const out = [];
+    for (let i = 0; i < STARS; i++) {
+      const e = c[i % c.length], again = i >= c.length;
+      const n = { e, ox: again ? rr(-95, 95) : 0, oy: (e.ground ? 46 : 0) + (again ? rr(-34, 70) : 0), hit: 0, done: false };
+      n.x = e.x + n.ox; n.y = e.y + n.oy;
+      out.push(n);
+    }
+    return out.sort((a, b) => a.x - b.x);
+  },
+  update(w, s, dt, rate) {
+    const fx = w.fx, t = w.tank, cam = w.camera, top = cam.y + cam.halfH + 70;
+    s.cd -= dt * rate;
+    if (s.cd <= 0 && !s.sky) {
+      const nodes = this.chart(w);
+      if (!nodes) s.cd = 0.3;
+      else {
+        s.cd = s.cdMax;
+        s.sky = { nodes, t: 0, next: 0, slant: (Math.random() < 0.5 ? -1 : 1) * rr(0.24, 0.42), run: 0, fade: 1 };
+        for (let i = 0; i < STARS; i++) s.up.push({ x: t.x - t.f * 14 + (i - 4.5) * 5, y: t.y + 84, vx: (i - 4.5) * 34, vy: 380, t: -i * 0.03, sm: 0 });
+        fx.addTrauma(0.22); fx.zoomPunch = Math.max(fx.zoomPunch, 0.25);
+        w.sfx('missile', t.x, {});
+      }
+    }
+    for (let i = s.up.length - 1; i >= 0; i--) {
+      const m = s.up[i];
+      m.t += dt; if (m.t < 0) continue;
+      m.vy = Math.min(2100, m.vy + 3000 * dt); m.x += m.vx * dt; m.y += m.vy * dt; m.sm -= dt;
+      if (m.sm <= 0) {
+        m.sm = 0.018;
+        fx.smoke(m.x, m.y - 14, -m.vx * 0.1, 20, 7, 1.0, false, [0.3, 0.26, 0.36]);
+        fx.fire(m.x, m.y - 10, 0, -m.vy * 0.12, 8, 0.2);
+      }
+      if (m.y > top) s.up.splice(i, 1);
+    }
+    const K = s.sky;
+    if (K) {
+      const was = K.t; K.t += dt;
+      if (was < 0.3 && K.t >= 0.3) {
+        w.sfx('starChart', cam.x, {});
+        const c = K.nodes[K.nodes.length >> 1]; fx.text(c.x, Math.max(...K.nodes.map((n) => n.y)) + 70, '星陨 · ' + SKIES[(Math.random() * SKIES.length) | 0], '#ffd9f0', 22, 1.5);
+      }
+      for (const n of K.nodes) {
+        n.hit = Math.max(0, n.hit - dt * 3);
+        if (!n.done && !alive(n.e)) { const e = nearest(w, n.x, n.y, 460); if (e) { n.e = e; n.oy = e.ground ? 46 : rr(-10, 20); n.ox = rr(-20, 20); } }
+        if (alive(n.e)) { const k = Math.min(1, dt * 14); n.x += (n.e.x + n.ox - n.x) * k; n.y += (n.e.y + n.oy - n.y) * k; }
+      }
+      while (K.next < K.nodes.length && K.t >= 0.95 + K.next * 0.085) {
+        const n = K.nodes[K.next];
+        s.falling.push({ n, i: K.next, u: 0, x0: n.x + K.slant * (top - n.y), y0: top, x: 0, y: top, tx: 0, ty: top });
+        K.next++;
+      }
+      if (K.next >= K.nodes.length && !s.falling.length) { K.fade -= dt * 2.4; if (K.fade <= 0) s.sky = null; }
+    }
+    for (let i = s.falling.length - 1; i >= 0; i--) {
+      const f = s.falling[i], n = f.n;
+      f.u = Math.min(1, f.u + dt / 0.27);
+      const q = f.u * f.u * 0.55 + f.u * 0.45;
+      f.x = f.x0 + (n.x - f.x0) * q; f.y = f.y0 + (n.y - f.y0) * q;
+      const tq = Math.max(0, q - 0.3); f.tx = f.x0 + (n.x - f.x0) * tq; f.ty = f.y0 + (n.y - f.y0) * tq;
+      fx.ember(f.x + rr(-4, 4), f.y + rr(-4, 4), rr(-40, 40), rr(20, 120), 2.6, 0.5, f.i % 2 ? [1, 0.55, 0.85] : [1, 0.85, 0.55]);
+      if (f.u < 1) continue;
+      s.falling.splice(i, 1);
+      n.done = true; n.hit = 1;
+      const dmg = 105 * (1 + 0.08 * f.i), last = f.i === STARS - 1, gy = w.terrain.heightAt(n.x);
+      splash(w, n.x, n.y, last ? 130 : 92, dmg, { stop: last ? 5 : 1, sparks: 12, color: [1, 0.75, 0.9] });
+      fx.sparks(n.x, n.y, 0, 1, 20, 620, [1, 0.8, 0.95], Math.PI);
+      fx.glow(n.x, n.y, 30, 0.12, [1, 0.85, 0.95], 2.4);
+      fx.ring(n.x, n.y, 6, last ? 190 : 96, 2.6, 0.36, [1, 0.7, 0.9], 2);
+      fx.light(n.x, n.y, 60, last ? 420 : 260, [1, 0.7, 0.85], last ? 5 : 3.2, 0.28);
+      fx.shock(n.x, n.y, last ? 260 : 130, last ? 0.035 : 0.014, 0.35);
+      fx.addTrauma(last ? 0.3 : 0.07);
+      if (n.y < gy + 70) { w.terrain.crater(n.x, 24, 11); fx.dust(n.x, gy, 14, 30, 200); }
+      w.sfx('starHit', n.x, { n: f.i, last });
+    }
+  },
+  draw(w, s, L0, L1, LA) {
+    for (const m of s.up) {
+      if (m.t < 0) continue;
+      L0.rbox(m.x, m.y, 14, 3.2, Math.PI / 2, 3, [0.45, 0.42, 0.55, 1], 2.5, 0, 0);
+      LA.glowDot(m.x, m.y - 15, 5, 13, [1, 0.6, 0.35, 1], 2.6);
+    }
+    const K = s.sky;
+    if (K && K.t > 0.3) {
+      const N = K.nodes, p = clamp01((K.t - 0.3) / 0.6) * (N.length - 1);
+      for (let j = 0; j < N.length - 1; j++) {
+        const k = clamp01(p - j); if (k <= 0) break;
+        const a = N[j], b = N[j + 1], lit = a.done && b.done ? 0.3 : 0.75 + 0.25 * sin(w.time * 7 + j);
+        LA.glowLine(a.x, a.y, a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, 0.6, 2.6, [0.72, 0.8, 1, 1], 0.95 * lit * K.fade);
+      }
+      N.forEach((n, j) => {
+        const k = clamp01(p - j + 1) * K.fade; if (k <= 0) return;
+        const tw = 0.75 + 0.25 * sin(w.time * 9 + j * 2.1);
+        glint(LA, n.x, n.y, 15 * tw + 46 * n.hit * n.hit, n.done ? [1, 0.75, 0.9, 1] : [0.8, 0.88, 1, 1], (n.done ? 0.5 + 2 * n.hit : 1.7) * k, 0.2 * sin(w.time * 2 + j));
+      });
+    }
+    for (const f of s.falling) {
+      LA.glowLine(f.tx, f.ty, f.x, f.y, 1.6, 7, [1, 0.45, 0.75, 1], 0.9);
+      LA.glowLine((f.tx + f.x) / 2, (f.ty + f.y) / 2, f.x, f.y, 1, 3, [1, 0.92, 0.85, 1], 2.4);
+      glint(LA, f.x, f.y, 24, [1, 0.9, 0.95, 1], 2.4, 0.6);
+    }
+  },
+};
+
+// ---- 引力奇点 -> 白洞: what the well swallowed comes back out as homing light ---------------------
+const gravity = {
+  name: '白洞', glyph: '白',
+  desc: '黑洞记住吞掉的每颗炸弹、子弹与敌机，坍缩后翻转成白洞，化作追踪光矢全部喷回',
+  stat: '光矢 14 + 吞噬数×2 · 每发 32',
+  init(s) { s.whites = []; s.shards = []; s.wid = 0; },
+  /** called by the weapon the moment a well collapses */
+  open(w, s, g) {
+    const ate = g.ate || 0;
+    s.whites.push({ id: ++s.wid, x: g.x, y: g.y, r: g.r, age: 0, life: 1.9, ate, n: Math.min(44, 14 + ate * 2), out: 0, spin: g.spin });
+    w.fx.text(g.x, g.y + 120, ate ? '白洞 · 吐出 ' + ate : '白洞', '#fff2c8', 28, 1.5);
+    w.sfx('whiteHole', g.x, {});
+  },
+  k(h) { return Math.min(1, h.age / 0.18) * clamp01((h.life - h.age) / 0.35); },
+  update(w, s, dt) {
+    const fx = w.fx, P = fx.P;
+    for (let i = s.whites.length - 1; i >= 0; i--) {
+      const h = s.whites[i];
+      h.age += dt; h.spin -= dt * 2.2;
+      const k = this.k(h), want = Math.floor(h.n * Math.min(1, h.age / 1.35));
+      fx.lens('white' + h.id, h.x, h.y, h.r * 0.5 * k, 0.012 * k);
+      while (h.out < want) {
+        const a = h.out * 2.39996 + h.spin; // golden angle: the shards leave as a sunflower head
+        s.shards.push({ x: h.x + cos(a) * 26, y: h.y + sin(a) * 26, a, sp: 420, t: 0, seat: h.out, hue: h.out / h.n, px: h.x, py: h.y });
+        h.out++;
+        if (h.out % 3 === 0) w.sfx('shard', h.x, { n: h.out });
+      }
+      // everything still falling near it is blown away
+      for (const arr of [w.bombs, w.ebullets]) for (const b of arr) {
+        const dx = b.x - h.x, dy = b.y - h.y, d = Math.hypot(dx, dy) + 1;
+        if (d < h.r * 1.7) { const f = (1 - d / (h.r * 1.7)) * 900 * dt; b.x += dx / d * f; b.y += dy / d * f; }
+      }
+      for (let q = 0; q < 4; q++) if (Math.random() < fx.k * k) {
+        const a = rr(0, TAU), c = Math.random() < 0.5 ? [1, 0.9, 0.65] : [0.65, 0.9, 1];
+        P.emit(h.x + cos(a) * 20, h.y + sin(a) * 20, cos(a) * rr(260, 620), sin(a) * rr(260, 620), rr(0.4, 0.9), rr(2, 3), 1, c[0], c[1], c[2]);
+      }
+      if (h.age >= h.life) s.whites.splice(i, 1);
+    }
+    for (let i = s.shards.length - 1; i >= 0; i--) {
+      const b = s.shards[i];
+      b.t += dt; b.px = b.x; b.py = b.y;
+      if (b.t > 0.2) chase(w, b, dt, 980); else b.sp *= 1 - 1.2 * dt;
+      b.x += cos(b.a) * b.sp * dt; b.y += sin(b.a) * b.sp * dt;
+      const e = touching(w, b, 8), c = hsv(0.55 + 0.6 * b.hue, 0.45, 1);
+      if (e) {
+        damageEnemy(w, e, 32, b.x, b.y, { stop: 0, dot: true, sparks: 7, color: c });
+        fx.glow(b.x, b.y, 16, 0.12, [1, 0.96, 0.85], 2.2);
+      }
+      if (e || b.t > 3 || b.y < w.terrain.heightAt(b.x)) s.shards.splice(i, 1);
+    }
+  },
+  attractors(s, out) {
+    let n = 0;
+    for (const h of s.whites) if (n < 2) { out.push(h.x, h.y, -3600 * this.k(h), h.r * 3); n++; } // negative: particles stream outwards
+    return n;
+  },
+  lights(s, out) { for (const h of s.whites) out.push({ x: h.x, y: h.y, z: 80, r: 460, col: [1, 0.95, 0.85], i: 2.4 * this.k(h) }); },
+  draw(w, s, L0, L1, LA) {
+    for (const h of s.whites) {
+      const k = this.k(h), R = 30 * k;
+      // six arms unwinding outwards, gold and cyan in turn
+      const at = (m, u) => { const a = h.spin + m * TAU / 6 - u * 2.5, r = R * 0.7 + Math.pow(u, 0.85) * h.r * k; return [h.x + cos(a) * r, h.y + sin(a) * r * 0.8]; };
+      for (let m = 0; m < 6; m++) for (let j = 0, p = at(m, 0); j < 11; j++) {
+        const u = (j + 1) / 11, q = at(m, u);
+        LA.glowLine(p[0], p[1], q[0], q[1], 1.3 * (1 - u) + 0.3, 3.2, m % 2 ? [0.4, 0.8, 1, 1] : [1, 0.76, 0.4, 1], 1.15 * Math.pow(1.05 - u, 1.3) * k);
+        p = q;
+      }
+      LA.glowDot(h.x, h.y, R * 0.42, 9, [1, 0.98, 0.92, 1], 3.0 * k);
+      LA.glowDot(h.x, h.y, R * 0.8, 26, [0.75, 0.88, 1, 1], 0.5 * k);
+      LA.push(h.x, h.y, R * 0.9 + 4 * sin(h.age * 22), 1, 0, 0, SH.RING, 2.4, 1, 0.95, 0.8, 1, 1.8 * k, 3, 0, 0);
+      glint(LA, h.x, h.y, 74 * k, [0.9, 0.95, 1, 1], 1.5 * k, h.spin * 0.25);
+    }
+    for (const b of s.shards) {
+      const c = hsv(0.55 + 0.6 * b.hue, 0.45, 1), L = 26 + b.sp * 0.03;
+      LA.glowLine(b.x - cos(b.a) * L, b.y - sin(b.a) * L, b.x, b.y, 1.1, 4, c, 1.3);
+      LA.glowDot(b.x, b.y, 2, 4.5, WHITE, 2.2);
+    }
+  },
+};
+
+// ---- 棱镜激光 -> 万花筒: the beam folds from plane to plane into a closed figure ---------------------
+const PRISM_T = 4.2, PRISM_R = 780;
+const prism = {
+  replace: true,
+  name: '万花筒', glyph: '镜',
+  desc: '光束在最多 6 架敌机之间折射，围成彩虹多边形：边与内部都会灼烧，最后碎裂爆开',
+  stat: '顶点 75/s · 内部 60/s · 碎裂 90',
+  init(s) { s.state = 'cool'; s.cd = Math.min(s.cd, 0.8); s.V = []; s.t = 0; s.tick = 0; s.join = 0; s.hold = 0; },
+  /** keep the mirrors that still fly, recruit the nearest planes, order them by bearing so the figure never crosses itself */
+  gather(w, s, o) {
+    const far = (e) => Math.hypot(e.x - o.x, e.y - o.y);
+    const keep = s.V.filter((e) => alive(e) && w.enemies.includes(e) && far(e) < PRISM_R * 1.2);
+    const near = w.enemies.filter((e) => seen(e) && !e.dead && !keep.includes(e) && far(e) < PRISM_R).sort((a, b) => far(a) - far(b));
+    while (keep.length < 6 && near.length) keep.push(near.shift());
+    const brg = (e) => { const a = Math.atan2(e.y - o.y, e.x - o.x); return a < -Math.PI / 2 ? a + TAU : a; };
+    s.V = keep.sort((a, b) => brg(a) - brg(b));
+  },
+  update(w, s, dt, rate) {
+    const fx = w.fx, o = w.tank.T(14, 72);
+    if (s.state === 'cool') {
+      s.cd -= dt * rate;
+      if (s.cd > 0) return;
+      s.V = []; this.gather(w, s, o);
+      if (!s.V.length) { s.cd = 0.25; return; }
+      s.state = 'fire'; s.t = 0; s.tick = 0; s.join = 0.3; s.hold = s.V.length;
+      w.sfx('kaleido', w.tank.x, {});
+      return;
+    }
+    s.t += dt; s.join -= dt;
+    if (s.join <= 0 || s.V.some((e) => !alive(e))) { s.join = 0.3; this.gather(w, s, o); }
+    s.hold = Math.max(s.hold, s.V.length);
+    if (!s.V.length || s.t > PRISM_T) {
+      for (const e of s.V) {
+        const n = 16;
+        for (let i = 0; i < n; i++) { const a = i / n * TAU, c = hsv(i / n, 0.85, 1); if (Math.random() < fx.k) fx.P.emit(e.x, e.y, cos(a) * rr(180, 520), sin(a) * rr(180, 520), rr(0.4, 0.9), rr(2, 3), 0, c[0], c[1], c[2]); }
+        fx.ring(e.x, e.y, 8, 120, 2.4, 0.4, [1, 0.85, 1], 1.8);
+        damageEnemy(w, e, 90, e.x, e.y, { stop: 2, sparks: 10, color: [1, 0.8, 1] });
+      }
+      if (s.V.length) { fx.shock(o.x + (s.V[0].x - o.x) * 0.5, o.y + (s.V[0].y - o.y) * 0.5, 300, 0.03, 0.4); w.sfx('glass', s.V[0].x, {}); }
+      s.state = 'cool'; s.cd = 2.6; s.V = [];
+      return;
+    }
+    s.tick -= dt;
+    if (s.tick <= 0) {
+      s.tick += 0.1;
+      const P = [o, ...s.V], m = P.length, solo = m === 2;
+      for (const e of w.enemies) {
+        if (e.state === 'dying') continue;
+        let d = 0;
+        if (s.V.includes(e)) d = solo ? 18 : 7.5; // one plane alone takes the whole bundle
+        else if (solo ? segDist(e.x, e.y, o.x, o.y, P[1].x, P[1].y).d < e.r + 8 : inside(e.x, e.y, P)) d = 6;
+        else if (!solo) for (let i = 0; i < m; i++) { const a = P[i], b = P[(i + 1) % m]; if (segDist(e.x, e.y, a.x, a.y, b.x, b.y).d < e.r + 8) { d = 5; break; } }
+        if (d) damageEnemy(w, e, d, e.x + rr(-10, 10), e.y + rr(-6, 6), { stop: 0, dot: true, sparks: 2, color: hsv(Math.random(), 0.7, 1) });
+      }
+      if (Math.random() < 0.35) w.sfx('laserHit', s.V[0] ? s.V[0].x : o.x, {});
+    }
+    for (const e of s.V) if (Math.random() < 0.5 * fx.k) { const c = hsv(Math.random(), 0.8, 1); fx.P.emit(e.x, e.y, rr(-220, 220), rr(-160, 260), rr(0.2, 0.5), rr(1.6, 2.4), 0, c[0], c[1], c[2]); }
+  },
+  centre(w, s) {
+    const o = w.tank.T(14, 72); let x = o.x, y = o.y;
+    for (const e of s.V) { x += e.x; y += e.y; }
+    return { x: x / (s.V.length + 1), y: y / (s.V.length + 1) };
+  },
+  lights(s, out, w) {
+    if (s.state !== 'fire' || !s.V.length) return;
+    const c = this.centre(w, s);
+    out.push({ x: c.x, y: c.y, z: 80, r: 420, col: hsv(s.t * 0.3, 0.45, 1), i: 1.5 });
+  },
+  draw(w, s, L0, L1, LA) {
+    if (w.tank.dead) return;
+    const on = s.state === 'fire' && s.V.length > 0;
+    crystal(w, on ? 1 : 0.25, L0, LA);
+    if (!on) return;
+    const o = w.tank.T(14, 72), P = [o, ...s.V], m = P.length, tt = s.t;
+    const close = Math.min(1, (PRISM_T - tt) / 0.25 + 0.25), open = clamp01(tt / 0.45);
+    if (m === 2) {
+      // a single plane: the bundle braids into a spindle
+      const e = P[1], dx = e.x - o.x, dy = e.y - o.y, L = Math.hypot(dx, dy) + 1;
+      for (let q = 0; q < 6; q++) {
+        const bow = sin(tt * 6 + q * 1.05) * 38 * open, mx = o.x + dx / 2 - dy / L * bow, my = o.y + dy / 2 + dx / L * bow, c = hsv(q / 6 + tt * 0.15, 1, 1);
+        LA.glowLine(o.x, o.y, mx, my, 0.9, 2.8, c, 1.5 * close); LA.glowLine(mx, my, e.x, e.y, 0.9, 2.8, c, 1.5 * close);
+      }
+    } else {
+      for (let i = 0; i < m; i++) {
+        const a = P[i], b = P[(i + 1) % m], k = clamp01(open * m - i); if (k <= 0) continue;
+        const hx = a.x + (b.x - a.x) * k, hy = a.y + (b.y - a.y) * k, L = Math.hypot(hx - a.x, hy - a.y) + 1, nx = -(hy - a.y) / L, ny = (hx - a.x) / L;
+        for (let q = -1; q <= 1; q++) { // dispersion: three colours fan apart along each side and breathe
+          const sp = q * (4 + 2.5 * sin(tt * 5 + i * 1.7)), c = hsv(i / m + tt * 0.15 + q * 0.1, 1, 1);
+          LA.glowLine(a.x + nx * sp * 0.4, a.y + ny * sp * 0.4, hx + nx * sp, hy + ny * sp, 0.9, 2.8, c, 1.35 * close);
+        }
+        LA.glowLine(a.x, a.y, hx, hy, 0.5, 1.4, WHITE, 0.45 * close);
+      }
+      // inside, curve stitching: strings slide along each pair of sides and wrap a moving curve round every corner
+      const stitch = (a, b, c, d, S, hue, i) => {
+        for (let q = 0; q < S; q++) {
+          const u = (q + tt * 0.9) % S / S; // each string fades in at one end of its run and out at the other
+          LA.glowLine(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, c.x + (d.x - c.x) * u, c.y + (d.y - c.y) * u, 0.45, 1.7, hsv(hue + u / m, 0.95, 1), i * 4 * u * (1 - u) * open * close);
+        }
+      };
+      for (let i = 0; i < m; i++) {
+        const V = (k) => P[(i + k) % m], hue = i / m + tt * 0.15;
+        stitch(V(0), V(1), V(1), V(2), m > 5 ? 6 : 8, hue, 0.8);
+        if (m > 4) stitch(V(0), V(1), V(2), V(3), 5, hue + 0.4, 0.5);
+      }
+    }
+    for (const e of s.V) {
+      glint(LA, e.x, e.y, 26 + 5 * sin(tt * 18 + e.id), [1, 0.92, 1, 1], 1.5 * close, tt * 1.4);
+      LA.push(e.x, e.y, e.r * 0.8 + 3 * sin(tt * 16), 1, 0, 0, SH.RING, 2.2, 1, 0.85, 1, 1, 1.0 * close, 3, 0, 0);
+    }
+  },
+};
+
+// ---- 烟花榴弹 -> 千轮菊: seven seeds look for their own planes, the heart writes a character -----------
+const WORDS = ['守', '夜', '灯', '火'];
+const glyphs = new Map();
+/** Zhang-Suen thinning: wears a bitmap down to one-pixel strokes, whatever the weight of the system font */
+function skeleton(B, N) {
+  for (let changed = true; changed;) {
+    changed = false;
+    for (let pass = 0; pass < 2; pass++) {
+      const off = [];
+      for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
+        const i = y * N + x; if (!B[i]) continue;
+        const p = [B[i - N], B[i - N + 1], B[i + 1], B[i + N + 1], B[i + N], B[i + N - 1], B[i - 1], B[i - N - 1]]; // clockwise from north
+        let n = 0, turns = 0;
+        for (let k = 0; k < 8; k++) { n += p[k]; if (!p[k] && p[(k + 1) % 8]) turns++; }
+        if (n < 2 || n > 6 || turns !== 1) continue;
+        if (pass ? p[0] * p[2] * p[6] || p[0] * p[4] * p[6] : p[0] * p[2] * p[4] || p[2] * p[4] * p[6]) continue;
+        off.push(i);
+      }
+      for (const i of off) B[i] = 0;
+      if (off.length) changed = true;
+    }
+  }
+}
+/** evenly spaced points along the strokes of one character, in -1..1 */
+function glyphPoints(ch) {
+  if (glyphs.has(ch)) return glyphs.get(ch);
+  const N = 72, c = document.createElement('canvas'); c.width = c.height = N;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = `400 ${N - 8}px "PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC","WenQuanYi Zen Hei",sans-serif`;
+  g.fillText(ch, N / 2, N / 2 + 2);
+  const d = g.getImageData(0, 0, N, N).data, B = new Uint8Array(N * N), out = [];
+  for (let i = 0; i < N * N; i++) B[i] = d[i * 4 + 3] > 110 ? 1 : 0;
+  skeleton(B, N);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    if (B[y * N + x] && !out.some((q) => Math.hypot(q[0] - x, q[1] - y) < 3.1)) out.push([x, y]);
+  }
+  const pts = out.map(([x, y]) => [(x + 0.5) / N * 2 - 1, 1 - (y + 0.5) / N * 2]);
+  glyphs.set(ch, pts);
+  return pts;
+}
+const firework = {
+  name: '千轮菊', glyph: '菊',
+  desc: '七朵子花各自飞向敌机绽放，中心的星火依次写出「守」「夜」「灯」「火」',
+  stat: '星火近 200 颗 · 每颗 16 · 间隔 3s',
+  init(s) { s.seeds = []; s.word = 0; },
+  burst(w, s, sh) {
+    const fx = w.fx, ch = WORDS[s.word++ % WORDS.length];
+    // drag 0.93 per frame: every spark stops at 0.238 s of its launch speed, so the strokes open together and hold;
+    // they only burn planes once they have taken their place, and rain down when they go out
+    for (const p of glyphPoints(ch)) { const life = rr(1.9, 2.25); s.stars.push({ x: sh.x, y: sh.y, vx: p[0] * 820, vy: p[1] * 820, life, max: life, grav: 6, drag: 0.93, trail: 0.12, em: 0.12, hot: 0.32, dmg: 16, col: [1, 0.74, 0.3], word: rr(0, TAU) }); }
+    splash(w, sh.x, sh.y, 90, 60, { stop: 2, color: [1, 0.8, 0.45] });
+    for (let i = 0; i < 7; i++) {
+      const a = Math.PI / 2 + i / 7 * TAU + rr(-0.15, 0.15);
+      s.seeds.push({ x: sh.x, y: sh.y, vx: cos(a) * 460, vy: sin(a) * 460, t: 0, fuse: 0.5 + i * 0.09, hue: sh.hue + i / 7, tg: null });
+    }
+    const col = hsv(sh.hue, 0.7, 1);
+    fx.glow(sh.x, sh.y, 34, 0.14, [1, 0.85, 0.55], 2.4);
+    fx.ring(sh.x, sh.y, 8, 230, 2.4, 0.45, col, 1.5);
+    fx.light(sh.x, sh.y, 80, 460, [1, 0.8, 0.5], 3.4, 0.9);
+    fx.shock(sh.x, sh.y, 200, 0.022, 0.45);
+    fx.addTrauma(0.16); fx.pulse(0.02, 0.0015);
+    w.sfx('kiku', sh.x, {});
+  },
+  bloom(w, s, q) {
+    const fx = w.fx, col = hsv(q.hue, 0.82, 1), core = hsv(q.hue + 0.12, 0.35, 1), off = rr(0, TAU);
+    for (let i = 0; i < 13; i++) { const a = off + i / 13 * TAU, v = rr(185, 205); const life = rr(0.75, 0.95); s.stars.push({ x: q.x, y: q.y, vx: cos(a) * v, vy: sin(a) * v + 18, life, max: life, grav: 70, drag: 0.968, trail: 0.3, em: 0.7, dmg: 16, col }); }
+    for (let i = 0; i < 5; i++) { const a = off + i / 5 * TAU; s.stars.push({ x: q.x, y: q.y, vx: cos(a) * 80, vy: sin(a) * 80 + 14, life: 0.6, max: 0.6, grav: 50, drag: 0.97, trail: 0.2, em: 0.4, dmg: 16, col: core }); }
+    fx.glow(q.x, q.y, 18, 0.12, col, 2.2);
+    fx.ring(q.x, q.y, 5, 74, 1.8, 0.32, col, 1.4);
+    fx.light(q.x, q.y, 60, 230, col, 2.4, 0.4);
+    fx.addTrauma(0.03);
+    w.sfx('fwCrackle', q.x, {});
+  },
+  update(w, s, dt) {
+    const fx = w.fx;
+    for (let i = s.seeds.length - 1; i >= 0; i--) {
+      const q = s.seeds[i];
+      q.t += dt;
+      if (q.t > 0.12 && (!q.tg || !alive(q.tg))) q.tg = nearest(w, q.x, q.y, 480, new Set(s.seeds.filter((o) => o !== q && o.tg).map((o) => o.tg.id))) || nearest(w, q.x, q.y, 480);
+      let near = false;
+      if (q.tg && alive(q.tg)) {
+        const dx = q.tg.x - q.x, dy = q.tg.y - q.y, d = Math.hypot(dx, dy) + 1, k = Math.min(1, dt * 6);
+        q.vx += (dx / d * 620 - q.vx) * k; q.vy += (dy / d * 620 - q.vy) * k;
+        near = d < q.tg.r + 16;
+      } else { q.vx *= 1 - 2 * dt; q.vy = q.vy * (1 - 2 * dt) - 60 * dt; }
+      q.x += q.vx * dt; q.y += q.vy * dt;
+      const c = hsv(q.hue, 0.6, 1);
+      fx.ember(q.x, q.y, rr(-20, 20), rr(-20, 20), 2.6, 0.4, c);
+      if (near || q.t >= q.fuse || q.y < w.terrain.heightAt(q.x) + 6) { s.seeds.splice(i, 1); this.bloom(w, s, q); }
+    }
+  },
+  draw(w, s, L0, L1, LA) { for (const q of s.seeds) glint(LA, q.x, q.y, 13, hsv(q.hue, 0.6, 1), 2, q.t * 6); },
+};
+
+// ---- 蜂群无人机 -> 天网: the swarm surrounds a group, strings a web and draws it shut --------------------
+const NET_R = 215;
+const drones = {
+  name: '天网', glyph: '网',
+  desc: '无人机围住敌群拉起光网，旋转收紧：拖拽并切割网中敌机，销毁碰到的炸弹子弹',
+  stat: '切割 75/s · 收网 150 · 间隔 6s',
+  init(s) { s.net = null; s.netCd = 1.2; },
+  update(w, s, dt, rate) {
+    const fx = w.fx, t = w.tank, D = s.list, n = D.length;
+    if (!s.net) {
+      s.netCd -= dt * rate;
+      if (s.netCd > 0 || n < 3) return;
+      const c = cluster(w, t.x, t.y, 900, 240);
+      if (!c || c.score < 2) { s.netCd = 0.3; return; }
+      s.net = { phase: 'go', t: 0, u: 0, x: c.x, y: c.y, R: NET_R, rot: rr(0, TAU), dir: Math.random() < 0.5 ? -1 : 1, tick: 0, k: 0 };
+      for (const d of D) { d.mode = 'net'; d.tg = null; }
+      w.sfx('net', c.x, {});
+      return;
+    }
+    const N = s.net;
+    N.t += dt;
+    // the web rides along with whatever is inside it
+    let mx = 0, my = 0, m = 0;
+    for (const e of w.enemies) if (alive(e) && Math.hypot(e.x - N.x, e.y - N.y) < N.R * 1.15 + e.r * 0.5) { mx += e.x; my += e.y; m++; }
+    if (m) { const k = Math.min(1, dt * (N.phase === 'go' ? 5 : 2)); N.x += (mx / m - N.x) * k; N.y += (my / m - N.y) * k; }
+    N.y = Math.max(N.y, w.terrain.heightAt(N.x) + 50);
+    if (N.phase === 'go') N.rot += N.dir * dt * 0.7;
+    else { N.u = Math.min(1, N.u + dt / 1.5); N.R = NET_R - (NET_R - 35) * N.u * N.u; N.rot += N.dir * dt * (0.9 + 5 * N.u); }
+    let off = 0;
+    D.forEach((d, i) => { // every drone holds one corner
+      const a = N.rot + i / n * TAU, dx = N.x + cos(a) * N.R - d.x, dy = N.y + sin(a) * N.R - d.y, l = Math.hypot(dx, dy), sp = Math.min(l * 14, 1200);
+      off += l; d.vx = dx / (l + 1) * sp; d.vy = dy / (l + 1) * sp;
+    });
+    N.k = Math.min(1, N.k + (N.phase === 'go' ? (off / n < 90 ? dt * 5 : 0) : dt * 8));
+    if (N.phase === 'go') {
+      if (off / n < 30 || N.t > 1.3) { N.phase = 'close'; w.sfx('netClose', N.x, {}); fx.ring(N.x, N.y, N.R * 0.9, N.R * 1.15, 2, 0.35, [0.5, 1, 0.8], 1.6); }
+      return;
+    }
+    for (const e of w.enemies) {
+      if (e.state === 'dying') continue;
+      const dx = N.x - e.x, dy = N.y - e.y, d = Math.hypot(dx, dy) + 0.01, lim = Math.max(6, N.R - e.r * 0.6);
+      if (d > N.R * 1.15 + e.r) continue;
+      if (d > lim) { const pull = (d - lim) * Math.min(1, dt * 11); shove(e, dx / d * pull, dy / d * pull); }
+      e.stun = Math.max(e.stun || 0, 0.12);
+    }
+    N.tick -= dt;
+    if (N.tick <= 0) {
+      N.tick += 0.1;
+      for (const e of w.enemies) if (e.state !== 'dying' && Math.hypot(e.x - N.x, e.y - N.y) < N.R + e.r) damageEnemy(w, e, 7.5, e.x + rr(-12, 12), e.y + rr(-8, 8), { stop: 0, dot: true, sparks: 3, color: [0.5, 1, 0.8] });
+    }
+    for (const arr of [w.bombs, w.ebullets]) for (let j = arr.length - 1; j >= 0; j--) {
+      const b = arr[j];
+      if (Math.hypot(b.x - N.x, b.y - N.y) > N.R + 8) continue;
+      fx.sparks(b.x, b.y, 0, 1, 5, 260, [0.6, 1, 0.8], Math.PI); fx.glow(b.x, b.y, 14, 0.1, [0.6, 1, 0.85], 1.8);
+      arr.splice(j, 1); w.score += 20;
+    }
+    if (N.u >= 1) {
+      splash(w, N.x, N.y, 140, 150, { stop: 4, sparks: 22, color: [0.6, 1, 0.85] });
+      fx.shock(N.x, N.y, 300, 0.045, 0.45); fx.ring(N.x, N.y, 10, 240, 4, 0.45, [0.5, 1, 0.8], 2.2); fx.ring(N.x, N.y, 6, 130, 2.5, 0.3, [1, 1, 0.9], 2);
+      fx.glow(N.x, N.y, 46, 0.16, [0.8, 1, 0.9], 3); fx.light(N.x, N.y, 80, 480, [0.6, 1, 0.8], 5, 0.35);
+      fx.addTrauma(0.32); fx.slow(0.18, 0.4);
+      for (let i = 0; i < n; i++) { const a = N.rot + i / n * TAU; fx.sparks(N.x, N.y, cos(a), sin(a), 9, 900, hsv(D[i].hue, 0.6, 1), 0.12); D[i].mode = 'return'; D[i].vx = cos(a) * 760; D[i].vy = sin(a) * 760; }
+      w.sfx('netSnap', N.x, {});
+      s.net = null; s.netCd = 6;
+    }
+  },
+  lights(s, out) { if (s.net) out.push({ x: s.net.x, y: s.net.y, z: 70, r: 360, col: [0.5, 1, 0.8], i: 1.5 * s.net.k }); },
+  draw(w, s, L0, L1, LA) {
+    const N = s.net, D = s.list, n = D.length;
+    if (!N || N.k <= 0) return;
+    const hum = 0.85 + 0.15 * sin(w.time * 40), tight = 1 + 0.5 * N.u;
+    for (let step = 1; step <= 3; step++) {
+      const it = [0, 1.25, 0.6, 0.42][step] * N.k * hum * tight;
+      for (let i = 0; i < n; i++) {
+        const a = D[i], b = D[(i + step) % n], c = hsv(a.hue, 0.6, 1);
+        LA.glowLine(a.x, a.y, a.x + (b.x - a.x) * N.k, a.y + (b.y - a.y) * N.k, step === 1 ? 0.9 : 0.5, step === 1 ? 3 : 2, c, it);
+        if (step === 2) { // sparks of charge run along the strings
+          const u = (w.time * 1.6 + i * 0.37) % 1;
+          LA.glowDot(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, 1.6, 4, [0.9, 1, 0.95, 1], 1.8 * N.k);
+        }
+      }
+    }
+    LA.push(N.x, N.y, N.R * 0.42, 0.8, 0, 0, SH.RING, 2, 0.5, 1, 0.8, 1, 0.7 * N.k, 3, 0, 0);
+  },
+};
+
+// ---- 音爆脉冲 -> 回响: three staves of sound; every bullet they sweep flies back as a note ----------------
+const NOTE_CAP = 44;
+const pulse = {
+  replace: true,
+  name: '回响', glyph: '响',
+  desc: '连放三圈五线谱冲击波，扫到的炸弹与子弹变成音符飞回去，命中时为背景音乐伴奏',
+  stat: '半径 620 · 伤害 66/40/28 · 间隔 4.6s',
+  init(s) { s.ring = null; s.waves = []; s.next = []; s.notes = []; s.mel = 0; s.count = 0; s.cd = Math.min(s.cd, 0.5); s.cdMax = 4.6; },
+  note(s, x, y, a, dmg) {
+    if (s.notes.length >= NOTE_CAP) return false;
+    const i = s.count++;
+    s.notes.push({ x, y, a, sp: 240, t: 0, seat: i, dmg, hue: (i * 0.083) % 1, pair: i % 3 === 0, big: dmg > 60 });
+    return true;
+  },
+  update(w, s, dt, rate) {
+    const fx = w.fx, t = w.tank, cy = t.y + 40;
+    s.cd -= dt * rate;
+    if (s.cd <= 0) {
+      let danger = 0;
+      for (const b of w.bombs) if (Math.hypot(b.x - t.x, b.y - cy) < 420) danger += 1;
+      for (const b of w.ebullets) if (Math.hypot(b.x - t.x, b.y - cy) < 380) danger += b.heavy ? 1 : 0.34;
+      for (const e of w.enemies) if (alive(e) && Math.hypot(e.x - t.x, e.y - cy) < 320) danger += 1;
+      if (danger < 1) s.cd = 0.15;
+      else {
+        s.cd = s.cdMax;
+        s.next = [0, 1, 2].map((i) => ({ i, d: i * 0.24 }));
+        for (let i = 0; i < 5; i++) this.note(s, t.x + (i - 2) * 16, cy + 46, Math.PI / 2 - (i - 2) * 0.35, 24);
+      }
+    }
+    for (let i = s.next.length - 1; i >= 0; i--) {
+      const q = s.next[i]; q.d -= dt;
+      if (q.d > 0) continue;
+      s.next.splice(i, 1);
+      s.waves.push({ x: t.x, y: cy, t: 0, dur: 0.62, R: 620 - q.i * 50, dmg: [66, 40, 28][q.i], hit: new Set(), i: q.i });
+      fx.shock(t.x, cy, 620, 0.05 - q.i * 0.012, 0.6);
+      if (q.i === 0) { fx.dust(t.x, t.y, 50, 180, 480); fx.addTrauma(0.26); fx.pulse(0.03, 0.003, 0.01); }
+      w.sfx('echo', t.x, { n: q.i });
+    }
+    for (let i = s.waves.length - 1; i >= 0; i--) {
+      const r = s.waves[i];
+      r.t += dt;
+      const rad = this.rad(r);
+      for (const e of w.enemies) {
+        if (e.state === 'dying' || r.hit.has(e.id)) continue;
+        if (Math.hypot(e.x - r.x, e.y - r.y) > rad + 16) continue;
+        r.hit.add(e.id);
+        damageEnemy(w, e, r.dmg, e.x, e.y, { stop: r.i ? 0 : 3, sparks: 12, color: [1, 0.8, 0.5] });
+        if (!r.i) { shove(e, Math.sign(e.x - r.x || 1) * 70, 24); e.stun = Math.max(e.stun || 0, 0.9); }
+      }
+      for (const arr of [w.bombs, w.ebullets]) for (let j = arr.length - 1; j >= 0; j--) {
+        const b = arr[j];
+        if (Math.hypot(b.x - r.x, b.y - r.y) > rad + 16) continue;
+        const dmg = arr === w.bombs ? 80 : b.heavy ? 130 : b.big ? 30 : 24;
+        if (!this.note(s, b.x, b.y, Math.atan2(b.y - r.y, b.x - r.x), dmg)) fx.glow(b.x, b.y, 20, 0.12, [1, 0.8, 0.5], 2);
+        fx.ring(b.x, b.y, 4, 34, 1.6, 0.25, [1, 0.9, 0.6], 1.8);
+        arr.splice(j, 1); w.score += 25;
+      }
+      if (r.t >= r.dur) s.waves.splice(i, 1);
+    }
+    for (let i = s.notes.length - 1; i >= 0; i--) {
+      const b = s.notes[i];
+      b.t += dt;
+      if (b.t > 0.22) chase(w, b, dt, 720);
+      const sway = cos(b.t * 11 + b.seat) * 90; // they dance on the way
+      b.x += (cos(b.a) * b.sp - sin(b.a) * sway) * dt; b.y += (sin(b.a) * b.sp + cos(b.a) * sway) * dt;
+      if (Math.random() < 0.35 * fx.k) fx.ember(b.x, b.y, rr(-16, 16), rr(-16, 16), 2, 0.4, hsv(b.hue, 0.55, 1));
+      const e = touching(w, b, 9);
+      if (e) {
+        damageEnemy(w, e, b.dmg, b.x, b.y, { stop: b.big ? 2 : 0, sparks: b.big ? 16 : 6, color: hsv(b.hue, 0.6, 1) });
+        fx.ring(b.x, b.y, 5, b.big ? 80 : 40, 1.8, 0.28, hsv(b.hue, 0.6, 1), 2);
+        w.sfx('note', b.x, { n: s.mel++, big: b.big });
+      }
+      if (e || b.t > 3.6 || b.y < w.terrain.heightAt(b.x)) s.notes.splice(i, 1);
+    }
+  },
+  rad(r) { return r.R * (1 - Math.pow(1 - clamp01(r.t / r.dur), 2.1)); },
+  draw(w, s, L0, L1, LA) {
+    // each wave is a five-line stave, built from short chords so it costs little fill on a phone
+    for (const r of s.waves) {
+      const k = clamp01(r.t / r.dur), f = (1 - k) * (1 - k), rad = this.rad(r), c = [[1, 0.72, 0.35, 1], [1, 0.5, 0.75, 1], [0.5, 0.85, 1, 1]][r.i];
+      for (let line = 0; line < 5; line++) {
+        const q = rad - line * (5 + 9 * k); if (q < 12) continue;
+        for (let i = 0; i < 30; i++) {
+          const a = -0.12 + i / 30 * (Math.PI + 0.24), a2 = -0.12 + (i + 1) / 30 * (Math.PI + 0.24);
+          LA.glowLine(r.x + cos(a) * q, r.y + sin(a) * q, r.x + cos(a2) * q, r.y + sin(a2) * q, 0.7, 2.6, c, (line === 0 ? 1.7 : 0.9) * f + 0.05);
+        }
+      }
+    }
+    for (const b of s.notes) {
+      const c = hsv(b.hue, 0.6, 1), S = (b.big ? 1.6 : 1) * Math.min(1, 0.4 + b.t * 5), tilt = 0.22 * sin(b.t * 11 + b.seat), ct = cos(tilt), st = sin(tilt);
+      const at = (x, y) => [b.x + (x * ct - y * st) * S, b.y + (x * st + y * ct) * S];
+      const head = (x) => { const p = at(x, 0); LA.glow(p[0], p[1], 6.2 * S, 4.4 * S, tilt + 0.4, 0, SH.ELL, 2.6, c, 2.1); };
+      const stem = (x) => { const p = at(x + 5.2, 1), q = at(x + 5.2, 23); LA.glowLine(p[0], p[1], q[0], q[1], 0.8 * S, 1.8, c, 1.7); return q; };
+      head(0); const q = stem(0);
+      if (b.pair) { head(17); const q2 = stem(17); LA.glowLine(q[0], q[1], q2[0], q2[1], 1.7 * S, 2, c, 1.8); }
+      else { const f1 = at(12.5, 15), f2 = at(11, 9); LA.glowLine(q[0], q[1], f1[0], f1[1], 1 * S, 1.8, c, 1.6); LA.glowLine(f1[0], f1[1], f2[0], f2[1], 0.7 * S, 1.6, c, 1.2); }
+    }
+  },
+};
+
+// ---- 高射弹幕 -> 天幕: the row of bursts pulls down an aurora that nothing can fall through ----------------
+const CURTAIN_W = 390;
+const barrage = {
+  name: '天幕', glyph: '天',
+  desc: '弹幕炸开后垂下一道极光：穿过它的炸弹与子弹化为光点，闯入的敌机持续灼烧',
+  stat: '宽 780 · 灼烧 80/s · 持续 6s',
+  init(s) { s.curtains = []; s.hang = null; s.cdMax = 7.5; },
+  /** hang between the raiders and what they are after */
+  spot(w, x) {
+    const t = w.tank, guard = Math.abs(t.x - w.town.cx) < 1100 ? w.town.cx : t.x;
+    return x + Math.max(-420, Math.min(420, (guard - x) * 0.4));
+  },
+  update(w, s, dt) {
+    const fx = w.fx, T = w.terrain;
+    if (s.hang) {
+      s.hang.t -= dt;
+      if (s.hang.t <= 0) {
+        const c = cluster(w, s.hang.x, 380, 700, 300), x = this.spot(w, c ? c.x : s.hang.x), gy = T.heightAt(x);
+        s.curtains.push({ x, y0: gy + 165, y1: gy + 420, age: 0, life: 6, tick: 0, taps: [], ph: rr(0, 9) });
+        fx.shock(x, gy + 330, 480, 0.03, 0.8);
+        fx.text(x, gy + 450, '天幕', '#a8ffd8', 30, 1.5);
+        w.sfx('aurora', x, {});
+        s.hang = null;
+      }
+    }
+    for (let i = s.curtains.length - 1; i >= 0; i--) {
+      const c = s.curtains[i];
+      c.age += dt; c.x += w.wind.v * 9 * dt;
+      const half = CURTAIN_W * clamp01(c.age / 0.7), on = c.age > 0.25 && c.age < c.life - 0.2;
+      for (const q of c.taps) q.t += dt;
+      c.taps = c.taps.filter((q) => q.t < 0.7);
+      const within = (o, pad) => Math.abs(o.x - c.x) < half + pad && o.y > c.y0 - pad && o.y < c.y1 + pad;
+      if (on) for (const arr of [w.bombs, w.ebullets]) for (let j = arr.length - 1; j >= 0; j--) {
+        const b = arr[j]; if (!within(b, 6)) continue;
+        for (let q = 0; q < 6; q++) if (Math.random() < fx.k) fx.ember(b.x, b.y, rr(-90, 90), rr(-20, 140), 2.6, rr(0.5, 1), Math.random() < 0.6 ? [0.35, 1, 0.65] : [0.7, 0.5, 1]);
+        fx.glow(b.x, b.y, 18, 0.18, [0.6, 1, 0.8], 2);
+        c.taps.push({ x: b.x, t: 0 }); arr.splice(j, 1); w.score += 20;
+        w.sfx('auroraTap', b.x, {});
+      }
+      c.tick -= dt;
+      if (on && c.tick <= 0) {
+        c.tick += 0.1;
+        for (const e of w.enemies) if (e.state !== 'dying' && within(e, e.r * 0.5)) {
+          damageEnemy(w, e, 8, e.x + rr(-16, 16), e.y + rr(-8, 8), { stop: 0, dot: true, sparks: 2, color: [0.4, 1, 0.7] });
+          if (Math.random() < 0.15) c.taps.push({ x: e.x, t: 0 });
+        }
+      }
+      if (Math.random() < 0.6 * fx.k) fx.ember(c.x + rr(-half, half), c.y0 + rr(0, 200), rr(-14, 14), rr(-46, -10), 2, rr(0.8, 1.6), Math.random() < 0.6 ? [0.3, 1, 0.6] : [0.6, 0.45, 1]);
+      if (c.age >= c.life) s.curtains.splice(i, 1);
+    }
+  },
+  lights(s, out) {
+    for (const c of s.curtains) {
+      const k = clamp01(c.age / 0.6) * clamp01((c.life - c.age) / 0.8);
+      for (const [d, col] of [[-220, [0.35, 1, 0.65]], [220, [0.55, 0.7, 1]]]) out.push({ x: c.x + d, y: c.y0 + 110, z: 90, r: 420, col, i: 1.5 * k });
+    }
+  },
+  draw(w, s, L0, L1, LA) {
+    const STRANDS = w.fx.k < 0.8 ? 26 : 36, wide = 36 / STRANDS; // fewer, broader rays on the light effects setting
+    for (const c of s.curtains) {
+      const fade = clamp01((c.life - c.age) / 0.8), t = c.age, reach = CURTAIN_W * clamp01(t / 0.7);
+      let px = 0, py = 0, had = false;
+      for (let i = 0; i < STRANDS; i++) {
+        const u = i / (STRANDS - 1) * 2 - 1, bx = u * CURTAIN_W, k = clamp01((reach - Math.abs(bx)) / 60) * fade * clamp01((1.02 - Math.abs(u)) / 0.2);
+        if (k <= 0) { had = false; continue; }
+        const ph = c.ph + i * 0.42 * wide;
+        const x = c.x + bx + 15 * sin(t * 0.9 + ph) + 9 * sin(t * 1.7 + ph * 0.6);
+        const y0 = c.y0 + 20 * sin(ph * 1.1 - t * 1.2) + 8 * sin(ph * 2.3 + t * 2), y1 = c.y1 + 30 * sin(ph * 0.8 + t * 0.7), mid = y0 + (y1 - y0) * 0.9;
+        const fold = 0.45 + 0.55 * Math.pow(0.5 + 0.5 * sin(ph * 1.9 + t * 1.6), 2); // bright pleats against dark ones
+        let tap = 0; for (const q of c.taps) { const d = Math.abs(q.x - x) - q.t * 260; if (d < 46) tap = Math.max(tap, (1 - q.t / 0.7) * (1 - Math.max(0, d) / 46)); }
+        const I = k * (fold + 1.3 * tap), lean = 0.05 * sin(t * 0.8 + ph);
+        LA.glow(x, (y0 + mid) / 2, 12 * wide, (mid - y0) / 2, lean, 0, SH.TRI, 6.5, [0.16, 1, 0.5, 1], 0.6 * I);
+        LA.glow(x + 3, y0 + (y1 - y0) * 0.6, 8 * wide, (y1 - y0) * 0.44, lean, 0, SH.ELL, 8.5, [0.48, 0.3, 1, 1], 0.38 * I);
+        if (had) LA.glowLine(px, py, x, y0, 1, 3.4, [0.65, 1, 0.8, 1], 1.5 * k * (0.5 + 0.5 * fold + tap));
+        px = x; py = y0; had = true;
+      }
+    }
+  },
+};
+
+// ---- 照明弹 -> 白昼: a small sun of your own ----------------------------------------------------------
+const SUN_R = 640, SUN_BURN = 430, SUN_LIFE = 8.5;
+const flare = {
+  replace: true,
+  name: '白昼', glyph: '昼',
+  desc: '升起一颗小太阳，把黑夜变成白天：照到的敌机暴露、致盲、灼伤，最后坠向敌群爆炸',
+  stat: '致盲半径 430 · 坠落 240 · 间隔 13s',
+  init(s) { s.shells = []; s.flares = []; s.sun = null; s.day = { k: 0, red: 0, x: 0, y: 0 }; s.cd = Math.min(s.cd, 0.8); s.cdMax = 13; },
+  k(u) { return u.phase === 'fall' ? 1 : Math.min(1, u.age / 0.6); },
+  update(w, s, dt, rate) {
+    const fx = w.fx, t = w.tank, T = w.terrain;
+    s.cd -= dt * rate;
+    if (s.cd <= 0 && !s.sun && !s.shells.length) {
+      const c = densest(w, t.x, 1200, 320);
+      if (!c) s.cd = 0.4;
+      else {
+        const from = t.T(-20, 60);
+        s.shells.push({ x: from.x, y: from.y, tx: c.x, ty: Math.max(c.y + 150, 540), t: 0 });
+        s.cd = s.cdMax;
+        fx.muzzle(from.x, from.y, Math.PI / 2, 0.5);
+        w.sfx('fwLaunch', t.x, {});
+      }
+    }
+    for (let i = s.shells.length - 1; i >= 0; i--) {
+      const sh = s.shells[i], dx = sh.tx - sh.x, dy = sh.ty - sh.y, d = Math.hypot(dx, dy), sp = 950 * dt;
+      sh.t += dt;
+      fx.ember(sh.x, sh.y, rr(-30, 30), -50, 3, 0.6, [1, 0.8, 0.4]);
+      if (d > sp && sh.t < 2) { sh.x += dx / d * sp; sh.y += dy / d * sp; continue; }
+      s.shells.splice(i, 1);
+      s.sun = { x: sh.tx, y: sh.ty, r: SUN_R, age: 0, phase: 'burn', tick: 0, vx: 0, vy: 0, spin: rr(0, 6) };
+      fx.shock(sh.tx, sh.ty, 620, 0.04, 0.9); fx.ring(sh.tx, sh.ty, 20, 420, 4, 0.8, [1, 0.85, 0.5], 1.8);
+      fx.text(sh.tx, sh.ty + 90, '白昼', '#ffe7a8', 34, 1.6);
+      w.sfx('sunUp', sh.tx, {});
+    }
+    const u = s.sun;
+    s.flares = u ? [u] : []; // night.js lights and spots everything within u.r
+    // the whole scene goes by this light: day breaks with it, turns to sunset at the end, and night closes in after it
+    const D = s.day, up = u && u.phase === 'burn';
+    D.k += ((up ? 1 : 0) - D.k) * Math.min(1, dt * (up ? 1.8 : 1.4));
+    if (!u) return;
+    D.x = u.x; D.y = u.y; D.red = 1 - clamp01((SUN_LIFE - u.age) / 1.6);
+    u.age += dt; u.spin += dt * 0.5;
+    if (u.phase === 'burn') {
+      const c = densest(w, u.x, 700, 300);
+      if (c) u.x += Math.max(-46, Math.min(46, c.x - u.x)) * dt;
+      u.tick -= dt;
+      if (u.tick <= 0) {
+        u.tick += 0.2;
+        for (const e of w.enemies) {
+          if (e.state === 'dying') continue;
+          const d = Math.hypot(e.x - u.x, e.y - u.y);
+          if (d > SUN_BURN + e.r) continue;
+          e.blind = 0.5;
+          damageEnemy(w, e, 4 + 9 * (1 - d / (SUN_BURN + e.r)), e.x + rr(-10, 10), e.y + 8, { stop: 0, dot: true, sparks: 2, color: [1, 0.8, 0.45] });
+        }
+      }
+      if (Math.random() < 0.7 * fx.k) { // prominences leaving the limb
+        const a = rr(0, TAU), v = rr(30, 90);
+        fx.fire(u.x + cos(a) * 24, u.y + sin(a) * 24, cos(a) * v - sin(a) * 60, sin(a) * v + cos(a) * 60, rr(7, 13), rr(0.35, 0.7));
+      }
+      if (u.age > SUN_LIFE) {
+        const c = densest(w, u.x, 900, 300);
+        u.phase = 'fall'; u.fx0 = c ? c.x : u.x; u.fy0 = c ? c.y : T.heightAt(u.x);
+        w.sfx('sunFall', u.x, {});
+      }
+      return;
+    }
+    // fall: a star on its way down
+    const c = densest(w, u.x, 500, 240); if (c) { u.fx0 = c.x; u.fy0 = c.y; }
+    const dx = u.fx0 - u.x, dy = u.fy0 - u.y, d = Math.hypot(dx, dy) + 1;
+    u.v = Math.min(1500, (u.v || 120) + 1900 * dt);
+    const st = Math.min(d, u.v * dt); u.x += dx / d * st; u.y += dy / d * st;
+    fx.fire(u.x + rr(-12, 12), u.y + 18, rr(-30, 30), 120, rr(16, 26), 0.5);
+    for (let q = 0; q < 3; q++) fx.ember(u.x + rr(-14, 14), u.y + rr(0, 24), rr(-90, 90), rr(40, 240), 3, 0.8, [1, 0.75, 0.35]);
+    const gy = T.heightAt(u.x);
+    if (d > 26 && u.y > gy + 14) return;
+    splash(w, u.x, u.y, 250, 240, { stop: 6, sparks: 26, color: [1, 0.85, 0.5] });
+    fx.explosion(u.x, u.y, 1.7, { trauma: 0.2 });
+    fx.shock(u.x, u.y, 620, 0.06, 0.8); fx.ring(u.x, u.y, 20, 420, 6, 0.7, [1, 0.8, 0.4], 2.4);
+    fx.light(u.x, u.y, 160, 1000, [1, 0.85, 0.6], 5, 0.7); fx.slow(0.3, 0.35);
+    if (u.y < gy + 90) { T.crater(u.x, 70, 30); fx.dust(u.x, gy, 60, 90, 420); }
+    w.sfx('explosion', u.x, { size: 2 });
+    s.sun = null; s.flares = [];
+  },
+  lights(s, out) { const u = s.sun; if (u) out.push({ x: u.x, y: u.y, z: 170, r: 980, col: [1, 0.9 - 0.3 * s.day.red, 0.7 - 0.4 * s.day.red], i: 2.6 * this.k(u) }); },
+  draw(w, s, L0, L1, LA) {
+    for (const sh of s.shells) glint(LA, sh.x, sh.y, 20, [1, 0.9, 0.7, 1], 2.4, sh.t * 5);
+    const u = s.sun;
+    if (!u) return;
+    const k = this.k(u), red = s.day.red, R = 27 * k, t = u.age;
+    const warm = [1, 0.8 - 0.35 * red, 0.42 - 0.3 * red, 1];
+    LA.glowDot(u.x, u.y, R * 1.5, 34, warm, 0.34 * k);
+    for (let i = 0; i < 30; i++) { // corona: tapered needles in two layers that turn against each other
+      const near = i % 2, a = (near ? u.spin : -0.6 * u.spin) + i / 30 * TAU, len = [84, 34, 52, 26, 64, 40][i % 6] * (0.8 + 0.2 * sin(t * 2.6 + i * 2.4)) * k, r = R + len / 2 - 5;
+      LA.glow(u.x + cos(a) * r, u.y + sin(a) * r, len / 2, 1.3, a, 0, SH.ELL, 1.8, warm, 0.75 * k);
+    }
+    // the two-coloured halo that ice crystals draw round a real sun
+    LA.push(u.x, u.y, 118 * k, 1, 0, 0, SH.RING, 5, 1, 0.5, 0.25, 1, 0.26 * k, 3, 0, 0);
+    LA.push(u.x, u.y, 126 * k, 1, 0, 0, SH.RING, 5, 0.3, 0.6, 1, 1, 0.22 * k, 3, 0, 0);
+    L0.circle(u.x, u.y, R, [1, 0.72 - 0.35 * red, 0.32 - 0.24 * red, 1], 5, 1.7, 1);
+    for (let i = 0; i < 9; i++) { // convection cells drifting across the disc
+      const a = i * 2.4 + t * 0.5, q = R * (0.2 + 0.62 * ((i * 0.37 + t * 0.06) % 1));
+      LA.glowDot(u.x + cos(a) * q, u.y + sin(a) * q, R * 0.1, 3.6, [1, 0.9, 0.6, 1], 0.7 * k * (0.6 + 0.4 * sin(t * 4 + i)));
+    }
+    LA.push(u.x, u.y, R, 1, 0, 0, SH.RING, 2.4, 1, 0.75 - 0.3 * red, 0.35, 1, 1.4 * k, 3, 0, 0);
+  },
+};
+
+const EVO = { missiles, gravity, prism, firework, drones, pulse, barrage, flare };
+
+return { crystal, EVO };
+})();
+
+// ---- sim/arsenal.js
+__M[24] = (() => {
+const { C } = __M[12];
+const { SH } = __M[4];
+const { damageEnemy, splash } = __M[14];
+const { solveBallistic, WIND_ACC, fireMissiles } = __M[13];
+const { seen } = __M[21];
+const { rr, TAU, hsv, nearest, cluster, shove, segDist, jagged, buildBolt, polyDraw } = __M[25];
+const { EVO, crystal } = __M[26];
+
 function skyBolt(w, s, x, y) {
   const fx = w.fx, top = w.camera.y + w.camera.halfH + 60;
   const pts = [[x + rr(-80, 80), top], [x + rr(-30, 30), (top + y) / 2], [x, y]];
@@ -4572,9 +5521,6 @@ function skyBolt(w, s, x, y) {
   fx.glow(x, y, 60, 0.2, [0.7, 0.9, 1], 2.5);
   fx.addTrauma(0.3); fx.pulse(0.03, 0.004, 0.03);
   w.sfx('zap', x, { n: 6 }); w.sfx('explosion', x, { size: 1.2 });
-}
-function polyDraw(LA, poly, thick, soft, col, inten) {
-  for (let i = 0; i < poly.length - 1; i++) LA.glowLine(poly[i][0], poly[i][1], poly[i + 1][0], poly[i + 1][1], thick, soft, col, inten);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -4595,6 +5541,7 @@ const DEFS = {
     name: '蜂群导弹', glyph: '弹', col: [1, 0.3, 0.75], max: 5,
     desc: '齐射追踪导弹，自动锁定最危险的目标',
     stat: (lv) => `${3 + lv} 发 · 伤害 ${Math.round(80 * (1 + 0.15 * (lv - 1)))}`,
+    evo: EVO.missiles,
     init(s) { s.cd = 1.5; },
     update(w, s, dt, rate) {
       s.cd -= dt * rate;
@@ -4820,6 +5767,7 @@ const DEFS = {
     name: '引力奇点', glyph: '引', col: [0.7, 0.4, 1], max: 5,
     desc: '抛出微型黑洞，吸住飞机、炸弹与粒子，末尾坍缩爆炸',
     stat: (lv) => `半径 ${150 + 15 * lv} · 持续 ${(3.2 + 0.5 * lv).toFixed(1)}s · 坍缩 ${70 + 25 * lv}`,
+    evo: EVO.gravity,
     init(s) { s.cd = 4; s.orb = null; s.wells = []; s.uid = 0; },
     update(w, s, dt, rate) {
       const t = w.tank, fx = w.fx;
@@ -4839,7 +5787,7 @@ const DEFS = {
         const dx = o.tx - o.x, dy = o.ty - o.y, d = Math.hypot(dx, dy);
         const sp = 600 * dt;
         if (d <= sp + 8 || o.t > 2.4) {
-          s.wells.push({ id: ++s.uid, x: o.tx, y: o.ty, r: 150 + 15 * s.lv, life: 3.2 + 0.5 * s.lv, age: 0, tick: 0.2, spin: 0 });
+          s.wells.push({ id: ++s.uid, x: o.tx, y: o.ty, r: 150 + 15 * s.lv, life: 3.2 + 0.5 * s.lv, age: 0, tick: 0.2, spin: 0, ate: 0 });
           fx.shock(o.tx, o.ty, 180, 0.03, 0.5); fx.ring(o.tx, o.ty, 8, 120, 4, 0.4, [0.7, 0.4, 1], 3);
           fx.glow(o.tx, o.ty, 40, 0.2, [0.8, 0.6, 1], 4);
           w.sfx('gravityOpen', o.tx, {});
@@ -4868,7 +5816,7 @@ const DEFS = {
           for (let j = arr.length - 1; j >= 0; j--) {
             const b = arr[j], dx = g.x - b.x, dy = g.y - b.y, d = Math.hypot(dx, dy);
             if (d < R) { const f = 1 - d / R, pull = (520 * f + 120) * dt; b.x += dx / (d + 1) * pull; b.y += dy / (d + 1) * pull; }
-            if (d < 24) { fx.explosion(b.x, b.y, 0.35, { debris: false }); arr.splice(j, 1); w.score += 20; }
+            if (d < 24) { fx.explosion(b.x, b.y, 0.35, { debris: false }); arr.splice(j, 1); w.score += 20; g.ate++; }
           }
         }
         g.tick -= dt;
@@ -4876,7 +5824,7 @@ const DEFS = {
           g.tick += 0.25;
           for (const e of w.enemies) {
             if (e.state === 'dying') continue;
-            if (Math.hypot(e.x - g.x, e.y - g.y) < g.r) damageEnemy(w, e, (16 + 7 * s.lv) * 0.25 * (Math.random() < 0.15 ? 3 : 1), e.x, e.y, { stop: 0, sparks: 3, color: [0.8, 0.5, 1], noOD: false });
+            if (Math.hypot(e.x - g.x, e.y - g.y) < g.r && damageEnemy(w, e, (16 + 7 * s.lv) * 0.25 * (Math.random() < 0.15 ? 3 : 1), e.x, e.y, { stop: 0, sparks: 3, color: [0.8, 0.5, 1], dot: true })) g.ate += 3;
           }
         }
         if (g.charged > 0) {
@@ -4902,6 +5850,7 @@ const DEFS = {
           splash(w, g.x, g.y, g.r * 1.1 * (g.combo ? 1.3 : 1), (70 + 25 * s.lv) * cm, { stop: 0 });
           if (g.combo) { fx.shock(g.x, g.y, g.r * 3, 0.08, 0.8); fx.ring(g.x, g.y, 10, g.r * 2.2, 8, 0.7, [0.85, 0.6, 1], 3); }
           w.sfx('explosion', g.x, { size: 1.6 });
+          if (s.evo) EVO.gravity.open(w, s, g);
           s.wells.splice(i, 1);
         }
       }
@@ -4945,6 +5894,7 @@ const DEFS = {
     name: '棱镜激光', glyph: '棱', col: [1, 0.5, 0.9], max: 5,
     desc: '多色光束编织缠绕，持续灼烧并贯穿沿线敌机',
     stat: (lv) => `${[3, 3, 5, 5, 7][lv - 1]} 束 · 灼烧 ${30 + 14 * lv}/s · 持续 ${(2 + 0.3 * lv).toFixed(1)}s`,
+    evo: EVO.prism,
     init(s) { s.cd = 2; s.state = 'cool'; s.t = 0; s.target = null; s.tick = 0; },
     origin(w) { return w.tank.T(14, 72); },
     update(w, s, dt, rate) {
@@ -4964,10 +5914,10 @@ const DEFS = {
       if (s.tick <= 0) {
         s.tick += 0.1;
         const tg = s.target, dmg = (30 + 14 * s.lv) * 0.1;
-        damageEnemy(w, tg, dmg, tg.x, tg.y, { stop: 0, sparks: 2, color: hsv(Math.random(), 0.7, 1), noOD: false });
+        damageEnemy(w, tg, dmg, tg.x, tg.y, { stop: 0, sparks: 2, color: hsv(Math.random(), 0.7, 1), dot: true });
         for (const e of w.enemies) {
           if (e === tg || e.state === 'dying') continue;
-          if (segDist(e.x, e.y, from.x, from.y, tg.x, tg.y).d < e.r + 8) damageEnemy(w, e, dmg * 0.5, e.x, e.y, { stop: 0, sparks: 1, color: [1, 0.7, 1] });
+          if (segDist(e.x, e.y, from.x, from.y, tg.x, tg.y).d < e.r + 8) damageEnemy(w, e, dmg * 0.5, e.x, e.y, { stop: 0, sparks: 1, color: [1, 0.7, 1], dot: true });
         }
         if (Math.random() < 0.3) w.sfx('laserHit', tg.x, {});
       }
@@ -4977,13 +5927,7 @@ const DEFS = {
     },
     draw(w, s, L0, L1, LA) {
       const from = this.origin(w), t = w.tank;
-      if (!t.dead) {
-        // crystal on the turret roof
-        L0.rbox(from.x, from.y, 4.6, 6.6, t.ang + 0.78, 1.2, [0.55, 0.75, 1, 0.9], 2.5, 0.25, 2);
-        L0.rbox(from.x, from.y, 3, 4.5, t.ang - 0.5, 1, [1, 0.6, 0.9, 0.7], 2, 0.4, 2);
-        const on = s.state === 'fire' ? 1 : 0.25;
-        LA.glowDot(from.x, from.y, 3, 14, [1, 0.8, 1, 1], 1 + 2.5 * on);
-      }
+      if (!t.dead) crystal(w, s.state === 'fire' ? 1 : 0.25, L0, LA);
       if (s.state !== 'fire' || !s.target) return;
       const tg = s.target, N = [3, 3, 5, 5, 7][s.lv - 1], tt = s.t;
       const ax = tg.x - from.x, ay = tg.y - from.y, L = Math.hypot(ax, ay) + 1, nx = -ay / L, ny = ax / L;
@@ -5013,6 +5957,7 @@ const DEFS = {
     name: '烟花榴弹', glyph: '花', col: [1, 0.85, 0.3], max: 5,
     desc: '空中绽放为圆环、螺旋、爱心或垂柳，每一颗星火都会造成伤害',
     stat: (lv) => `${14 + 3 * lv}+ 颗星 · 星伤 ${11 + 3 * lv} · 间隔 ${(3.5 - 0.3 * lv).toFixed(1)}s`,
+    evo: EVO.firework,
     init(s) { s.cd = 2; s.shells = []; s.stars = []; },
     update(w, s, dt, rate) {
       const t = w.tank, fx = w.fx;
@@ -5024,8 +5969,8 @@ const DEFS = {
           const dx = Math.abs(c.x - from.x), dy = c.y - from.y;
           const sol = solveBallistic(dx, dy, 780, 430);
           const a = c.x >= from.x ? sol.th : Math.PI - sol.th;
-          s.shells.push({ x: from.x, y: from.y, vx: Math.cos(a) * 780, vy: Math.sin(a) * 780, t: 0, fuse: sol.tof, pat: ['ring', 'dbl', 'spiral', 'heart', 'saturn', 'willow'][(Math.random() * 6) | 0], hue: Math.random() });
-          s.cd = 3.5 - 0.3 * s.lv;
+          s.shells.push({ x: from.x, y: from.y, vx: Math.cos(a) * 780, vy: Math.sin(a) * 780, t: 0, fuse: sol.tof, pat: s.evo ? 'kiku' : ['ring', 'dbl', 'spiral', 'heart', 'saturn', 'willow'][(Math.random() * 6) | 0], hue: Math.random() });
+          s.cd = s.evo ? 3 : 3.5 - 0.3 * s.lv;
           fx.muzzle(from.x, from.y, a, 0.5);
           w.sfx('fwLaunch', t.x, {});
         } else s.cd = 0.4;
@@ -5040,13 +5985,18 @@ const DEFS = {
         const st = s.stars[i];
         st.life -= dt;
         const dr = Math.pow(st.drag, dt * 60);
-        st.vx *= dr; st.vy = st.vy * dr - st.grav * dt; st.vx += w.wind.v * 20 * dt;
+        st.vx *= dr; st.vy = st.vy * dr - (st.word !== undefined && st.life < 0.6 ? 420 : st.grav) * dt; st.vx += w.wind.v * 20 * dt;
         st.x += st.vx * dt; st.y += st.vy * dt;
-        fx.ember(st.x, st.y, rr(-12, 12), rr(-12, 12) - 10, 2.2, st.trail, st.col);
+        if (st.em === undefined || Math.random() < st.em * fx.k) fx.ember(st.x, st.y, rr(-12, 12), rr(-12, 12) - 10, 2.2, st.trail, st.col);
         let dead = st.life <= 0 || st.y < w.terrain.heightAt(st.x);
-        if (!dead) for (const e of w.enemies) {
+        if (st.hot > 0) st.hot -= dt;
+        else if (!dead) for (const e of w.enemies) {
           if (e.state === 'dying') continue;
-          if (Math.hypot(e.x - st.x, e.y - st.y) < e.r + 5) { damageEnemy(w, e, 11 + 3 * s.lv, st.x, st.y, { stop: 0, sparks: 6, color: st.col }); dead = true; break; }
+          if (Math.hypot(e.x - st.x, e.y - st.y) < e.r + 5) {
+            damageEnemy(w, e, st.dmg || 11 + 3 * s.lv, st.x, st.y, { stop: 0, sparks: 6, color: st.col, dot: !!st.dmg });
+            if (st.dmg) st.hot = 9; else dead = true; // an evolved star burns on after its hit, so the picture stays whole
+            break;
+          }
         }
         if (dead) {
           for (let k = 0; k < 4; k++) fx.P.emit(st.x, st.y, rr(-140, 140), rr(-140, 140), rr(0.25, 0.6), 2, 0, st.col[0], st.col[1], st.col[2]);
@@ -5056,6 +6006,7 @@ const DEFS = {
       }
     },
     burst(w, s, sh) {
+      if (sh.pat === 'kiku') { EVO.firework.burst(w, s, sh); return; }
       const fx = w.fx, N = 14 + 3 * s.lv, vel = [];
       const col = hsv(sh.hue, 0.8, 1), col2 = hsv(sh.hue + 0.5, 0.8, 1);
       let life = 1.1, grav = 40, drag = 0.985, trail = 0.45, cols = [col];
@@ -5083,7 +6034,12 @@ const DEFS = {
     },
     draw(w, s, L0, L1, LA) {
       for (const sh of s.shells) LA.glowDot(sh.x, sh.y, 3.5, 9, [1, 0.9, 0.6, 1], 3.5);
-      for (const st of s.stars) LA.glowDot(st.x, st.y, 2.8, 7, st.col, 2.6 * Math.min(1, st.life * 3));
+      for (const st of s.stars) {
+        // evolved stars brighten as they leave the centre (dozens start on one spot); those of a character stay small and crisp
+        const k = Math.min(1, st.life * 3) * (st.max ? Math.min(1, (st.max - st.life) * 4) : 1);
+        if (st.word === undefined) LA.glowDot(st.x, st.y, 2.8, st.max ? 5 : 7, st.col, 2.6 * k);
+        else LA.glowDot(st.x, st.y, 2.6, 2.6, st.col, (2.3 + 0.8 * Math.sin(w.time * 13 + st.word)) * k);
+      }
     },
   },
 
@@ -5092,6 +6048,7 @@ const DEFS = {
     name: '蜂群无人机', glyph: '机', col: [0.4, 1, 0.7], max: 5,
     desc: '无人机群环绕坦克，自动出击扫射并撞击敌机',
     stat: (lv) => `${2 + lv} 架 · 撞击 ${14 + 4 * lv} · 扫射 ${(3.2 * (1 + 0.2 * (lv - 1))).toFixed(1)}`,
+    evo: EVO.drones,
     init(s) { s.list = []; s.n = 0; },
     update(w, s, dt, rate) {
       const t = w.tank, fx = w.fx;
@@ -5129,6 +6086,7 @@ const DEFS = {
             fx.explosion(d.x, d.y, 0.3, { debris: false });
             d.mode = 'return'; d.vx *= -0.6; d.vy = Math.abs(d.vy) * 0.5 + 120;
           } else if (d.shots <= 0 && dist > 200) d.mode = 'return';
+        } else if (d.mode === 'net') { // 天网 steers this one
         } else {
           d.vx += ((ox - d.x) * 7 - d.vx * 2.6) * dt; d.vy += ((oy - d.y) * 7 - d.vy * 2.6) * dt;
           if (Math.hypot(ox - d.x, oy - d.y) < 50) { d.mode = 'orbit'; d.cd = rr(0.6, 1.6); }
@@ -5162,6 +6120,7 @@ const DEFS = {
     name: '音爆脉冲', glyph: '波', col: [1, 0.6, 0.25], max: 5,
     desc: '感知威胁时释放冲击波：摧毁炸弹与子弹，震退并击伤敌机',
     stat: (lv) => `半径 ${430 + 35 * lv} · 伤害 ${26 + 8 * lv} · 间隔 ${(6.9 - 0.4 * lv).toFixed(1)}s`,
+    evo: EVO.pulse,
     init(s) { s.cd = 2; s.ring = null; },
     update(w, s, dt, rate) {
       const t = w.tank, fx = w.fx;
@@ -5306,6 +6265,7 @@ const DEFS = {
     name: '照明弹', glyph: '照', col: [1, 0.92, 0.65], max: 5,
     desc: '夜里向敌群上空打出缓降照明弹：照亮大片天空，被照到的敌机受到 +25% 伤害',
     stat: (lv) => `半径 ${520 + 40 * lv} · 持续 ${6 + lv}s · 间隔 ${(6.6 - 0.6 * lv).toFixed(1)}s`,
+    evo: EVO.flare,
     init(s) { s.cd = 1; s.shells = []; s.flares = []; },
     update(w, s, dt, rate) {
       const t = w.tank, fx = w.fx;
@@ -5364,6 +6324,7 @@ const DEFS = {
     name: '高射弹幕', glyph: '幕', col: [1, 0.5, 0.25], max: 5,
     desc: '连发一串空爆弹，排成一堵火墙封锁航线',
     stat: (lv) => `${4 + lv} 发 · 间隔 ${(9.2 - 0.8 * lv).toFixed(1)}s`,
+    evo: EVO.barrage,
     init(s) { s.cd = 3; s.queue = []; },
     update(w, s, dt, rate) {
       const t = w.tank;
@@ -5373,7 +6334,8 @@ const DEFS = {
         if (c) {
           const n = 4 + s.lv, sp = 95 + 5 * s.lv;
           for (let i = 0; i < n; i++) s.queue.push({ delay: i * 0.1, tx: c.x + (i - (n - 1) / 2) * sp, ty: c.y + rr(-22, 22) });
-          s.cd = 9.2 - 0.8 * s.lv;
+          s.cd = s.evo ? 7.5 : 9.2 - 0.8 * s.lv;
+          if (s.evo) s.hang = { x: c.x, t: 1.25 };
         } else s.cd = 0.4;
       }
       for (let i = s.queue.length - 1; i >= 0; i--) {
@@ -5397,69 +6359,110 @@ const ORDER = ['cannon', 'mg', 'missiles', 'tesla', 'rail', 'gravity', 'prism', 
 
 // ---------------------------------------------------------------------------------------------
 class Arsenal {
-  constructor(w) { this.w = w; this.list = []; this.by = {}; this.add('cannon'); this.add('mg'); }
+  constructor(w) { this.w = w; this.list = []; this.by = {}; this.picks = 0; this.add('cannon'); this.add('mg'); }
   has(id) { return !!this.by[id]; }
   lv(id) { return this.by[id] ? this.by[id].lv : 0; }
   add(id) {
     const def = DEFS[id];
     if (!def) return null;
     let s = this.by[id];
-    if (s) { s.lv = Math.min(def.max, s.lv + 1); return s; }
-    s = { id, lv: 1, cd: 0 };
+    if (s) { s.lv = Math.min(def.max, s.lv + 1); s.pick = ++this.picks; return s; }
+    s = { id, lv: 1, cd: 0, pick: ++this.picks };
     if (def.init) def.init(s);
     this.by[id] = s; this.list.push(s);
     return s;
   }
+  evolve(id) {
+    const s = this.by[id];
+    if (!s || !DEFS[id].evo) return null;
+    s.evo = true; this._evo(s);
+    return s;
+  }
+  /** the evolution running on a slot (set up on first use), or null */
+  _evo(s) {
+    if (!s.evo) return null;
+    const ev = DEFS[s.id].evo;
+    if (ev && ev.init && !s.evoOn) { s.evoOn = true; ev.init(s); }
+    return ev || null;
+  }
   update(dt) {
     const w = this.w, rate = (w.combo.odT > 0 ? 1.6 : 1) * (w.tank && w.tank.ty ? w.tank.ty.aux : 1);
-    for (const s of this.list) { const d = DEFS[s.id]; if (d.update) d.update(w, s, dt, rate); }
-    // gravity-well attractors for the GPU particles
+    // gravity wells pull the GPU particles in, white holes push them out
     const arr = [];
     let n = 0;
-    for (const s of this.list) { const d = DEFS[s.id]; if (d.attractors) n += d.attractors(s, arr); }
+    for (const s of this.list) {
+      const d = DEFS[s.id], ev = this._evo(s);
+      if (d.update && !(ev && ev.replace)) d.update(w, s, dt, rate);
+      if (ev && ev.update) ev.update(w, s, dt, rate);
+      if (d.attractors) n += d.attractors(s, arr);
+      if (ev && ev.attractors) n += ev.attractors(s, arr);
+    }
     w.attr.fill(0);
     for (let i = 0; i < arr.length && i < 16; i++) w.attr[i] = arr[i];
     w.attrCount = Math.min(4, n);
   }
   lights(out) {
     const f = this.by.flare;
-    if (f) for (const fl of f.flares) out.push({ x: fl.x, y: fl.y, z: 90, r: fl.r * 1.15, col: [1, 0.85, 0.6], i: 2.6 * Math.min(1, fl.life / 1.2) });
+    if (f && !f.evo) for (const fl of f.flares) out.push({ x: fl.x, y: fl.y, z: 90, r: fl.r * 1.15, col: [1, 0.85, 0.6], i: 2.6 * Math.min(1, fl.life / 1.2) });
+    for (const s of this.list) { const ev = this._evo(s); if (ev && ev.lights) ev.lights(s, out, this.w); }
   }
   draw(L0, L1, LA) {
-    for (const s of this.list) { const d = DEFS[s.id]; if (d.draw) d.draw(this.w, s, L0, L1, LA); }
+    for (const s of this.list) {
+      const d = DEFS[s.id], ev = this._evo(s);
+      if (d.draw && !(ev && ev.replace)) d.draw(this.w, s, L0, L1, LA);
+      if (ev && ev.draw) ev.draw(this.w, s, L0, L1, LA);
+    }
   }
   /** cooldown readiness 0..1 for the HUD */
   ready(s) {
     if (s.id === 'rail') return s.state === 'charge' ? 0.9 : Math.max(0, 1 - Math.max(0, s.cd) / (7.4 - 0.7 * s.lv));
     if (s.id === 'prism') return s.state === 'fire' ? 1 : Math.max(0, 1 - Math.max(0, s.cd) / (4.2 - 0.3 * s.lv));
+    if (s.id === 'drones' && s.evo) return s.net ? 1 : Math.max(0, 1 - Math.max(0, s.netCd || 0) / 6);
     if (s.id === 'drones' || s.id === 'cannon' || s.id === 'mg') return 1;
-    return Math.max(0, Math.min(1, 1 - Math.max(0, s.cd) / 8));
+    return Math.max(0, Math.min(1, 1 - Math.max(0, s.cd) / (s.cdMax || 8)));
   }
-  /** three distinct cards: new weapons and upgrades */
+  /**
+   * The run's main weapon: the auxiliary one closest to evolving (highest level, then most recently picked).
+   * Its next step is always on the table, so committing to a weapon pays off around wave 5 instead of depending on luck.
+   */
+  main() {
+    let best = null, bs = -1;
+    for (const s of this.list) {
+      const d = DEFS[s.id];
+      if (d.passive || (s.lv >= d.max && (s.evo || !d.evo))) continue;
+      const sc = s.lv * 100 + s.pick;
+      if (sc > bs) { bs = sc; best = s; }
+    }
+    return best;
+  }
+  /** distinct cards: the main weapon's next step plus a draw from new weapons and other upgrades */
   offer(rng, n = 3) {
     const pool = [];
     for (const id of ORDER) {
       const d = DEFS[id], lv = this.lv(id);
       if (lv >= d.max) { const st = this.by[id]; if (d.evo && st && !st.evo) pool.push({ id, lv, weight: 1.4, evo: true }); continue; }
-      if (id === 'flare' && (this.w.wave.n || 1) < 3) continue;
+      if (id === 'flare' && lv === 0 && (this.w.wave.n || 1) < 3) continue;
       pool.push({ id, lv, weight: lv === 0 ? 1.5 : (d.passive ? 0.6 : 1) });
     }
+    const m = this.main(), at = m ? pool.findIndex((p) => p.id === m.id) : -1;
+    const lead = at >= 0 ? { ...pool.splice(at, 1)[0], main: true } : null;
     const out = [];
-    while (out.length < n && pool.length) {
+    while (out.length < n - (lead ? 1 : 0) && pool.length) {
       const tot = pool.reduce((a, p) => a + p.weight, 0);
       let r = rng.next() * tot, k = 0;
       for (; k < pool.length - 1; k++) { r -= pool[k].weight; if (r <= 0) break; }
       out.push(pool.splice(k, 1)[0]);
     }
+    if (lead) out.splice(Math.floor(rng.next() * (out.length + 1)), 0, lead);
     return out;
   }
 }
 
-return { jagged, buildBolt, polyDraw, DEFS, ORDER, Arsenal };
+return { DEFS, ORDER, Arsenal };
 })();
 
 // ---- data/consts.js
-__M[26] = (() => {
+__M[28] = (() => {
 const WORLD_W = 14000;
 const TOWN_X = 7000;
 const WAVES = 8;
@@ -5468,9 +6471,9 @@ return { WORLD_W, TOWN_X, WAVES };
 })();
 
 // ---- sim/gunner.js
-__M[25] = (() => {
+__M[27] = (() => {
 const { TIER, WIND_ACC } = __M[13];
-const { TOWN_X } = __M[26];
+const { TOWN_X } = __M[28];
 
 /**
  * Automatic gunner for the main cannon + machine gun. It picks the most dangerous target, leads it,
@@ -5534,10 +6537,11 @@ return { Gunner };
 })();
 
 // ---- sim/boss.js
-__M[27] = (() => {
+__M[29] = (() => {
 const { SH } = __M[4];
 const { rgba } = __M[7];
 const { hurtTank } = __M[14];
+const { dazzled } = __M[21];
 
 const rr = (a, b) => a + (b - a) * Math.random();
 const HULL = rgba(0x170f22), HULL2 = rgba(0x2a1d3c), RIB = rgba(0x35274d), GOND = rgba(0x1c1628), METAL = rgba(0x3a4260);
@@ -5644,7 +6648,7 @@ class Airship {
     if (this.state !== 'fight') return;
     // turrets: alternate an aimed fan and a ring
     this.fireT -= dt;
-    const guns = ['turA', 'turB'].filter((id) => this.alive(id));
+    const guns = ['turA', 'turB'].filter((id) => this.alive(id) && !dazzled(this.parts[id]));
     if (this.fireT <= 0 && guns.length) {
       this.fireT = 2.6 - (2 - guns.length) * -0.6;
       const g = this.parts[guns[this.fireAlt % guns.length]];
@@ -5660,7 +6664,7 @@ class Airship {
     }
     // bomb bay: a carpet of bombs
     this.bombT -= dt;
-    if (this.alive('bay') && this.bombT <= 0) { this.bombT = 5.5; this.bombQueue = 6; this.bombTick = 0; }
+    if (this.alive('bay') && this.bombT <= 0 && !dazzled(this.parts.bay)) { this.bombT = 5.5; this.bombQueue = 6; this.bombTick = 0; }
     if (this.bombQueue > 0) {
       this.bombTick -= dt;
       if (this.bombTick <= 0) {
@@ -5764,11 +6768,11 @@ return { Airship };
 })();
 
 // ---- sim/weather.js
-__M[28] = (() => {
+__M[30] = (() => {
 const { clamp, smoothstep, lerp } = __M[7];
 const { PT } = __M[5];
-const { WAVES } = __M[26];
-const { buildBolt, polyDraw } = __M[23];
+const { WAVES } = __M[28];
+const { buildBolt, polyDraw } = __M[25];
 const { damageEnemy } = __M[14];
 
 const rr = (a, b) => a + (b - a) * Math.random();
@@ -6048,9 +7052,9 @@ return { WEATHERS, Weather };
 })();
 
 // ---- meta.js
-__M[29] = (() => {
+__M[31] = (() => {
 const { TANKS, SKINS, STARTS } = __M[15];
-const { WAVES } = __M[26];
+const { WAVES } = __M[28];
 
 const KEY = 'nightwatch-flak-meta-v1';
 const fresh = () => ({
@@ -6155,19 +7159,19 @@ const { computeSky } = __M[19];
 const { spawnEnemy, updateEnemies, updateEnemyShots, drawEnemies } = __M[20];
 const { splash } = __M[14];
 const { updateShells, updateClouds, updateTracers, updateMissiles, drawShots } = __M[13];
-const { Arsenal, DEFS } = __M[23];
-const { Gunner } = __M[25];
-const { Night } = __M[24];
-const { Airship } = __M[27];
-const { Weather } = __M[28];
+const { Arsenal, DEFS } = __M[24];
+const { Gunner } = __M[27];
+const { Night } = __M[21];
+const { Airship } = __M[29];
+const { Weather } = __M[30];
 const { drawSkill, skillLights, skillReady, useSkill } = __M[16];
-const { Meta } = __M[29];
+const { Meta } = __M[31];
 const { TANKS, SKINS, TANK_ORDER, SKIN_ORDER, START_ORDER } = __M[15];
 const { PT } = __M[5];
 const { C } = __M[12];
 const { SH } = __M[4];
 
-const { WORLD_W, TOWN_X, WAVES } = __M[26];
+const { WORLD_W, TOWN_X, WAVES } = __M[28];
 
 const TR = [0, 0, 1, 1, 1, 2, 1, 2];
 const ET = [0, 1, 1, 2, 2, 2, 1, 3]; // enemy tanks per wave
@@ -6278,7 +7282,7 @@ class Game {
     if (this.state !== 'pick' || !this.offer || !this.offer[i]) return;
     const o = this.offer[i], id = o.id, d = DEFS[id];
     let s;
-    if (o.evo) { s = this.arms.by[id]; s.evo = true; this.fx.text(this.tank.x, this.tank.y + 170, '进化 · ' + d.evo.name, '#ffd27a', 34, 2.2); this.fx.shock(this.tank.x, this.tank.y + 60, 500, 0.05, 0.8); }
+    if (o.evo) { s = this.arms.evolve(id); this.fx.text(this.tank.x, this.tank.y + 170, '进化 · ' + d.evo.name, '#ffd27a', 34, 2.2); this.fx.shock(this.tank.x, this.tank.y + 60, 500, 0.05, 0.8); }
     else { s = this.arms.add(id); this.fx.text(this.tank.x, this.tank.y + 170, (s.lv === 1 ? '获得 ' : '升级 ') + d.name + ' Lv' + s.lv, '#fff', 28, 1.8); }
     this.fx.ring(this.tank.x, this.tank.y + 50, 10, 200, 5, 0.6, d.col, 3);
     this.fx.light(this.tank.x, this.tank.y + 60, 80, 400, d.col, 5, 0.5);
@@ -6416,7 +7420,7 @@ class Game {
   _botPick() {
     const offer = this.arms.offer(this.rng, 3);
     const o = offer.find((x) => x.evo) || offer.find((x) => !DEFS[x.id].passive) || offer[0];
-    if (o && o.evo) this.arms.by[o.id].evo = true; else if (o) this.arms.add(o.id);
+    if (o && o.evo) this.arms.evolve(o.id); else if (o) this.arms.add(o.id);
   }
   /** pay out stardust once per run segment (a win, then again when an endless run ends) */
   _award(win) {
@@ -6626,7 +7630,8 @@ class Game {
     cam.halfH = (this.state === 'hangar' ? 290 : 470) / zoom;
     cam.halfW = cam.halfH * (cam.cssW / cam.cssH);
     const shake = fx.shakeOffset();
-    const sky = computeSky(this.skyPhase);
+    const day = this.arms.by.flare && this.arms.by.flare.day; // 照明弹's evolution hangs its own sun in the sky
+    const sky = computeSky(this.skyPhase, day && day.k > 0.001 ? { k: day.k, red: day.red, uv: [(day.x - cam.x) / (2 * cam.halfW) + 0.5, (day.y - cam.y) / (2 * cam.halfH) + 0.5] } : null);
 
     const sh = r.shapes;
     sh.clear();
@@ -6688,9 +7693,9 @@ return { DIFF, Game, WORLD_W, TOWN_X, WAVES };
 })();
 
 // ---- sim/bot.js
-__M[30] = (() => {
-const { TOWN_X } = __M[26];
-const { Gunner } = __M[25];
+__M[32] = (() => {
+const { TOWN_X } = __M[28];
+const { Gunner } = __M[27];
 
 /** Auto-pilot for the attract mode and automated tests: drives movement and uses the same Gunner as touch/auto-fire. */
 class Bot {
@@ -6718,11 +7723,11 @@ return { Bot };
 })();
 
 // ---- ui/hud.js
-__M[31] = (() => {
+__M[33] = (() => {
 const { THRESH } = __M[11];
 const { TIER, GRAV } = __M[13];
-const { WAVES } = __M[26];
-const { DEFS } = __M[23];
+const { WAVES } = __M[28];
+const { DEFS } = __M[24];
 const { TANKS, SKILLS, SKINS, STARTS } = __M[15];
 
 const FONT = "'Orbitron','Rajdhani','Segoe UI','Microsoft YaHei','PingFang SC',sans-serif";
@@ -7170,11 +8175,15 @@ class Hud {
     else ctx.rect(x, y, w, h);
   }
   rgb(c, a = 1) { return `rgba(${Math.round(Math.min(1, Math.pow(c[0], 1 / 2.2)) * 255)},${Math.round(Math.min(1, Math.pow(c[1], 1 / 2.2)) * 255)},${Math.round(Math.min(1, Math.pow(c[2], 1 / 2.2)) * 255)},${a})`; }
+  /** numbers and latin words stay whole; no line starts with closing punctuation or ends with an opening bracket */
   wrap(text, maxW) {
     const ctx = this.ctx, lines = [];
     let cur = '';
-    for (const ch of text) {
-      if (ctx.measureText(cur + ch).width > maxW && cur) { lines.push(cur); cur = ch; } else cur += ch;
+    for (const tok of text.match(/[\w.%+×/]+|[^]/g) || []) {
+      if (cur && !/^[，。；：！？、」）·]/.test(tok) && ctx.measureText(cur + tok).width > maxW) {
+        const open = /[「（]$/.test(cur) ? cur.slice(-1) : '';
+        lines.push(open ? cur.slice(0, -1) : cur); cur = open + tok.trimStart();
+      } else cur += tok;
     }
     if (cur) lines.push(cur);
     return lines;
@@ -7210,7 +8219,7 @@ class Hud {
     const t = Math.min(1, g.pickT / 0.35), e = 1 - Math.pow(1 - t, 3);
     ctx.globalAlpha = e;
     this.glowText(g.pickStart ? '选择开局武器' : '补给 · 选择武器或升级', W / 2, H * 0.12, 30, '#fff', 'center', 800, 20, 8);
-    this.glowText('所有武器都会自动开火 · 你负责走位、风向与时机', W / 2, H * 0.12 + 36, 15, 'rgba(160,220,255,0.9)', 'center', 500, 6, 2);
+    this.glowText(g.pickStart ? '所有武器都会自动开火 · 你负责走位、风向与时机' : '「主修」武器每次补给都会出现 · 升满 5 级后进化', W / 2, H * 0.12 + 36, 15, 'rgba(160,220,255,0.9)', 'center', 500, 6, 2);
     const cw = 236, ch = 318, gap = 26, n = g.offer.length;
     const x0 = W / 2 - (n * cw + (n - 1) * gap) / 2, y0 = H / 2 - ch / 2 + 22 + (1 - e) * 60;
     this.cards = [];
@@ -7236,6 +8245,17 @@ class Hud {
       // tag
       ctx.globalAlpha = e;
       this.glowText(o.evo ? 'EVOLVE · 进化 ← ' + d0.name : o.lv === 0 ? 'NEW · 新武器' : `LV ${o.lv} → ${o.lv + 1}`, x + 16, y + 22, 13, o.evo ? '#ffd27a' : o.lv === 0 ? '#7af0ff' : '#ffb347', 'left', 800, 6, 1);
+      if (o.main && !o.evo) this.glowText('主修', x + cw - (this.touch ? 14 : 38), y + 22, 13, '#ffd27a', 'right', 800, 6, 2);
+      // the road to the evolution: one bar per level, the gem at the end is the evolved form
+      if (d0.evo && !o.evo) {
+        const px = x + 18, py = y + 42;
+        for (let k = 0; k < d0.max; k++) {
+          ctx.globalAlpha = e * (k < o.lv ? 1 : k === o.lv ? 0.65 + 0.35 * Math.sin(g.pickT * 7) : 0.22);
+          ctx.fillStyle = col; ctx.fillRect(px + k * 15, py - 2, 11, 4);
+        }
+        ctx.globalAlpha = e;
+        this.glowText('◆ ' + d0.evo.name, px + d0.max * 15 + 5, py + 0.5, 12.5, '#ffd27a', 'left', 700, 6, 1);
+      }
       this.glowText(d.name, cx, y + 170, 22, '#fff', 'center', 800, 10, 2);
       ctx.font = `500 14px ${FONT}`;
       const lines = this.wrap(d.desc, cw - 40);
@@ -7244,10 +8264,13 @@ class Hud {
       ctx.font = `600 13px ${FONT}`;
       const stat = d.stat(o.lv + 1);
       ctx.fillStyle = '#ffb347';
-      const sl = this.wrap(stat, cw - 32);
+      const sl = []; // lines break between the figures, never inside one
+      for (const seg of stat.split(' · ')) {
+        const j = sl.length - 1, joined = j >= 0 ? sl[j] + ' · ' + seg : '';
+        if (joined && ctx.measureText(joined).width <= cw - 28) sl[j] = joined; else sl.push(seg);
+      }
       sl.slice(0, 2).forEach((ln, k) => ctx.fillText(ln, cx, y + ch - 44 + k * 17));
-      ctx.fillStyle = 'rgba(150,170,210,0.7)'; ctx.textAlign = 'right'; ctx.font = `600 12px ${FONT}`;
-      ctx.fillText(`[${i + 1}]`, x + cw - 12, y + 22);
+      if (!this.touch) { ctx.fillStyle = 'rgba(150,170,210,0.7)'; ctx.textAlign = 'right'; ctx.font = `600 12px ${FONT}`; ctx.fillText(`[${i + 1}]`, x + cw - 12, y + 22); }
       ctx.restore();
     });
     ctx.globalAlpha = 1;
@@ -7519,7 +8542,7 @@ return { Hud };
 })();
 
 // ---- audio/music.js
-__M[33] = (() => {
+__M[35] = (() => {
 /**
  * Original anime-style theme ("守夜炮 Theme"), fully synthesised.
  * D major, 160 BPM. Intro -> Verse (vi IV I V) -> Pre-chorus -> Chorus (royal road IV V iii vi), looping.
@@ -7574,7 +8597,10 @@ const LOOP_FROM = INTRO.length; // after the first pass skip the intro
 class Music {
   constructor(eng) {
     this.e = eng; this.step = 0; this.nextT = 0; this.bpm = 160;
+    this.tones = CH.D[1]; // the chord that is sounding now
   }
+  /** first sixteenth note of the score at or after t, so a sound effect can land on the beat */
+  beat(t) { const s = 15 / this.bpm; return this.nextT ? this.nextT + Math.ceil((t - this.nextT) / s - 1e-6) * s : t; }
   get ctx() { return this.e.ctx; }
   tick() {
     const ctx = this.ctx;
@@ -7618,6 +8644,7 @@ class Music {
     const barIdx = Math.floor(s / 16), st = s % 16;
     const [chName, mel, sec] = this._bar(barIdx);
     const [root, tones] = CH[chName];
+    this.tones = tones;
     const full = sec !== 'intro';
     const drums = full && (title ? 0.6 : Math.min(1, 0.35 + I));
     // string pad on each bar
@@ -7667,12 +8694,12 @@ return { Music };
 })();
 
 // ---- audio/audio.js
-__M[32] = (() => {
+__M[34] = (() => {
 /**
  * Fully procedural audio (no sample files): layered cannon/explosion synthesis, generated convolution
  * reverb, stereo panning from world position, and an intensity-driven synthwave score.
  */
-const { Music } = __M[33];
+const { Music } = __M[35];
 const rr = (a, b) => a + Math.random() * (b - a);
 const NOTE = (n) => 440 * Math.pow(2, (n - 69) / 12);
 
@@ -7798,6 +8825,9 @@ class AudioEngine {
     if (now - (this.last[name] || 0) < ms) return false;
     this.last[name] = now; return true;
   }
+
+  /** n-th tone of the chord the score is playing at this moment, climbing through the octaves */
+  _chord(n) { const c = this.music.tones; return NOTE(c[n % 3] + 12 * Math.floor(n / 3)); }
 
   // ---- one-shots -------------------------------------------------------------------------------
   play(name, pan, a) {
@@ -7953,6 +8983,77 @@ class AudioEngine {
         break;
       case 'cardOpen': [523, 659, 784].forEach((f, i) => this.tone(t + i * 0.07, 0.25, { f0: f, type: 'triangle', gain: 0.09, pan: 0, rev: 0.3 })); break;
       case 'cardPick': [523, 659, 784, 1047].forEach((f, i) => this.tone(t + i * 0.05, 0.5, { f0: f, type: 'triangle', gain: 0.11, pan: 0, rev: 0.4 })); this.noise(t, 0.3, { type: 'highpass', f0: 4000, f1: 9000, gain: 0.08 }); break;
+      // ---- evolved weapons: everything pitched is tuned to the chord of the score -----------------
+      case 'starChart': for (let i = 0; i < 9; i++) this.tone(t + i * 0.065, 0.7, { f0: this._chord(i % 6) * 2, gain: 0.03, pan, rev: 0.7 }); break;
+      case 'starHit': {
+        const big = a.last;
+        this.noise(t, big ? 0.7 : 0.26, { type: 'lowpass', f0: 2800, f1: 150, gain: big ? 0.7 : 0.32, pan, rev: 0.4 });
+        this.tone(t, big ? 0.9 : 0.26, { f0: big ? 88 : 125, f1: big ? 25 : 44, gain: big ? 0.75 : 0.3, pan, rev: 0.3 });
+        this.tone(t, 0.7, { f0: this._chord(a.n % 9), type: 'triangle', gain: 0.075, pan, rev: 0.6 });
+        break;
+      }
+      case 'whiteHole': // a collapse played backwards: the swell opens into the chord
+        this.noise(t, 1.2, { type: 'bandpass', f0: 220, f1: 6500, q: 1.1, gain: 0.26, pan, a: 0.25, rev: 0.6 });
+        this.tone(t, 1.3, { f0: 38, f1: 120, gain: 0.34, pan, a: 0.06 });
+        for (let i = 0; i < 4; i++) this.tone(t + 0.12 + i * 0.05, 1.5, { f0: this._chord(i), type: 'triangle', gain: 0.045, pan, a: 0.12, rev: 0.7 });
+        break;
+      case 'shard': if (this._gate('shard', 70)) this.tone(t, 0.16, { f0: this._chord(a.n % 9) * 2, type: 'triangle', gain: 0.028, pan, rev: 0.4 }); break;
+      case 'kaleido': // light finding its way from mirror to mirror
+        for (let i = 0; i < 7; i++) { this.tone(t + i * 0.06, 0.55, { f0: this._chord([0, 2, 1, 3, 5, 4, 6][i]) * 2, gain: 0.035, pan, rev: 0.6 }); }
+        this.tone(t, 0.6, { f0: 300, f1: 1500, type: 'sawtooth', gain: 0.03, pan, rev: 0.3 });
+        break;
+      case 'glass':
+        this.noise(t, 0.45, { type: 'highpass', f0: 5200, f1: 2600, gain: 0.3, pan, rev: 0.4 });
+        this.tone(t, 0.3, { f0: 150, f1: 48, gain: 0.35, pan });
+        for (let i = 0; i < 9; i++) this.tone(t + Math.random() * 0.35, 0.18, { f0: rr(2600, 6800), gain: 0.03, pan: Math.max(-1, Math.min(1, pan + rr(-0.4, 0.4))), rev: 0.5 });
+        break;
+      case 'kiku':
+        this.noise(t, 0.3, { type: 'lowpass', f0: 2200, f1: 140, gain: 0.6, pan, rev: 0.6 });
+        this.tone(t, 0.5, { f0: 100, f1: 30, gain: 0.6, pan, rev: 0.5 });
+        for (let i = 0; i < 12; i++) this.noise(t + 0.15 + Math.random() * 1.3, 0.04, { type: 'highpass', f0: rr(3500, 8500), gain: 0.07, pan, rev: 0.3 });
+        break;
+      case 'fwCrackle': if (this._gate('fwc', 50)) {
+        this.noise(t, 0.12, { type: 'bandpass', f0: 1900, q: 0.8, gain: 0.26, pan, rev: 0.4 }); this.tone(t, 0.14, { f0: 150, f1: 60, gain: 0.22, pan });
+        for (let i = 0; i < 3; i++) this.noise(t + 0.06 + Math.random() * 0.35, 0.03, { type: 'highpass', f0: rr(4000, 8000), gain: 0.07, pan });
+      } break;
+      case 'net': for (let i = 0; i < 6; i++) this.tone(t + i * 0.055, 0.1, { f0: this._chord(i) * 2, type: 'square', gain: 0.022, pan, rev: 0.2 }); break;
+      case 'netClose': // winding up while the web is drawn shut
+        this.tone(t, 1.45, { f0: 90, f1: 420, type: 'sawtooth', gain: 0.06, pan, a: 0.2 });
+        this.noise(t, 1.45, { type: 'bandpass', f0: 700, f1: 5200, q: 3, gain: 0.13, pan, a: 0.3 });
+        break;
+      case 'netSnap':
+        this.tone(t, 0.5, { f0: 160, f1: 34, gain: 0.7, pan, rev: 0.4 });
+        this.noise(t, 0.3, { type: 'highpass', f0: 2400, f1: 6000, gain: 0.34, pan, rev: 0.4 });
+        for (let i = 0; i < 3; i++) this.tone(t, 0.9, { f0: this._chord(i + 3), type: 'triangle', gain: 0.06, pan, rev: 0.6 });
+        break;
+      case 'echo': { // three swells, each softer and a chord tone higher
+        const k = [1, 0.62, 0.42][a.n];
+        this.tone(t, 0.8, { f0: 100, f1: 24, gain: 0.8 * k, pan, rev: 0.5 });
+        this.noise(t, 0.5, { type: 'lowpass', f0: 900, f1: 70, gain: 0.5 * k, pan, rev: 0.5 });
+        for (const q of [a.n, a.n + 2]) this.tone(t, 0.9, { f0: this._chord(q), type: 'triangle', gain: 0.075 * k + 0.02, pan, rev: 0.6 });
+        break;
+      }
+      case 'note': { // hits queue up on the sixteenth-note grid of the score: a volley becomes a run in its harmony
+        const s = 15 / this.music.bpm, at = Math.max(this.music.beat(t), (this.noteT || 0) + s);
+        if (at > t + 0.5) break; // the queue is full, let this one pass in silence
+        this.noteT = at;
+        const f = this._chord([0, 1, 2, 3, 4, 5, 4, 3, 2, 1][a.n % 10]) * (a.big ? 0.5 : 1);
+        this.tone(at, 0.55, { f0: f, type: 'triangle', gain: 0.12, pan, rev: 0.5 });
+        this.tone(at, 0.25, { f0: f * 2, gain: 0.05, pan, rev: 0.5 });
+        if (a.big) this.tone(at, 0.3, { f0: f / 2, f1: f / 4, gain: 0.3, pan });
+        break;
+      }
+      case 'aurora': // a curtain of slow glassy fifths
+        for (let i = 0; i < 6; i++) this.tone(t + i * 0.11, 2.4, { f0: this._chord(i) * (1 + rr(-0.003, 0.003)), gain: 0.035, pan: Math.max(-1, Math.min(1, pan + (i - 2.5) * 0.2)), a: 0.5, rev: 0.9 });
+        this.noise(t, 2.0, { type: 'bandpass', f0: 1200, f1: 5200, q: 2, gain: 0.07, pan, a: 0.6, rev: 0.6 });
+        break;
+      case 'auroraTap': if (this._gate('atap', 60)) this.tone(t, 0.4, { f0: this._chord((Math.random() * 6) | 0) * 2, gain: 0.05, pan, rev: 0.7 }); break;
+      case 'sunUp':
+        for (let i = 0; i < 6; i++) this.tone(t + i * 0.04, 2.0, { f0: this._chord(i) / 2, type: 'triangle', gain: 0.05, pan: 0, a: 0.2, rev: 0.7 });
+        this.noise(t, 1.4, { type: 'lowpass', f0: 300, f1: 4200, gain: 0.24, pan, a: 0.3, rev: 0.5 });
+        this.tone(t, 0.8, { f0: 60, f1: 36, gain: 0.5, pan });
+        break;
+      case 'sunFall': this.tone(t, 0.9, { f0: 1500, f1: 180, type: 'sawtooth', gain: 0.05, pan, rev: 0.3 }); this.noise(t, 0.9, { type: 'bandpass', f0: 3000, f1: 300, q: 1.2, gain: 0.24, pan, a: 0.1 }); break;
       default: break;
     }
   }
@@ -7995,7 +9096,7 @@ return { AudioEngine, NullAudio };
 })();
 
 // ---- ui/settings.js
-__M[34] = (() => {
+__M[36] = (() => {
 const KEY = 'nightwatch-flak-settings-v1';
 const DEFAULTS = { diff: 'normal', ctrl: null, fx: 1, shake: 1, bloom: 1, rays: 1, reduceFlash: null, numbers: true, volume: 0.8, music: 0.65, quality: 'auto' };
 
@@ -8059,11 +9160,11 @@ __M[0] = (() => {
 const { Renderer } = __M[1];
 const { Input } = __M[6];
 const { Game } = __M[8];
-const { Bot } = __M[30];
-const { Hud } = __M[31];
-const { AudioEngine } = __M[32];
-const { loadSettings, saveSettings, buildPanel } = __M[34];
-const { DEFS, ORDER } = __M[23];
+const { Bot } = __M[32];
+const { Hud } = __M[33];
+const { AudioEngine } = __M[34];
+const { loadSettings, saveSettings, buildPanel } = __M[36];
+const { DEFS, ORDER } = __M[24];
 const { clamp } = __M[7];
 
 const params = new URLSearchParams(location.search);

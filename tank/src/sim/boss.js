@@ -1,6 +1,7 @@
 import { SH } from '../gfx/shapes.js';
 import { rgba } from '../core/math.js';
 import { hurtTank } from './combat.js';
+import { dazzled } from './night.js';
 
 const rr = (a, b) => a + (b - a) * Math.random();
 const HULL = rgba(0x170f22), HULL2 = rgba(0x2a1d3c), RIB = rgba(0x35274d), GOND = rgba(0x1c1628), METAL = rgba(0x3a4260);
@@ -107,7 +108,7 @@ export class Airship {
     if (this.state !== 'fight') return;
     // turrets: alternate an aimed fan and a ring
     this.fireT -= dt;
-    const guns = ['turA', 'turB'].filter((id) => this.alive(id));
+    const guns = ['turA', 'turB'].filter((id) => this.alive(id) && !dazzled(this.parts[id]));
     if (this.fireT <= 0 && guns.length) {
       this.fireT = 2.6 - (2 - guns.length) * -0.6;
       const g = this.parts[guns[this.fireAlt % guns.length]];
@@ -123,7 +124,7 @@ export class Airship {
     }
     // bomb bay: a carpet of bombs
     this.bombT -= dt;
-    if (this.alive('bay') && this.bombT <= 0) { this.bombT = 5.5; this.bombQueue = 6; this.bombTick = 0; }
+    if (this.alive('bay') && this.bombT <= 0 && !dazzled(this.parts.bay)) { this.bombT = 5.5; this.bombQueue = 6; this.bombTick = 0; }
     if (this.bombQueue > 0) {
       this.bombTick -= dt;
       if (this.bombTick <= 0) {
