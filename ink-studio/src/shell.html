@@ -65,7 +65,8 @@
         <p>运笔慢则笔压重、墨饱；运笔快则笔压轻、出现飞白与出锋。笔肚含墨会随行笔耗尽，关掉「自动蘸墨」可连写数笔见墨色由浓到枯。</p>
         <p>笔尖被纸拖在笔肚后面：笔杆直立是中锋，两边圆满；笔杆放倒是侧锋，笔尖一侧利落，笔肚一侧飞白。拖动「执笔」圆盘可以改变倾倒的方向；支持倾角的压感笔直接读取笔杆姿态。开启「笔尖蘸浓」再用侧锋，一笔就有深浅，适合花瓣、山石和荷叶。</p>
         <p class="fine">纸面是一张实时流体网格：水按格子玻尔兹曼方法流动，干湿边界被纸纤维钉住，墨随水迁移、蒸发时积在边缘，干后定在纤维里。<span id="gridOut"></span></p>
-        <div class="row"><button id="bHelpClose" class="act act-strong">知道了</button></div>
+        <p class="fine">画到一半关掉页面也不要紧，下次打开会替你铺回案上。换下来的纸收在「画廊」里的旧纸中。</p>
+        <div class="row"><button id="bAgain" class="act">看它再画一枝梅</button><button id="bHelpClose" class="act act-strong">知道了</button></div>
       </div>
       <div class="sheetnote" id="fail" hidden>
         <h2>这台设备暂时无法运行墨池</h2>
@@ -122,6 +123,11 @@
   <div class="modal-card hall">
     <header><h2 id="gHead">墨池画廊</h2><button class="act" data-close="hallDlg">关闭</button></header>
     <div class="row hangrow" id="gHangRow" hidden><input type="text" id="gTitle" maxlength="24" placeholder="无题" aria-label="画的题名"><button class="act act-strong" id="gHang">挂上画廊</button></div>
+    <section class="drawer" id="gDrawer" hidden>
+      <h3>旧纸</h3>
+      <p class="fine" id="gOldNote"></p>
+      <ul id="gOld"></ul>
+    </section>
     <p class="gnote" id="gNote"></p>
     <ul class="glist" id="gList"></ul>
     <section class="codes">

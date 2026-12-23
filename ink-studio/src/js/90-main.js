@@ -29,6 +29,7 @@
   demo = new Demo(studio, ui);
   const hall = new Hall(studio, ui);
   ui.emitDemoStop = () => demo.stop();
+  ui.again = () => ui.askNewSheet('sheng', () => demo.again());
   studio.on('interrupt', () => demo.stop());
   window.inkStudio = { studio, ui, demo, hall };
 
@@ -40,10 +41,12 @@
   const step = now => { demo.tick(now); studio.tick(now); ui.view.tick(now); };
   if (q.get('manual')) window.inkStep = step;           // test harness drives frames itself
   else { const frame = now => { step(now); requestAnimationFrame(frame); }; requestAnimationFrame(frame); }
-  // Open what the address names, or the painting a republish interrupted, or else the demonstration.
+  // Lay out the painting a republish interrupted, or what the address names, or the sheet last left on
+  // the desk, or else start the demonstration.
   const start = async saved => {
     if (saved && saved.head && await hall.restore(saved)) return;
     if (await hall.route(true)) return;
+    if (await hall.reopen()) return;
     if (q.get('demo') !== '0') demo.start();
   };
   const hot = window.claude && window.claude.hot;

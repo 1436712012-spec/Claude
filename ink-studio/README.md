@@ -43,7 +43,8 @@ exactly that pose, for your own hand, for the demonstration and for every replay
 
 - **毛笔** brush · **清水** clean water (re-wets, lifts and pushes pigment into blooms)
 - **吹墨** drop a pool and blow it into forking veins · **弹墨** flick spatter
-- **题字** write a line in 楷 / 行 / 草 (Ma Shan Zheng, Zhi Mang Xing, Liu Jian Mao Cao) that bleeds like ink
+- **题字** write a line in 楷 / 行 / 草 (Ma Shan Zheng, Zhi Mang Xing, Liu Jian Mao Cao). Small characters
+  are written nearly dry and stay crisp, large ones bleed a little, and more 水分 lets them bloom
 - **印章** carve a 1–4 character seal (白文 or 朱文, square or round) with stone-chipped edges
 - **倾纸** tilt dial or arrow keys: wet ink runs downhill (dramatic on 熟宣)
 - Pigments 墨 胭脂 朱磦 藤黄 花青 赭石 mix subtractively on the paper (花青 over 藤黄 gives grass green); five ink densities 焦 浓 重 淡 清.
@@ -55,6 +56,14 @@ Every action is an event stamped with the lattice step it applies at. Undo resto
 taken at the start of the stroke and truncates the log; **回放** clears the paper and re-runs the
 whole log through the same physics, so the painting grows again; **录像** records that replay as a
 WebM time-lapse; **存图** saves a PNG.
+
+### Old sheets (旧纸)
+
+Every sheet painted by hand is kept in the browser as its event log and a small picture: soon after
+each mark, and at once when it leaves the desk. The sheet on the desk is laid out again on the next
+visit; the latest six wait under 旧纸 in the gallery dialog. They live in `localStorage` under
+`mochi-sheets`, a list of `{id, code, title, paper, aspect, strokes, at, desk, thumb}`, newest first.
+Without browser storage the drawer lasts as long as the page is open.
 
 ## Mounting (装裱)
 
@@ -100,7 +109,7 @@ src/js/65-share.js    scroll codes: packing, validation, rescaling
 src/js/67-mount.js    silk, rods, rolls and knobs; both scroll formats at any point of unrolling
 src/js/70-ui.js       interface wiring, saving, recording
 src/js/72-brushview.js  the visible brush
-src/js/75-hall.js     mounting room, gallery, addresses, surviving a republish
+src/js/75-hall.js     mounting room, gallery, old sheets, addresses, surviving a republish
 src/js/80-demo.js     the procedural opening piece
 src/js/90-main.js     boot
 build.mjs             assembles index.html, one self-contained page

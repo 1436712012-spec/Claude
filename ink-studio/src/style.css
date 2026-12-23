@@ -254,6 +254,15 @@ body.modal-open .app { filter: saturate(.85); }
 .hung .silk::after { content: ""; position: absolute; left: -8px; right: -8px; bottom: -5px; height: 9px; border-radius: 2px; background:
   linear-gradient(90deg, var(--kn) 8px, transparent 8px calc(100% - 8px), var(--kn) calc(100% - 8px)), linear-gradient(var(--hi), var(--k) 45%, var(--lo)); }
 .hung img, .hung .nothumb { display: block; width: 100%; background: #efe8d8; outline: 4px solid var(--hi); }
+/* 旧纸: loose sheets lying side by side; the one pointed at straightens and lifts */
+.drawer { padding-bottom: 12px; border-bottom: 1px solid var(--line); min-width: 0; }
+.drawer ul { list-style: none; margin: 4px -4px 0; padding: 8px 6px 4px; display: flex; gap: 18px; overflow-x: auto; scroll-snap-type: x proximity; }
+.drawer li { flex: none; display: grid; gap: 5px; justify-items: center; scroll-snap-align: start; font-size: 12px; color: var(--ui-soft); white-space: nowrap; }
+.loose { padding: 0; border: 0; background: none; cursor: pointer; rotate: var(--r); transition: rotate .22s, translate .22s; }
+.loose:hover, .loose:focus-visible { rotate: 0deg; translate: 0 -4px; }
+.loose img, .loose i { display: block; height: 88px; width: auto; background: #efe8d8; box-shadow: 0 1px 2px rgba(20,16,12,.25), 0 6px 12px -3px rgba(20,16,12,.4); }
+.toss { border: 0; background: none; color: var(--ui-soft); font: inherit; padding: 4px 8px; cursor: pointer; border-radius: var(--r); }
+.toss:hover, .toss[data-armed] { color: var(--accent); }
 .codes { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
 .codes .row input { flex: 1; }
 
@@ -265,4 +274,4 @@ body.modal-open .app { filter: saturate(.85); }
   .mside .field { grid-template-columns: 2.8em minmax(0, 1fr); align-items: center; }
   .hall { padding: 16px; }
 }
-@media (prefers-reduced-motion: reduce) { .toast, .well i, .meter i { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .toast, .well i, .meter i, .loose { transition: none; } }

@@ -53,7 +53,7 @@ class Studio {
   cellsPerCss() { return this.sim.W / this.cv.getBoundingClientRect().width; }
 
   /* ---- event log ---- */
-  push(e) { e.s = this.step; this.log.push(e); this.dry = false; return e; }
+  push(e) { e.s = this.step; this.log.push(e); this.dry = false; this.emit('log'); return e; }
   strokeParams(kind) {
     const hue = HUES[this.hue], sh = SHADES[this.shade];
     const pig = kind === 'water' ? [0, 0, 0] : hue.pig.map(v => v * hue.k);
@@ -150,7 +150,7 @@ class Studio {
     for (const e of this.log) if (e.t === 'tilt') this.tilt = e.g;
     this._restampSeals();
     this.dry = false; this.dirty = true;
-    this.emit('history', this.snaps.length);
+    this.emit('history', this.snaps.length); this.emit('log');
     return true;
   }
   _restampSeals() { this.sim.clearSeal(); for (const e of this.log) if (e.t === 'seal') this._stamp(e); }
@@ -178,8 +178,10 @@ class Studio {
     this.lightT = [-0.3 + u * 1.1, 0.4 - v * 1.1, 0.75];
   }
   down(ev, synthetic) {
-    if (this.mode !== 'live' || this.ptr) return;
-    if (!synthetic) { this.emit('interrupt'); this.byHand = true; }
+    if (this.mode !== 'live') return;
+    if (!synthetic) this.emit('interrupt');            // a demonstration lifts its brush, even in the middle of a stroke
+    if (this.ptr) return;
+    if (!synthetic) this.byHand = true;
     const [x, y, u, v] = this.toCells(ev.clientX, ev.clientY);
     const k = this.cellsPerCss();
     const R = this.size * k;
@@ -315,7 +317,8 @@ class Studio {
       t: 'text', d: {
         text: o.text, font: o.font, cell, vertical: o.vertical,
         x: Math.round(x - (o.vertical ? m.w / 2 : cell * 0.6)), y: Math.round(y + (o.vertical ? cell * 0.6 : m.h / 2)),
-        pig: hue.pig.map(v => v * hue.k), conc: sh.conc, water: 0.28 + this.moisture * 0.3, seed: (this.rng() * 2 ** 31) >>> 0,
+        // small characters are written with a small, nearly dry brush, or their strokes would drown in the halo
+        pig: hue.pig.map(v => v * hue.k), conc: sh.conc, water: (0.08 + this.moisture * 0.28) * (0.7 + Math.min(cell, 140) / 200), seed: (this.rng() * 2 ** 31) >>> 0,
       },
     });
     e._m = m;
@@ -347,7 +350,7 @@ class Studio {
   _keepUp(dt, now) {
     this.late = lerp(this.late, dt, 0.05);
     if (this.late < 27 || now - this.eased < 1200) return;
-    if (this.sharp > 1 && window.devicePixelRatio > 1) this.sharp = Math.max(1, this.sharp - 0.5);
+    if (this.sharp > 1 && window.devicePixelRatio > 1 && !(this.replay && this.replay.film)) this.sharp = Math.max(1, this.sharp - 0.5);
     else if (this.pace > 1) this.pace--;
     this.late = 17; this.eased = now;
   }
@@ -403,10 +406,11 @@ class Studio {
   }
 
   /* ---- time-lapse ---- */
-  startReplay(speed = 2, onDone) {
+  startReplay(speed = 2, onDone, film = false) {
     if (this.mode !== 'live' || !this.log.length) return false;
     this._release();
-    this.replay = { endStep: this.step, speed, onDone, startLog: this.log.length };
+    this.ease();
+    this.replay = { endStep: this.step, speed, onDone, film };
     this.mode = 'replay';
     this.sim.clear(); this.applyIdx = 0; this.step = 0; this.tilt = [0, 0]; this.blow = null; this.effects = [];
     this.hand = null; this.starts = this._strokeStarts();

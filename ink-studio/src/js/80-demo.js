@@ -113,7 +113,13 @@ class Demo {
     return A;
   }
 
+  /* Another branch: one of the seeds whose composition was looked at and liked. */
+  again() {
+    const L = [42, 7, 5, 11, 64, 77, 88, 99, 2026].filter(n => n !== this.seed);
+    return this.start(L[Math.random() * L.length | 0]);
+  }
   async start(seed = 42) {
+    this.seed = seed;
     const s = this.s;
     await Promise.all([ensureFont(FONTS.xing.css, '疏影横斜水清浅'), ensureFont(SEAL_FONT, '墨池', 900)]);
     this.saved = { tool: s.tool, hue: s.hue, shade: s.shade, size: s.size, moisture: s.moisture, tipped: s.tipped, lean: [...s.lean], textOpt: { ...s.textOpt }, sealOpt: { ...s.sealOpt } };

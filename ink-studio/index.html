@@ -267,6 +267,15 @@ body.modal-open .app { filter: saturate(.85); }
 .hung .silk::after { content: ""; position: absolute; left: -8px; right: -8px; bottom: -5px; height: 9px; border-radius: 2px; background:
   linear-gradient(90deg, var(--kn) 8px, transparent 8px calc(100% - 8px), var(--kn) calc(100% - 8px)), linear-gradient(var(--hi), var(--k) 45%, var(--lo)); }
 .hung img, .hung .nothumb { display: block; width: 100%; background: #efe8d8; outline: 4px solid var(--hi); }
+/* 旧纸: loose sheets lying side by side; the one pointed at straightens and lifts */
+.drawer { padding-bottom: 12px; border-bottom: 1px solid var(--line); min-width: 0; }
+.drawer ul { list-style: none; margin: 4px -4px 0; padding: 8px 6px 4px; display: flex; gap: 18px; overflow-x: auto; scroll-snap-type: x proximity; }
+.drawer li { flex: none; display: grid; gap: 5px; justify-items: center; scroll-snap-align: start; font-size: 12px; color: var(--ui-soft); white-space: nowrap; }
+.loose { padding: 0; border: 0; background: none; cursor: pointer; rotate: var(--r); transition: rotate .22s, translate .22s; }
+.loose:hover, .loose:focus-visible { rotate: 0deg; translate: 0 -4px; }
+.loose img, .loose i { display: block; height: 88px; width: auto; background: #efe8d8; box-shadow: 0 1px 2px rgba(20,16,12,.25), 0 6px 12px -3px rgba(20,16,12,.4); }
+.toss { border: 0; background: none; color: var(--ui-soft); font: inherit; padding: 4px 8px; cursor: pointer; border-radius: var(--r); }
+.toss:hover, .toss[data-armed] { color: var(--accent); }
 .codes { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
 .codes .row input { flex: 1; }
 
@@ -278,7 +287,7 @@ body.modal-open .app { filter: saturate(.85); }
   .mside .field { grid-template-columns: 2.8em minmax(0, 1fr); align-items: center; }
   .hall { padding: 16px; }
 }
-@media (prefers-reduced-motion: reduce) { .toast, .well i, .meter i { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .toast, .well i, .meter i, .loose { transition: none; } }
 
 </style>
 </head>
@@ -333,7 +342,8 @@ body.modal-open .app { filter: saturate(.85); }
         <p>运笔慢则笔压重、墨饱；运笔快则笔压轻、出现飞白与出锋。笔肚含墨会随行笔耗尽，关掉「自动蘸墨」可连写数笔见墨色由浓到枯。</p>
         <p>笔尖被纸拖在笔肚后面：笔杆直立是中锋，两边圆满；笔杆放倒是侧锋，笔尖一侧利落，笔肚一侧飞白。拖动「执笔」圆盘可以改变倾倒的方向；支持倾角的压感笔直接读取笔杆姿态。开启「笔尖蘸浓」再用侧锋，一笔就有深浅，适合花瓣、山石和荷叶。</p>
         <p class="fine">纸面是一张实时流体网格：水按格子玻尔兹曼方法流动，干湿边界被纸纤维钉住，墨随水迁移、蒸发时积在边缘，干后定在纤维里。<span id="gridOut"></span></p>
-        <div class="row"><button id="bHelpClose" class="act act-strong">知道了</button></div>
+        <p class="fine">画到一半关掉页面也不要紧，下次打开会替你铺回案上。换下来的纸收在「画廊」里的旧纸中。</p>
+        <div class="row"><button id="bAgain" class="act">看它再画一枝梅</button><button id="bHelpClose" class="act act-strong">知道了</button></div>
       </div>
       <div class="sheetnote" id="fail" hidden>
         <h2>这台设备暂时无法运行墨池</h2>
@@ -390,6 +400,11 @@ body.modal-open .app { filter: saturate(.85); }
   <div class="modal-card hall">
     <header><h2 id="gHead">墨池画廊</h2><button class="act" data-close="hallDlg">关闭</button></header>
     <div class="row hangrow" id="gHangRow" hidden><input type="text" id="gTitle" maxlength="24" placeholder="无题" aria-label="画的题名"><button class="act act-strong" id="gHang">挂上画廊</button></div>
+    <section class="drawer" id="gDrawer" hidden>
+      <h3>旧纸</h3>
+      <p class="fine" id="gOldNote"></p>
+      <ul id="gOld"></ul>
+    </section>
     <p class="gnote" id="gNote"></p>
     <ul class="glist" id="gList"></ul>
     <section class="codes">
@@ -1791,7 +1806,7 @@ class Studio {
   cellsPerCss() { return this.sim.W / this.cv.getBoundingClientRect().width; }
 
   /* ---- event log ---- */
-  push(e) { e.s = this.step; this.log.push(e); this.dry = false; return e; }
+  push(e) { e.s = this.step; this.log.push(e); this.dry = false; this.emit('log'); return e; }
   strokeParams(kind) {
     const hue = HUES[this.hue], sh = SHADES[this.shade];
     const pig = kind === 'water' ? [0, 0, 0] : hue.pig.map(v => v * hue.k);
@@ -1888,7 +1903,7 @@ class Studio {
     for (const e of this.log) if (e.t === 'tilt') this.tilt = e.g;
     this._restampSeals();
     this.dry = false; this.dirty = true;
-    this.emit('history', this.snaps.length);
+    this.emit('history', this.snaps.length); this.emit('log');
     return true;
   }
   _restampSeals() { this.sim.clearSeal(); for (const e of this.log) if (e.t === 'seal') this._stamp(e); }
@@ -1916,8 +1931,10 @@ class Studio {
     this.lightT = [-0.3 + u * 1.1, 0.4 - v * 1.1, 0.75];
   }
   down(ev, synthetic) {
-    if (this.mode !== 'live' || this.ptr) return;
-    if (!synthetic) { this.emit('interrupt'); this.byHand = true; }
+    if (this.mode !== 'live') return;
+    if (!synthetic) this.emit('interrupt');            // a demonstration lifts its brush, even in the middle of a stroke
+    if (this.ptr) return;
+    if (!synthetic) this.byHand = true;
     const [x, y, u, v] = this.toCells(ev.clientX, ev.clientY);
     const k = this.cellsPerCss();
     const R = this.size * k;
@@ -2053,7 +2070,8 @@ class Studio {
       t: 'text', d: {
         text: o.text, font: o.font, cell, vertical: o.vertical,
         x: Math.round(x - (o.vertical ? m.w / 2 : cell * 0.6)), y: Math.round(y + (o.vertical ? cell * 0.6 : m.h / 2)),
-        pig: hue.pig.map(v => v * hue.k), conc: sh.conc, water: 0.28 + this.moisture * 0.3, seed: (this.rng() * 2 ** 31) >>> 0,
+        // small characters are written with a small, nearly dry brush, or their strokes would drown in the halo
+        pig: hue.pig.map(v => v * hue.k), conc: sh.conc, water: (0.08 + this.moisture * 0.28) * (0.7 + Math.min(cell, 140) / 200), seed: (this.rng() * 2 ** 31) >>> 0,
       },
     });
     e._m = m;
@@ -2085,7 +2103,7 @@ class Studio {
   _keepUp(dt, now) {
     this.late = lerp(this.late, dt, 0.05);
     if (this.late < 27 || now - this.eased < 1200) return;
-    if (this.sharp > 1 && window.devicePixelRatio > 1) this.sharp = Math.max(1, this.sharp - 0.5);
+    if (this.sharp > 1 && window.devicePixelRatio > 1 && !(this.replay && this.replay.film)) this.sharp = Math.max(1, this.sharp - 0.5);
     else if (this.pace > 1) this.pace--;
     this.late = 17; this.eased = now;
   }
@@ -2141,10 +2159,11 @@ class Studio {
   }
 
   /* ---- time-lapse ---- */
-  startReplay(speed = 2, onDone) {
+  startReplay(speed = 2, onDone, film = false) {
     if (this.mode !== 'live' || !this.log.length) return false;
     this._release();
-    this.replay = { endStep: this.step, speed, onDone, startLog: this.log.length };
+    this.ease();
+    this.replay = { endStep: this.step, speed, onDone, film };
     this.mode = 'replay';
     this.sim.clear(); this.applyIdx = 0; this.step = 0; this.tilt = [0, 0]; this.blow = null; this.effects = [];
     this.hand = null; this.starts = this._strokeStarts();
@@ -3077,24 +3096,26 @@ class UI {
     return q > 1.2 ? 1.5 : q < 0.85 ? 2 / 3 : 1;
   }
   layout() {
-    const b = this.deskBox(), a = this.s.paper ? this.s.paper.aspect : this.pickAspect();
-    let w = b.w, h = w / a;
-    if (h > b.h) { h = b.h; w = h * a; }
-    const sh = $('sheet');
-    sh.style.width = Math.floor(w) + 'px'; sh.style.height = Math.floor(h) + 'px';
+    const [w, h] = this._fit(this.s.paper ? this.s.paper.aspect : this.pickAspect()), sh = $('sheet');
+    sh.style.width = w + 'px'; sh.style.height = h + 'px';
     this.s.dirty = true;
   }
+  /* The largest sheet of this shape that the desk has room for, in whole pixels. The margin outweighs the
+     rounding of a stored shape, so a sheet that is put away and laid out again keeps its size. */
+  _fit(aspect) {
+    const b = this.deskBox(), W = Math.floor(b.w), H = Math.floor(b.h), h = W / aspect;
+    return h > H + 0.2 ? [Math.floor(H * aspect + 0.2), H] : [W, Math.floor(h + 0.2)];
+  }
   newSheet(type = this.paperType, seed = (Math.random() * 2 ** 31) | 0, aspect = 0, lat = null) {
+    if (this.s.byHand && this.s.log.length) this.s.emit('leave');     // the old sheet goes into the drawer first
     this.paperType = type;
     const sh = $('sheet');
     sh.style.width = sh.style.height = '';
     this.s.paper = null;
-    const a = aspect || this.pickAspect(), b = this.deskBox();
-    let w = b.w, h = w / a;
-    if (h > b.h) { h = b.h; w = h * a; }
-    sh.style.width = Math.floor(w) + 'px'; sh.style.height = Math.floor(h) + 'px';
-    this.s.newSheet(type, seed, Math.floor(w), Math.floor(h), this.budget, lat);
-    this.s.paper.aspect = Math.floor(w) / Math.floor(h);
+    const [w, h] = this._fit(aspect || this.pickAspect());
+    sh.style.width = w + 'px'; sh.style.height = h + 'px';
+    this.s.newSheet(type, seed, w, h, this.budget, lat);
+    this.s.paper.aspect = w / h;
     this.refresh();
   }
   /* A question on a slip of paper over the sheet. */
@@ -3103,14 +3124,15 @@ class UI {
     $('bConfirmYes').onclick = () => { $('confirm').hidden = true; fn(); };
     $('confirm').hidden = false; $('bConfirmYes').focus({ preventScroll: true });
   }
-  askNewSheet(type) {
+  askNewSheet(type, then) {
     const go = () => {
       this.emitDemoStop && this.emitDemoStop();
       if (location.hash) location.hash = '';
       this.newSheet(type); this.toast(PAPERS[type].label + '已铺好');
+      if (then) then();
     };
     if (!this.s.byHand || !this.s.log.length) { go(); return; }
-    this.ask(`换一张${PAPERS[type].label}会清空当前画面。想留下这幅，先点「存图」或挂上「画廊」。`, '换纸', go);
+    this.ask(`换一张${PAPERS[type].label}，眼前这幅会收进「画廊」里的旧纸，随时可以取回。`, '换纸', go);
   }
 
   async save(name, data, okMsg) {
@@ -3143,7 +3165,7 @@ class UI {
   }
   /* Show the replay bar while `begin(onDone)` runs; onDone(true) means the sheet was replaced. */
   startReplay(label, begin, okMsg, after) {
-    $('replayLabel').textContent = label; $('replayFill').style.width = '0';
+    $('replayLabel').textContent = label; $('replayFill').style.width = '0'; $('bReplayEnd').hidden = false;
     const bar = $('replaybar'), done = cut => { bar.hidden = true; if (after) after(cut); if (!cut) this.toast(okMsg); };
     bar.hidden = !begin(done);
   }
@@ -3154,7 +3176,7 @@ class UI {
     const rec = record ? this.recorder(s.cv, ext => `墨池-延时.${ext}`, '延时视频已保存') : null;
     if (record && !rec) return;
     this.emitDemoStop && this.emitDemoStop();
-    this.startReplay(record ? '录制中' : '回放', cb => s.startReplay(record ? 2 : 3, cb), record ? '正在生成视频…' : '回放结束，可以接着画',
+    this.startReplay(record ? '录制中' : '回放', cb => s.startReplay(record ? 2 : 3, cb, record), record ? '正在生成视频…' : '回放结束，可以接着画',
       cut => { if (rec) cut ? rec.cancel() : setTimeout(rec.stop, 400); });
   }
 
@@ -3171,12 +3193,13 @@ class UI {
     $('bUndo').onclick = () => { this.emitDemoStop && this.emitDemoStop(); if (s.undo()) this.toast('已撤回一笔'); };
     $('bReplay').onclick = () => this.replay(false);
     $('bVideo').onclick = () => this.replay(true);
-    $('bReplayEnd').onclick = () => s.finishReplay();
+    $('bReplayEnd').onclick = () => { $('bReplayEnd').hidden = true; s.finishReplay(); };
     $('bSave').onclick = () => this.savePng();
     $('bNew').onclick = () => this.askNewSheet(this.paperType);
     $('bConfirmNo').onclick = () => { $('confirm').hidden = true; };
     $('bHelp').onclick = () => { $('help').hidden = !$('help').hidden; };
     $('bHelpClose').onclick = () => { $('help').hidden = true; };
+    $('bAgain').onclick = () => { $('help').hidden = true; this.again(); };
 
     cv.addEventListener('pointerdown', e => { if (e.button > 0) return; cv.setPointerCapture(e.pointerId); s.down(e); e.preventDefault(); });
     cv.addEventListener('pointermove', e => {
@@ -3494,11 +3517,22 @@ class BrushView {
  *        works with small thumbnails, and the event logs live beside it in `scrolls/<id>/works/…`,
  *        so opening a work re-grows it on the viewer's own sheet. The page's access rules let people
  *        write only under their own id.
+ * 旧纸:   every sheet painted by hand is kept in this browser, so changing the paper or closing the
+ *        page loses nothing.
  * 画卷码: the same compressed log as text or link, for anywhere the gallery is not available.
  */
 const GALLERY = { perPerson: 16, docBytes: 240000, codeBytes: 230000 };
 
+const DRAWER = { key: 'mochi-sheets', keep: 6 };                  // browser storage: a list of sheets, newest first
+const ID = /^[a-z0-9]{6,16}$/, newId = () => Array.from(crypto.getRandomValues(new Uint8Array(10)), b => (b % 36).toString(36)).join('');
 const CALM = matchMedia('(prefers-reduced-motion: reduce)');      // asked for less movement: scrolls open at once, ribbons hang still
+
+/* 今天 22:31, 昨天 09:05, 12月20日 */
+function dayOf(t) {
+  const d = new Date(t), mid = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()), days = Math.round((mid(new Date()) - mid(d)) / 864e5);
+  const time = d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+  return days < 1 ? `今天 ${time}` : days < 2 ? `昨天 ${time}` : d.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' });
+}
 
 class Hall {
   constructor(studio, ui) {
@@ -3517,7 +3551,12 @@ class Hall {
         await this.resolveNames(); this.renderGallery();
       }).catch(() => {});
     }
-    studio.on('sheet', () => { this.title = ''; this.mountOpt.title = ''; this.titled = false; });
+    this.sheetId = newId(); this.kept = []; this.loose = false; this.saving = Promise.resolve();
+    studio.on('log', () => { if (studio.byHand) { clearTimeout(this._keep); this._keep = setTimeout(() => this.keep(), 1200); } });
+    studio.on('leave', () => this.keep(true));
+    studio.on('interrupt', () => { if (location.hash) location.hash = ''; });      // painted on, it is no longer the work the address names
+    studio.on('sheet', () => { this.title = ''; this.mountOpt.title = ''; this.titled = false; this.sheetId = newId(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && this._keep) this.keep(); });
     this.bind();
   }
   open(id) {
@@ -3570,18 +3609,23 @@ class Hall {
     $('gCopy').onclick = () => this.copyCode(false);
     $('gLink').onclick = () => this.copyCode(true);
     $('gLink').hidden = this.hosted;                     // only a page with its own address can carry a painting in the link
-    $('gOpen').onclick = () => { if (this.sure($('gOpen'))) this.openCode($('gPaste').value); };
+    $('gOpen').onclick = () => this.openCode($('gPaste').value);
     $('gList').onclick = e => {
       const b = e.target.closest('button'); if (!b) return;
       const at = b.closest('[data-id]').dataset, it = this.items.find(i => i.id === at.id && i.author === at.by); if (!it) return;
-      if (b.dataset.act === 'open' && this.sure(b)) this.openWork(it, b);
-      if (b.dataset.act === 'del' && this.sure(b, '确认取下', true)) this.removeWork(it, b);
+      if (b.dataset.act === 'open') this.openWork(it, b);
+      if (b.dataset.act === 'del' && this.sure(b, '确认取下')) this.removeWork(it, b);
+    };
+    $('gOld').onclick = e => {
+      const b = e.target.closest('button'); if (!b) return;
+      const { id } = b.closest('[data-id]').dataset;
+      if (b.dataset.act === 'take') this.takeOut(id);
+      if (b.dataset.act === 'toss' && this.sure(b, '真的丢掉')) this.toss(id);
     };
     window.addEventListener('hashchange', () => this.route());
   }
-  /* Anything that would wipe a painting made by hand asks for a second click on the same button. */
-  sure(btn, ask = '再点一次，替换当前画', always = false) {
-    if (!always && !(this.s.byHand && this.s.log.length)) return true;
+  /* What cannot be taken back asks for a second click on the same button. */
+  sure(btn, ask) {
     if (btn.dataset.armed) { delete btn.dataset.armed; return true; }
     const was = btn.textContent; btn.dataset.armed = '1'; btn.textContent = ask;
     setTimeout(() => { if (btn.dataset.armed) { delete btn.dataset.armed; btn.textContent = was; } }, 3500);
@@ -3778,23 +3822,29 @@ class Hall {
     catch (e) { this.ui.toast(e.message || '画卷码无法识别'); }
   }
   /* Lay a fresh sheet of the scroll's paper and let the painting grow on it again. */
-  async play(scroll, title = '', rush = false) {
+  /* Someone's work grows at leisure; the painter's own sheet, named by its id, comes back as fast as it can. */
+  async play(scroll, title = '', own = '') {
     this.ui.emitDemoStop && this.ui.emitDemoStop();
     this.closeAll();
     await scrollFonts(scroll.log);
+    const aside = this.s.byHand && this.s.log.length ? '，刚才那幅收在旧纸里' : '，可以接着画';
     this.ui.newSheet(scroll.paper, scroll.seed, scroll.aspect, { W: scroll.W, H: scroll.H });
     this.title = title;
-    this.ui.startReplay(rush ? '正在恢复' : '展卷', cb => this.s.playScroll(scroll, cb), rush ? '你的画已恢复' : `${title ? `《${title}》` : '画卷'}已展开，可以接着画`);
-    if (rush) { this.s.byHand = true; await this.s.finishReplay(); }
+    this.ui.startReplay(own ? '正在铺回你的画' : '展卷', cb => this.s.playScroll(scroll, cb), own ? '你的画已铺回案上' : `${title ? `《${title}》` : '画卷'}已展开${aside}`);
+    if (!own) return;
+    $('bReplayEnd').hidden = true;
+    this.sheetId = own; this.s.byHand = true;
+    this.store(this.sheets().map(e => ({ ...e, desk: e.id === own })));
+    await this.s.finishReplay();
   }
   /* What a republished page needs to bring an unfinished painting back. */
   snapshot() {
     if (!this.s.byHand || !this.s.log.length) return {};
     const { head, chunks } = serializeLog(this.s);
-    return { head, cols: toB64u(packColumns(chunks)), title: this.title };
+    return { head, cols: toB64u(packColumns(chunks)), title: this.title, id: this.sheetId };
   }
   async restore(saved) {
-    try { await this.play(readScroll(saved.head, fromB64u(saved.cols)), saved.title || '', true); return true; }
+    try { await this.play(readScroll(saved.head, fromB64u(saved.cols)), saved.title || '', ID.test(saved.id) ? saved.id : newId()); return true; }
     catch { return false; }
   }
   /* Addresses: #hua-<id> opens a work on the gallery wall; a standalone page also takes a whole code. */
@@ -3803,7 +3853,7 @@ class Hall {
     if (!h) this.shown = '';
     const go = h.startsWith(CODE_TAG) ? () => this.openCode(h) : /^hua-[a-z0-9]{6,16}$/.test(h) && h.slice(4) !== this.shown ? () => this.openShared(h.slice(4)) : null;
     if (!go) return false;
-    if (!first && this.s.byHand && this.s.log.length) this.ui.ask('打开这幅画会清空当前画面。', '展卷', go); else await go();
+    if (!first && this.s.byHand && this.s.log.length) this.ui.ask('打开这幅画，眼前这幅会收进「画廊」里的旧纸。', '展卷', go); else await go();
     return true;
   }
   async openShared(id) {
@@ -3815,13 +3865,65 @@ class Hall {
     if (it) await this.openWork(it); else this.ui.toast('这幅画已不在画廊');
   }
 
+  /* ---------------- 旧纸 ---------------- */
+  /* A sheet painted by hand is put aside as its scroll code and a small picture: soon after each mark,
+     and at once when it leaves the desk. The one last left on the desk is laid out again on the next
+     visit; the others wait in the gallery dialog. Without browser storage the drawer lasts as long
+     as the page does. */
+  sheets() {
+    let L = this.kept;
+    if (!this.loose) try { L = JSON.parse(localStorage.getItem(DRAWER.key)); } catch { /* no storage here */ }
+    return (Array.isArray(L) ? L : []).filter(e => e && ID.test(e.id) && typeof e.code === 'string');
+  }
+  store(list) {
+    this.kept = list = list.slice(0, DRAWER.keep);
+    for (let n = list.length; ; n--) {                     // a full store lets the oldest go first
+      try { localStorage.setItem(DRAWER.key, JSON.stringify(list.slice(0, n))); this.loose = n < list.length; break; }
+      catch { if (!n) { this.loose = true; break; } }
+    }
+    if (!$('hallDlg').hidden) this.renderDrawer();
+  }
+  keep(leaving = false) {
+    const s = this.s, id = this.sheetId;
+    clearTimeout(this._keep); this._keep = 0;
+    if (!s.byHand) return;
+    if (!s.log.length) { this.toss(id); return; }          // every stroke was undone
+    if (s.ptr && !leaving) { this._keep = setTimeout(() => this.keep(), 600); return; }      // never in the middle of a stroke
+    const e = { id, title: this.title, paper: s.paper.type, aspect: Math.round(s.paper.aspect * 1000) / 1000, strokes: s.log.filter(x => x.t === 'stroke').length,
+      at: Date.now(), desk: !leaving, thumb: s.mode === 'live' ? this.thumb() : '' };
+    const code = encodeScroll(s);                          // has read the whole log by the time it returns
+    this.saving = this.saving.then(async () => {
+      e.code = await code;
+      const L = this.sheets(), was = L.find(x => x.id === id);
+      if (!e.thumb && was) e.thumb = was.thumb;            // half-way through a replay there is no picture to take
+      this.store([e, ...L.filter(x => x.id !== id)]);
+    }).catch(() => {});
+  }
+  toss(id) { this.store(this.sheets().filter(e => e.id !== id)); }
+  async takeOut(id) {
+    const e = this.sheets().find(x => x.id === id); if (!e) return false;
+    try { await this.play(await decodeScroll(e.code), typeof e.title === 'string' ? e.title : '', id); return true; }
+    catch { this.store(this.sheets().map(x => (x.id === id ? { ...x, desk: false } : x))); this.ui.toast('这张旧纸打不开了'); return false; }
+  }
+  /* The sheet that was on the desk when the page was last closed. */
+  async reopen() { const e = this.sheets().find(x => x.desk); return !!e && this.takeOut(e.id); }
+  renderDrawer() {
+    const L = this.readWorks('', { works: this.sheets().filter(e => e.id !== this.sheetId) });
+    $('gDrawer').hidden = !L.length;
+    $('gOldNote').textContent = this.loose ? '换下来的纸收在这里。这个浏览器不让多存，关掉页面后可能就没有了。' : `换下来的纸收在这里，留最近 ${DRAWER.keep} 张，只存在这个浏览器里。`;
+    $('gOld').innerHTML = L.map((e, i) => {
+      const what = `${dayOf(e.at)}，${e.strokes} 笔`;
+      return `<li data-id="${e.id}" style="--r:${[-1.6, 1, -0.7, 1.7, -1.1, 0.8][i % 6]}deg"><button class="loose" data-act="take" title="铺回案上" aria-label="铺回案上：${what}">${e.thumb ? `<img src="${e.thumb}" alt="" style="aspect-ratio:${e.aspect}">` : `<i style="aspect-ratio:${e.aspect}"></i>`}</button><span>${what}</span><button class="toss" data-act="toss">丢掉</button></li>`;
+    }).join('');
+  }
+
   /* ---------------- 画廊 ---------------- */
   openGallery() {
     this.open('hallDlg');
     this.wantGallery = true;
     if (this.db) this.subscribe();
     $('gTitle').placeholder = this.ownTitle() || '无题';
-    this.renderGallery();
+    this.renderGallery(); this.renderDrawer();
     $('gCode').hidden = true; $('gCodeSize').textContent = '';
     const r = this.ready = { n: this.s.log.length, code: '' };
     if (r.n) encodeScroll(this.s).then(c => { r.code = c; }, () => {});
@@ -3840,7 +3942,7 @@ class Hall {
   /* Other people's documents are only data: keep what has the right shape. */
   readWorks(author, data) {
     const L = data && Array.isArray(data.works) ? data.works.slice(0, 40) : [], num = v => (Number.isFinite(v) ? v : 0);
-    return L.filter(w => w && typeof w.id === 'string' && /^[a-z0-9]{6,16}$/.test(w.id)).map(w => ({
+    return L.filter(w => w && typeof w.id === 'string' && ID.test(w.id)).map(w => ({
       id: w.id, author, title: [...String(w.title || '无题')].slice(0, 24).join(''), paper: Object.hasOwn(PAPERS, w.paper) ? w.paper : 'sheng',
       strokes: num(w.strokes), at: num(w.at), aspect: clamp(num(w.aspect) || 1.5, 0.3, 3.5), thumb: /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(w.thumb) ? w.thumb : '',
     }));
@@ -3890,7 +3992,7 @@ class Hall {
       const code = await encodeScroll(s);
       if (code.length > GALLERY.codeBytes) throw { say: '这幅画笔数太多，画廊放不下，可以改用画卷码' };
       const snap = await own.get(), old = snap.exists && Array.isArray(snap.data().works) ? snap.data().works : [];
-      const id = Array.from(crypto.getRandomValues(new Uint8Array(10)), b => (b % 36).toString(36)).join('');
+      const id = newId();
       const title = [...($('gTitle').value.trim() || this.ownTitle() || '无题')].slice(0, 24).join('');
       const work = { id, title, paper: s.paper.type, aspect: Math.round(s.paper.aspect * 1000) / 1000, strokes: s.log.filter(e => e.t === 'stroke').length, at: Date.now(), thumb: this.thumb() };
       const body = { works: [work, ...old] };
@@ -4047,7 +4149,13 @@ class Demo {
     return A;
   }
 
+  /* Another branch: one of the seeds whose composition was looked at and liked. */
+  again() {
+    const L = [42, 7, 5, 11, 64, 77, 88, 99, 2026].filter(n => n !== this.seed);
+    return this.start(L[Math.random() * L.length | 0]);
+  }
   async start(seed = 42) {
+    this.seed = seed;
     const s = this.s;
     await Promise.all([ensureFont(FONTS.xing.css, '疏影横斜水清浅'), ensureFont(SEAL_FONT, '墨池', 900)]);
     this.saved = { tool: s.tool, hue: s.hue, shade: s.shade, size: s.size, moisture: s.moisture, tipped: s.tipped, lean: [...s.lean], textOpt: { ...s.textOpt }, sealOpt: { ...s.sealOpt } };
@@ -4161,6 +4269,7 @@ class Demo {
   demo = new Demo(studio, ui);
   const hall = new Hall(studio, ui);
   ui.emitDemoStop = () => demo.stop();
+  ui.again = () => ui.askNewSheet('sheng', () => demo.again());
   studio.on('interrupt', () => demo.stop());
   window.inkStudio = { studio, ui, demo, hall };
 
@@ -4172,10 +4281,12 @@ class Demo {
   const step = now => { demo.tick(now); studio.tick(now); ui.view.tick(now); };
   if (q.get('manual')) window.inkStep = step;           // test harness drives frames itself
   else { const frame = now => { step(now); requestAnimationFrame(frame); }; requestAnimationFrame(frame); }
-  // Open what the address names, or the painting a republish interrupted, or else the demonstration.
+  // Lay out the painting a republish interrupted, or what the address names, or the sheet last left on
+  // the desk, or else start the demonstration.
   const start = async saved => {
     if (saved && saved.head && await hall.restore(saved)) return;
     if (await hall.route(true)) return;
+    if (await hall.reopen()) return;
     if (q.get('demo') !== '0') demo.start();
   };
   const hot = window.claude && window.claude.hot;

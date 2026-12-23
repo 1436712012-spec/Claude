@@ -137,24 +137,26 @@ class UI {
     return q > 1.2 ? 1.5 : q < 0.85 ? 2 / 3 : 1;
   }
   layout() {
-    const b = this.deskBox(), a = this.s.paper ? this.s.paper.aspect : this.pickAspect();
-    let w = b.w, h = w / a;
-    if (h > b.h) { h = b.h; w = h * a; }
-    const sh = $('sheet');
-    sh.style.width = Math.floor(w) + 'px'; sh.style.height = Math.floor(h) + 'px';
+    const [w, h] = this._fit(this.s.paper ? this.s.paper.aspect : this.pickAspect()), sh = $('sheet');
+    sh.style.width = w + 'px'; sh.style.height = h + 'px';
     this.s.dirty = true;
   }
+  /* The largest sheet of this shape that the desk has room for, in whole pixels. The margin outweighs the
+     rounding of a stored shape, so a sheet that is put away and laid out again keeps its size. */
+  _fit(aspect) {
+    const b = this.deskBox(), W = Math.floor(b.w), H = Math.floor(b.h), h = W / aspect;
+    return h > H + 0.2 ? [Math.floor(H * aspect + 0.2), H] : [W, Math.floor(h + 0.2)];
+  }
   newSheet(type = this.paperType, seed = (Math.random() * 2 ** 31) | 0, aspect = 0, lat = null) {
+    if (this.s.byHand && this.s.log.length) this.s.emit('leave');     // the old sheet goes into the drawer first
     this.paperType = type;
     const sh = $('sheet');
     sh.style.width = sh.style.height = '';
     this.s.paper = null;
-    const a = aspect || this.pickAspect(), b = this.deskBox();
-    let w = b.w, h = w / a;
-    if (h > b.h) { h = b.h; w = h * a; }
-    sh.style.width = Math.floor(w) + 'px'; sh.style.height = Math.floor(h) + 'px';
-    this.s.newSheet(type, seed, Math.floor(w), Math.floor(h), this.budget, lat);
-    this.s.paper.aspect = Math.floor(w) / Math.floor(h);
+    const [w, h] = this._fit(aspect || this.pickAspect());
+    sh.style.width = w + 'px'; sh.style.height = h + 'px';
+    this.s.newSheet(type, seed, w, h, this.budget, lat);
+    this.s.paper.aspect = w / h;
     this.refresh();
   }
   /* A question on a slip of paper over the sheet. */
@@ -163,14 +165,15 @@ class UI {
     $('bConfirmYes').onclick = () => { $('confirm').hidden = true; fn(); };
     $('confirm').hidden = false; $('bConfirmYes').focus({ preventScroll: true });
   }
-  askNewSheet(type) {
+  askNewSheet(type, then) {
     const go = () => {
       this.emitDemoStop && this.emitDemoStop();
       if (location.hash) location.hash = '';
       this.newSheet(type); this.toast(PAPERS[type].label + '已铺好');
+      if (then) then();
     };
     if (!this.s.byHand || !this.s.log.length) { go(); return; }
-    this.ask(`换一张${PAPERS[type].label}会清空当前画面。想留下这幅，先点「存图」或挂上「画廊」。`, '换纸', go);
+    this.ask(`换一张${PAPERS[type].label}，眼前这幅会收进「画廊」里的旧纸，随时可以取回。`, '换纸', go);
   }
 
   async save(name, data, okMsg) {
@@ -203,7 +206,7 @@ class UI {
   }
   /* Show the replay bar while `begin(onDone)` runs; onDone(true) means the sheet was replaced. */
   startReplay(label, begin, okMsg, after) {
-    $('replayLabel').textContent = label; $('replayFill').style.width = '0';
+    $('replayLabel').textContent = label; $('replayFill').style.width = '0'; $('bReplayEnd').hidden = false;
     const bar = $('replaybar'), done = cut => { bar.hidden = true; if (after) after(cut); if (!cut) this.toast(okMsg); };
     bar.hidden = !begin(done);
   }
@@ -214,7 +217,7 @@ class UI {
     const rec = record ? this.recorder(s.cv, ext => `墨池-延时.${ext}`, '延时视频已保存') : null;
     if (record && !rec) return;
     this.emitDemoStop && this.emitDemoStop();
-    this.startReplay(record ? '录制中' : '回放', cb => s.startReplay(record ? 2 : 3, cb), record ? '正在生成视频…' : '回放结束，可以接着画',
+    this.startReplay(record ? '录制中' : '回放', cb => s.startReplay(record ? 2 : 3, cb, record), record ? '正在生成视频…' : '回放结束，可以接着画',
       cut => { if (rec) cut ? rec.cancel() : setTimeout(rec.stop, 400); });
   }
 
@@ -231,12 +234,13 @@ class UI {
     $('bUndo').onclick = () => { this.emitDemoStop && this.emitDemoStop(); if (s.undo()) this.toast('已撤回一笔'); };
     $('bReplay').onclick = () => this.replay(false);
     $('bVideo').onclick = () => this.replay(true);
-    $('bReplayEnd').onclick = () => s.finishReplay();
+    $('bReplayEnd').onclick = () => { $('bReplayEnd').hidden = true; s.finishReplay(); };
     $('bSave').onclick = () => this.savePng();
     $('bNew').onclick = () => this.askNewSheet(this.paperType);
     $('bConfirmNo').onclick = () => { $('confirm').hidden = true; };
     $('bHelp').onclick = () => { $('help').hidden = !$('help').hidden; };
     $('bHelpClose').onclick = () => { $('help').hidden = true; };
+    $('bAgain').onclick = () => { $('help').hidden = true; this.again(); };
 
     cv.addEventListener('pointerdown', e => { if (e.button > 0) return; cv.setPointerCapture(e.pointerId); s.down(e); e.preventDefault(); });
     cv.addEventListener('pointermove', e => {

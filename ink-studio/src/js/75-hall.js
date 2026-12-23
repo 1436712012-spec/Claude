@@ -6,11 +6,22 @@
  *        works with small thumbnails, and the event logs live beside it in `scrolls/<id>/works/…`,
  *        so opening a work re-grows it on the viewer's own sheet. The page's access rules let people
  *        write only under their own id.
+ * 旧纸:   every sheet painted by hand is kept in this browser, so changing the paper or closing the
+ *        page loses nothing.
  * 画卷码: the same compressed log as text or link, for anywhere the gallery is not available.
  */
 const GALLERY = { perPerson: 16, docBytes: 240000, codeBytes: 230000 };
 
+const DRAWER = { key: 'mochi-sheets', keep: 6 };                  // browser storage: a list of sheets, newest first
+const ID = /^[a-z0-9]{6,16}$/, newId = () => Array.from(crypto.getRandomValues(new Uint8Array(10)), b => (b % 36).toString(36)).join('');
 const CALM = matchMedia('(prefers-reduced-motion: reduce)');      // asked for less movement: scrolls open at once, ribbons hang still
+
+/* 今天 22:31, 昨天 09:05, 12月20日 */
+function dayOf(t) {
+  const d = new Date(t), mid = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()), days = Math.round((mid(new Date()) - mid(d)) / 864e5);
+  const time = d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+  return days < 1 ? `今天 ${time}` : days < 2 ? `昨天 ${time}` : d.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' });
+}
 
 class Hall {
   constructor(studio, ui) {
@@ -29,7 +40,12 @@ class Hall {
         await this.resolveNames(); this.renderGallery();
       }).catch(() => {});
     }
-    studio.on('sheet', () => { this.title = ''; this.mountOpt.title = ''; this.titled = false; });
+    this.sheetId = newId(); this.kept = []; this.loose = false; this.saving = Promise.resolve();
+    studio.on('log', () => { if (studio.byHand) { clearTimeout(this._keep); this._keep = setTimeout(() => this.keep(), 1200); } });
+    studio.on('leave', () => this.keep(true));
+    studio.on('interrupt', () => { if (location.hash) location.hash = ''; });      // painted on, it is no longer the work the address names
+    studio.on('sheet', () => { this.title = ''; this.mountOpt.title = ''; this.titled = false; this.sheetId = newId(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && this._keep) this.keep(); });
     this.bind();
   }
   open(id) {
@@ -82,18 +98,23 @@ class Hall {
     $('gCopy').onclick = () => this.copyCode(false);
     $('gLink').onclick = () => this.copyCode(true);
     $('gLink').hidden = this.hosted;                     // only a page with its own address can carry a painting in the link
-    $('gOpen').onclick = () => { if (this.sure($('gOpen'))) this.openCode($('gPaste').value); };
+    $('gOpen').onclick = () => this.openCode($('gPaste').value);
     $('gList').onclick = e => {
       const b = e.target.closest('button'); if (!b) return;
       const at = b.closest('[data-id]').dataset, it = this.items.find(i => i.id === at.id && i.author === at.by); if (!it) return;
-      if (b.dataset.act === 'open' && this.sure(b)) this.openWork(it, b);
-      if (b.dataset.act === 'del' && this.sure(b, '确认取下', true)) this.removeWork(it, b);
+      if (b.dataset.act === 'open') this.openWork(it, b);
+      if (b.dataset.act === 'del' && this.sure(b, '确认取下')) this.removeWork(it, b);
+    };
+    $('gOld').onclick = e => {
+      const b = e.target.closest('button'); if (!b) return;
+      const { id } = b.closest('[data-id]').dataset;
+      if (b.dataset.act === 'take') this.takeOut(id);
+      if (b.dataset.act === 'toss' && this.sure(b, '真的丢掉')) this.toss(id);
     };
     window.addEventListener('hashchange', () => this.route());
   }
-  /* Anything that would wipe a painting made by hand asks for a second click on the same button. */
-  sure(btn, ask = '再点一次，替换当前画', always = false) {
-    if (!always && !(this.s.byHand && this.s.log.length)) return true;
+  /* What cannot be taken back asks for a second click on the same button. */
+  sure(btn, ask) {
     if (btn.dataset.armed) { delete btn.dataset.armed; return true; }
     const was = btn.textContent; btn.dataset.armed = '1'; btn.textContent = ask;
     setTimeout(() => { if (btn.dataset.armed) { delete btn.dataset.armed; btn.textContent = was; } }, 3500);
@@ -290,23 +311,29 @@ class Hall {
     catch (e) { this.ui.toast(e.message || '画卷码无法识别'); }
   }
   /* Lay a fresh sheet of the scroll's paper and let the painting grow on it again. */
-  async play(scroll, title = '', rush = false) {
+  /* Someone's work grows at leisure; the painter's own sheet, named by its id, comes back as fast as it can. */
+  async play(scroll, title = '', own = '') {
     this.ui.emitDemoStop && this.ui.emitDemoStop();
     this.closeAll();
     await scrollFonts(scroll.log);
+    const aside = this.s.byHand && this.s.log.length ? '，刚才那幅收在旧纸里' : '，可以接着画';
     this.ui.newSheet(scroll.paper, scroll.seed, scroll.aspect, { W: scroll.W, H: scroll.H });
     this.title = title;
-    this.ui.startReplay(rush ? '正在恢复' : '展卷', cb => this.s.playScroll(scroll, cb), rush ? '你的画已恢复' : `${title ? `《${title}》` : '画卷'}已展开，可以接着画`);
-    if (rush) { this.s.byHand = true; await this.s.finishReplay(); }
+    this.ui.startReplay(own ? '正在铺回你的画' : '展卷', cb => this.s.playScroll(scroll, cb), own ? '你的画已铺回案上' : `${title ? `《${title}》` : '画卷'}已展开${aside}`);
+    if (!own) return;
+    $('bReplayEnd').hidden = true;
+    this.sheetId = own; this.s.byHand = true;
+    this.store(this.sheets().map(e => ({ ...e, desk: e.id === own })));
+    await this.s.finishReplay();
   }
   /* What a republished page needs to bring an unfinished painting back. */
   snapshot() {
     if (!this.s.byHand || !this.s.log.length) return {};
     const { head, chunks } = serializeLog(this.s);
-    return { head, cols: toB64u(packColumns(chunks)), title: this.title };
+    return { head, cols: toB64u(packColumns(chunks)), title: this.title, id: this.sheetId };
   }
   async restore(saved) {
-    try { await this.play(readScroll(saved.head, fromB64u(saved.cols)), saved.title || '', true); return true; }
+    try { await this.play(readScroll(saved.head, fromB64u(saved.cols)), saved.title || '', ID.test(saved.id) ? saved.id : newId()); return true; }
     catch { return false; }
   }
   /* Addresses: #hua-<id> opens a work on the gallery wall; a standalone page also takes a whole code. */
@@ -315,7 +342,7 @@ class Hall {
     if (!h) this.shown = '';
     const go = h.startsWith(CODE_TAG) ? () => this.openCode(h) : /^hua-[a-z0-9]{6,16}$/.test(h) && h.slice(4) !== this.shown ? () => this.openShared(h.slice(4)) : null;
     if (!go) return false;
-    if (!first && this.s.byHand && this.s.log.length) this.ui.ask('打开这幅画会清空当前画面。', '展卷', go); else await go();
+    if (!first && this.s.byHand && this.s.log.length) this.ui.ask('打开这幅画，眼前这幅会收进「画廊」里的旧纸。', '展卷', go); else await go();
     return true;
   }
   async openShared(id) {
@@ -327,13 +354,65 @@ class Hall {
     if (it) await this.openWork(it); else this.ui.toast('这幅画已不在画廊');
   }
 
+  /* ---------------- 旧纸 ---------------- */
+  /* A sheet painted by hand is put aside as its scroll code and a small picture: soon after each mark,
+     and at once when it leaves the desk. The one last left on the desk is laid out again on the next
+     visit; the others wait in the gallery dialog. Without browser storage the drawer lasts as long
+     as the page does. */
+  sheets() {
+    let L = this.kept;
+    if (!this.loose) try { L = JSON.parse(localStorage.getItem(DRAWER.key)); } catch { /* no storage here */ }
+    return (Array.isArray(L) ? L : []).filter(e => e && ID.test(e.id) && typeof e.code === 'string');
+  }
+  store(list) {
+    this.kept = list = list.slice(0, DRAWER.keep);
+    for (let n = list.length; ; n--) {                     // a full store lets the oldest go first
+      try { localStorage.setItem(DRAWER.key, JSON.stringify(list.slice(0, n))); this.loose = n < list.length; break; }
+      catch { if (!n) { this.loose = true; break; } }
+    }
+    if (!$('hallDlg').hidden) this.renderDrawer();
+  }
+  keep(leaving = false) {
+    const s = this.s, id = this.sheetId;
+    clearTimeout(this._keep); this._keep = 0;
+    if (!s.byHand) return;
+    if (!s.log.length) { this.toss(id); return; }          // every stroke was undone
+    if (s.ptr && !leaving) { this._keep = setTimeout(() => this.keep(), 600); return; }      // never in the middle of a stroke
+    const e = { id, title: this.title, paper: s.paper.type, aspect: Math.round(s.paper.aspect * 1000) / 1000, strokes: s.log.filter(x => x.t === 'stroke').length,
+      at: Date.now(), desk: !leaving, thumb: s.mode === 'live' ? this.thumb() : '' };
+    const code = encodeScroll(s);                          // has read the whole log by the time it returns
+    this.saving = this.saving.then(async () => {
+      e.code = await code;
+      const L = this.sheets(), was = L.find(x => x.id === id);
+      if (!e.thumb && was) e.thumb = was.thumb;            // half-way through a replay there is no picture to take
+      this.store([e, ...L.filter(x => x.id !== id)]);
+    }).catch(() => {});
+  }
+  toss(id) { this.store(this.sheets().filter(e => e.id !== id)); }
+  async takeOut(id) {
+    const e = this.sheets().find(x => x.id === id); if (!e) return false;
+    try { await this.play(await decodeScroll(e.code), typeof e.title === 'string' ? e.title : '', id); return true; }
+    catch { this.store(this.sheets().map(x => (x.id === id ? { ...x, desk: false } : x))); this.ui.toast('这张旧纸打不开了'); return false; }
+  }
+  /* The sheet that was on the desk when the page was last closed. */
+  async reopen() { const e = this.sheets().find(x => x.desk); return !!e && this.takeOut(e.id); }
+  renderDrawer() {
+    const L = this.readWorks('', { works: this.sheets().filter(e => e.id !== this.sheetId) });
+    $('gDrawer').hidden = !L.length;
+    $('gOldNote').textContent = this.loose ? '换下来的纸收在这里。这个浏览器不让多存，关掉页面后可能就没有了。' : `换下来的纸收在这里，留最近 ${DRAWER.keep} 张，只存在这个浏览器里。`;
+    $('gOld').innerHTML = L.map((e, i) => {
+      const what = `${dayOf(e.at)}，${e.strokes} 笔`;
+      return `<li data-id="${e.id}" style="--r:${[-1.6, 1, -0.7, 1.7, -1.1, 0.8][i % 6]}deg"><button class="loose" data-act="take" title="铺回案上" aria-label="铺回案上：${what}">${e.thumb ? `<img src="${e.thumb}" alt="" style="aspect-ratio:${e.aspect}">` : `<i style="aspect-ratio:${e.aspect}"></i>`}</button><span>${what}</span><button class="toss" data-act="toss">丢掉</button></li>`;
+    }).join('');
+  }
+
   /* ---------------- 画廊 ---------------- */
   openGallery() {
     this.open('hallDlg');
     this.wantGallery = true;
     if (this.db) this.subscribe();
     $('gTitle').placeholder = this.ownTitle() || '无题';
-    this.renderGallery();
+    this.renderGallery(); this.renderDrawer();
     $('gCode').hidden = true; $('gCodeSize').textContent = '';
     const r = this.ready = { n: this.s.log.length, code: '' };
     if (r.n) encodeScroll(this.s).then(c => { r.code = c; }, () => {});
@@ -352,7 +431,7 @@ class Hall {
   /* Other people's documents are only data: keep what has the right shape. */
   readWorks(author, data) {
     const L = data && Array.isArray(data.works) ? data.works.slice(0, 40) : [], num = v => (Number.isFinite(v) ? v : 0);
-    return L.filter(w => w && typeof w.id === 'string' && /^[a-z0-9]{6,16}$/.test(w.id)).map(w => ({
+    return L.filter(w => w && typeof w.id === 'string' && ID.test(w.id)).map(w => ({
       id: w.id, author, title: [...String(w.title || '无题')].slice(0, 24).join(''), paper: Object.hasOwn(PAPERS, w.paper) ? w.paper : 'sheng',
       strokes: num(w.strokes), at: num(w.at), aspect: clamp(num(w.aspect) || 1.5, 0.3, 3.5), thumb: /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(w.thumb) ? w.thumb : '',
     }));
@@ -402,7 +481,7 @@ class Hall {
       const code = await encodeScroll(s);
       if (code.length > GALLERY.codeBytes) throw { say: '这幅画笔数太多，画廊放不下，可以改用画卷码' };
       const snap = await own.get(), old = snap.exists && Array.isArray(snap.data().works) ? snap.data().works : [];
-      const id = Array.from(crypto.getRandomValues(new Uint8Array(10)), b => (b % 36).toString(36)).join('');
+      const id = newId();
       const title = [...($('gTitle').value.trim() || this.ownTitle() || '无题')].slice(0, 24).join('');
       const work = { id, title, paper: s.paper.type, aspect: Math.round(s.paper.aspect * 1000) / 1000, strokes: s.log.filter(e => e.t === 'stroke').length, at: Date.now(), thumb: this.thumb() };
       const body = { works: [work, ...old] };
