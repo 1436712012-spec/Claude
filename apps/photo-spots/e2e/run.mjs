@@ -4,6 +4,8 @@
 //   site-pan        导入一张真实照片作参考 → 现场模式 → 摄像头画面平移到位：画面对齐 + 视觉里程计锁定方向，
 //                   MediaPipe 识别真实人物，自动连拍进入复盘
 //   site-off        同一参考，摄像头画面始终偏右（在 12% 与 6% 之间摆动后停在 12%）：锁定后必须提示「向左转」约 9°，且不能连拍
+//   site-compass    手机罗盘可信（安卓）：导入的参考图没有朝向，对上轮廓之前只能提示寻找，不能指左右；
+//                   编辑精选机位在罗盘不可信（iPhone）时提示对准地标校准，校准后才指左右
 //   practice-sensor 同一参考，就地练习：CDP 注入手机姿态，镜头压低时提示抬高，调到位后连拍
 //   lifecycle       防息屏、切到后台再回来、摄像头被结束 / 画面冻结 / 被占用时的恢复
 //   record-replay   现场记录到连拍为止，从复盘页导出，在 Node 里离线回放，必须与现场逐步一致
@@ -208,6 +210,51 @@ async function siteOff(pw, base) {
     record('site-off/方向没对上时不连拍', !shot, shot ? '误触发连拍' : '未连拍');
   });
   record('site-off/无页面错误', errors.length === 0, errors.join('; ') || '无');
+}
+
+/**
+ * 直接派发方向事件：CDP 注入的事件无法选择「绝对 / 相对」，而这里要分别模拟安卓与 iPhone。
+ * 持续发送并带一点手抖，与真机一致；角度用引擎自己的换算从期望姿态得到。
+ */
+async function streamOrientation(page, type, att) {
+  const e = deviceFromAttitude(att, 0);
+  await page.evaluate(
+    ({ type, e }) => {
+      clearInterval(window.__ori);
+      window.__ori = setInterval(() => {
+        const j = () => (Math.random() - 0.5) * 0.1;
+        window.dispatchEvent(new DeviceOrientationEvent(type, { alpha: e.alpha + j(), beta: e.beta + j(), gamma: e.gamma + j(), absolute: type === 'deviceorientationabsolute' }));
+      }, 50);
+    },
+    { type, e },
+  );
+}
+
+async function siteCompass(pw, base) {
+  const errors = await withBrowser(pw, join(FIX, 'pan-swing.mjpeg'), async (page) => {
+    const imp = await importPhoto(page, base);
+    // —— 安卓：绝对朝向，正对 137°。摄像头画面与注入的朝向不同步，融合不会锁定，正好检验「没对上」的阶段 ——
+    await page.getByRole('button', { name: '到现场照着拍' }).click();
+    await streamOrientation(page, 'deviceorientationabsolute', { heading: 137, pitch: imp.pitch ?? 0, roll: 0 });
+    await page.getByRole('button', { name: '开始', exact: true }).click();
+    const tl = await watch(page, 9000, () => false);
+    await page.screenshot({ path: join(OUT, 'site-compass-imported.png') });
+    const wrong = tl.filter((s) => /向[左右]转/.test(s.text) && s.fusion !== 'locked');
+    record('site-compass/导入的参考图：对上轮廓前不凭罗盘指左右', tl.some((s) => s.text.includes('贴合参考轮廓')) && !wrong.length, fmt(tl));
+
+    // —— iPhone：只有相对朝向；编辑精选机位在现场没有轮廓可比 ——
+    await page.goto(`${base}/?t=${encodeURIComponent(NOW)}#/guide/golden-hour-bridge?mode=site`);
+    await page.reload();
+    await streamOrientation(page, 'deviceorientation', { heading: 20, pitch: 0, roll: 0 });
+    await page.getByRole('button', { name: '开始', exact: true }).click();
+    const cal = await watch(page, 9000, (s) => s.text.includes('以此为准'));
+    await page.screenshot({ path: join(OUT, 'site-compass-iphone.png') });
+    record('site-compass/iPhone 在精选机位现场：提示对准地标校准', !!cal.at(-1)?.text.includes('以此为准') && !cal.some((s) => /贴合参考轮廓|向[左右]转/.test(s.text)), fmt(cal));
+    await page.getByRole('button', { name: '以此为准' }).click();
+    const after = await watch(page, 4000, (s) => s.fusion === 'sensor-only' && !s.text.includes('以此为准'));
+    record('site-compass/校准后罗盘可信，继续引导', after.at(-1)?.fusion === 'sensor-only' && !after.at(-1).text.includes('以此为准'), fmt(after));
+  });
+  record('site-compass/无页面错误', errors.length === 0, errors.join('; ') || '无');
 }
 
 async function practiceSensor(pw, base) {
@@ -611,7 +658,7 @@ async function perfAB(pw, base) {
   writeFileSync(join(OUT, 'perf.json'), JSON.stringify(rows, null, 2));
 }
 
-const SCENARIOS = { 'sim-autopilot': simAutopilot, 'site-pan': sitePan, 'site-off': siteOff, 'practice-sensor': practiceSensor, lifecycle, 'record-replay': recordReplay, 'review-compare': reviewCompare, perf: perfAB };
+const SCENARIOS = { 'sim-autopilot': simAutopilot, 'site-pan': sitePan, 'site-off': siteOff, 'site-compass': siteCompass, 'practice-sensor': practiceSensor, lifecycle, 'record-replay': recordReplay, 'review-compare': reviewCompare, perf: perfAB };
 
 prepareFixtures();
 const pw = await loadPlaywright();

@@ -28,6 +28,17 @@ export const SUBJECT_HEIGHT_M = 1.65;
 
 export interface ShotTarget {
   heading: number;
+  /**
+   * 参考图没有朝向信息（用户导入的照片）：heading 只是占位的 0，不能与罗盘读数相减。
+   * 必须等画面与参考轮廓对上、算出「罗盘读数与参考方向的差」以后，方向才有意义。缺省表示朝向是真实的。
+   */
+  headingUnknown?: true;
+  /**
+   * 罗盘不可信、方向还没确定时，靠什么确定。缺省为比对参考轮廓。
+   * - landmark：没有轮廓可比，但知道地标方位：请用户对准地标校准罗盘（需要陀螺仪）；
+   * - photo：什么都比不了，只能由用户对照参考图判断，因此不自动连拍。
+   */
+  aimCue?: { kind: 'landmark'; name: string } | { kind: 'photo' };
   pitch: number;
   orientation: FrameOrientation;
   lens: Lens;
@@ -406,16 +417,31 @@ function collectInstructions(
   // 大幅偏离时先粗对准，再摆正，再精对准：歪着的画面里很难判断左右
   const coarse = !!aimError && (Math.abs(aimError.heading) > tol.heading * 3 || Math.abs(aimError.pitch) > tol.pitch * 3);
   if (coarse) out.push(...aim);
-  if (!aimError && !obs.practice) {
-    out.push({
-      key: 'aim-search',
-      factor: 'aim',
-      text: '慢慢转动手机，让画面贴合参考轮廓',
-      detail: obs.attitude ? '罗盘未校准：以画面比对为准' : '没有方向传感器：转动中比对画面，确认对上后锁定',
-      speech: '慢慢转动，对上参考轮廓',
-      magnitude: 0.5,
-      action: { kind: 'turn', amount: 0 },
-    });
+  // 没有轮廓可比时不能再提示「贴合参考轮廓」：用户照做也永远对不上。没有陀螺仪时地标校准也无从谈起
+  const byEye = !aimError && !obs.practice && !!target.aimCue && !(target.aimCue.kind === 'landmark' && obs.attitude);
+  if (!aimError && !obs.practice && !byEye) {
+    const landmark = target.aimCue?.kind === 'landmark' ? target.aimCue.name : null;
+    out.push(
+      landmark
+        ? {
+            key: 'aim-calibrate',
+            factor: 'aim',
+            text: `把画面中心对准${landmark}，再点下方「以此为准」`,
+            detail: '手机没有给出可靠的朝向，用地标校准一次即可',
+            speech: `对准${landmark}，点以此为准`,
+            magnitude: 0.5,
+            action: { kind: 'turn', amount: 0 },
+          }
+        : {
+            key: 'aim-search',
+            factor: 'aim',
+            text: '慢慢转动手机，让画面贴合参考轮廓',
+            detail: obs.attitude ? '罗盘未校准：以画面比对为准' : '没有方向传感器：转动中比对画面，确认对上后锁定',
+            speech: '慢慢转动，对上参考轮廓',
+            magnitude: 0.5,
+            action: { kind: 'turn', amount: 0 },
+          },
+    );
   }
   if (get('level').available && !get('level').ok) {
     const roll = obs.attitude!.roll;
@@ -511,6 +537,17 @@ function collectInstructions(
       });
     }
   }
+  // 其余能判断的都到位了，才轮到请用户确认方向
+  if (byEye)
+    out.push({
+      key: 'aim-confirm',
+      factor: 'aim',
+      text: '对照参考图确认方向，满意就按快门',
+      detail: '这里无法自动判断朝向，不会自动连拍',
+      speech: '方向请对照参考图，满意就按快门',
+      magnitude: 0,
+      action: { kind: 'hold', amount: 0 },
+    });
   return out;
 }
 

@@ -83,7 +83,8 @@ function makePlan(id: string, mode: Mode): Plan | null {
       spot,
       card,
       spec,
-      target: buildTarget(spec),
+      // 现场没有轮廓可比：罗盘不可信时（iPhone 只给相对朝向）请用户对准地标校准
+      target: mode === 'site' ? { ...buildTarget(spec), aimCue: { kind: 'landmark', name: spot.landmark.name } } : buildTarget(spec),
       refEdges,
       zoom,
       lens: spec.lens,
@@ -97,20 +98,24 @@ function makePlan(id: string, mode: Mode): Plan | null {
   if (!imp) return null;
   const analysis = { ...imp.analysis, sceneEdges: new Float32Array(imp.analysis.sceneEdges) };
   const zoom = imp.lens > 1 ? imp.lens : 1;
+  // 就地练习时背景本来就和参考图不同，比对轮廓没有意义，只在现场比对
+  const refEdges = mode === 'site' && analysis.sceneEdges.length >= 40 ? analysis.sceneEdges : null;
+  const target = targetFromReference(analysis, imp.lens === 0.5 ? 1 : imp.lens);
   return {
     title: imp.title,
     back: '#/import',
     spot: null,
     card: null,
     spec: null,
-    target: targetFromReference(analysis, imp.lens === 0.5 ? 1 : imp.lens),
-    // 就地练习时背景本来就和参考图不同，比对轮廓没有意义，只在现场比对
-    refEdges: mode === 'site' && analysis.sceneEdges.length >= 40 ? analysis.sceneEdges : null,
+    target: refEdges ? target : { ...target, aimCue: { kind: 'photo' } },
+    refEdges,
     zoom,
     lens: imp.lens,
     notes:
       mode === 'site'
-        ? ['导入的参考图没有朝向信息：慢慢左右转动手机，画面和参考轮廓对上后方向会自动锁定。']
+        ? refEdges
+          ? ['导入的参考图没有朝向信息：慢慢左右转动手机，画面和参考轮廓对上后方向会自动锁定。']
+          : ['这张参考图的背景轮廓太少，无法自动比对方向：请对照参考图取景，其他项目到位后自己按快门。']
         : ['就地练习：不比对背景，只练人物位置、大小、姿势和手机角度。到了现场再用「到现场照着拍」。'],
     lightIntent: 'any',
     stand: imp.stand,
@@ -391,7 +396,8 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
         location = new LocationWatcher();
         location.start();
         cleanups.push(() => location?.stop());
-        if (plan!.spot) side.append(calibratePanel(plan!.spot));
+        // 放在最前：iPhone 上这是确定方向的唯一途径，不能被记录面板挤出屏幕
+        if (plan!.spot) side.prepend(calibratePanel(plan!.spot));
       }
       show('正在加载人体识别模型…', 2600);
       const pc = new PoseClient(query.get('pose') === 'inline' ? { spawn: () => null } : {});
@@ -722,6 +728,7 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
     const { fused, assessment: a, instruction, events } = pipeline.step(input);
     fusionState = fused.state;
     page.dataset.fusion = fused.state;
+    page.classList.toggle('need-calib', instruction.key === 'aim-calibrate');
     lastFused = fused.attitude ? { heading: fused.attitude.heading, trusted: fused.headingTrusted } : null;
     lastA = a;
     if (recorder) {
@@ -803,7 +810,8 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
         if (sun.elevation > -4) marks.push({ az: sun.azimuth, color: COLOR.gold, label: '太阳', shape: 'sun' });
         if (a.aimError) marks.push({ az: bearingDeg(plan!.spot.center, plan!.spot.landmark.at) + (att.heading + a.aimError.heading - target.heading), color: '#ffffff', label: plan!.spot.landmark.name, shape: 'dot' });
       }
-      drawHeadingTape(tape.getContext('2d')!, tape.width, tape.height, att.heading, marks);
+      const labels = target.headingUnknown ? (fusionState === 'locked' ? 'offset' : 'none') : lastFused?.trusted ? 'compass' : 'none';
+      drawHeadingTape(tape.getContext('2d')!, tape.width, tape.height, att.heading, marks, labels);
     }
   }
 

@@ -429,7 +429,18 @@ function drawAim(ctx: CanvasRenderingContext2D, w: number, h: number, aim: { x: 
 }
 
 /** 朝向刻度带：当前朝向居中，标出目标、太阳、地标 */
-export function drawHeadingTape(ctx: CanvasRenderingContext2D, w: number, h: number, heading: number, marks: { az: number; color: string; label: string; shape: 'tri' | 'dot' | 'sun' }[]) {
+/**
+ * @param labels compass：朝向是真实的，标东南西北与度数；offset：朝向只相对参考图有意义，标与参考方向相差的度数；
+ *   none：朝向的零点是任意的（未校准的 iPhone），只画刻度，标方位会误导
+ */
+export function drawHeadingTape(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  heading: number,
+  marks: { az: number; color: string; label: string; shape: 'tri' | 'dot' | 'sun' }[],
+  labels: 'compass' | 'offset' | 'none' = 'compass',
+) {
   ctx.clearRect(0, 0, w, h);
   const span = 90;
   const px = w / span;
@@ -446,7 +457,11 @@ export function drawHeadingTape(ctx: CanvasRenderingContext2D, w: number, h: num
     ctx.moveTo(x, h - 4);
     ctx.lineTo(x, h - (major ? 14 : a % 15 === 0 ? 10 : 6));
     ctx.stroke();
-    if (major) ctx.fillText(['北', '东北', '东', '东南', '南', '西南', '西', '西北'][Math.round(norm360(a) / 45) % 8], x, h - 17);
+    if (labels === 'none') continue;
+    if (labels === 'offset') {
+      // 参考方向为 0：左右各标多少度
+      if (norm360(a) % 15 === 0) ctx.fillText(String(Math.abs(angleDiff(a, 0))), x, h - 17);
+    } else if (major) ctx.fillText(['北', '东北', '东', '东南', '南', '西南', '西', '西北'][Math.round(norm360(a) / 45) % 8], x, h - 17);
     else if (norm360(a) % 15 === 0) ctx.fillText(String(norm360(a)), x, h - 17);
   }
   for (const m of marks) {

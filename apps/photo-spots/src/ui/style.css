@@ -168,6 +168,8 @@ body[data-page='guide'] { overflow: hidden; }
 .badge[data-fusion='locked']::after { content: ' · 已对齐'; }
 /* 就地练习不比对参考轮廓，「找轮廓」只在现场和模拟里提示 */
 .guide:not(.mode-demo) .badge[data-fusion='searching']::after { content: ' · 找轮廓'; color: var(--gold); }
+/* 没有轮廓可比、要靠地标校准时 */
+.guide.need-calib .badge[data-fusion='searching']::after { content: ' · 待校准'; }
 .g-tape { width: 100%; height: 34px; display: block; background: linear-gradient(#0b0d12, #07080b); }
 .g-view { position: relative; min-height: 0; display: grid; place-items: center; overflow: hidden; background: radial-gradient(circle at 50% 40%, #151924, #000 70%); }
 .g-stage { position: relative; overflow: hidden; touch-action: none; cursor: grab; border-radius: 4px; }
@@ -235,6 +237,7 @@ body[data-page='guide'] { overflow: hidden; }
 .notes p { font-size: 12.5px; color: var(--gold); margin: 0 0 4px; }
 .calib { display: flex; align-items: center; gap: 10px; font-size: 13px; }
 .calib p { margin: 0; flex: 1; color: var(--mute); }
+.need-calib .calib .btn { background: var(--gold); box-shadow: 0 0 0 4px rgba(245, 180, 80, 0.22); }
 .sim-panel { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
 .switch { display: flex; align-items: center; gap: 8px; font-size: 13.5px; cursor: pointer; }
 .switch input { width: 18px; height: 18px; accent-color: var(--mint); }

@@ -54,7 +54,8 @@ export class GuidePipeline {
     const fused = this.fusion.update({
       now: inp.now,
       attitude: inp.attitude,
-      headingTrusted: inp.headingTrusted,
+      // 罗盘再准，参考图没有朝向时也无从比较：视为不可信，等画面对齐锁定（锁定后融合会把方向换算成相对参考图的）
+      headingTrusted: inp.headingTrusted && !this.target.headingUnknown,
       align: inp.vision?.align ?? null,
       alignCapture: inp.vision?.capture,
       aspect: inp.aspect,

@@ -159,6 +159,7 @@ export function analyzeReference(img: GrayImage, pose: Landmark[] | null, lens: 
 export function targetFromReference(r: ReferenceAnalysis, lens: Lens = 1): ShotTarget {
   return {
     heading: 0,
+    headingUnknown: true,
     pitch: r.pitch ?? 0,
     orientation: r.orientation,
     lens,
