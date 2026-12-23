@@ -31,8 +31,8 @@ def matte(rgb, z, ids, rgb2):
     """Hair, threads and antlers are finer than a pixel, and the distance picture gives half of them to the wall behind. Whatever near a living thing does not look like the clean photograph belongs to the thing."""
     h, w = z.shape; m = ids >= 30
     if not m.any(): return z, ids
-    c2 = rgb2.astype("f4"); K = np.ones((3, 3), np.uint8); lo = cv2.resize(cv2.erode(c2, K), (w, h)); hi = cv2.resize(cv2.dilate(c2, K), (w, h)); odd = ((rgb > hi * 1.12 + .010) | (rgb < lo * .88 - .010)).any(-1)
-    dist, lab = cv2.distanceTransformWithLabels((~m).astype("u1"), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL); y, x = np.nonzero(m); at = np.zeros(lab.max() + 1, "i8"); at[lab[y, x]] = y * w + x; near = at[lab]; zn = z.ravel()[near]; take = odd & ~m & (dist < .022 * w) & (z > zn * 1.02)
+    c2 = rgb2.astype("f4"); K = np.ones((5, 5), np.uint8); lo = cv2.resize(cv2.erode(c2, K), (w, h)); hi = cv2.resize(cv2.dilate(c2, K), (w, h)); odd = ((rgb > hi * 1.12 + .010) | (rgb < lo * .88 - .010)).any(-1)
+    dist, lab = cv2.distanceTransformWithLabels((~m).astype("u1"), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL); y, x = np.nonzero(m); at = np.zeros(lab.max() + 1, "i8"); at[lab[y, x]] = y * w + x; near = at[lab]; zn = z.ravel()[near]; take = odd & ~m & (dist < .022 * w) & (z > zn * 1.02); _, cc = cv2.connectedComponents((take | m).astype("u1"), connectivity=8); ok = np.zeros(cc.max() + 1, bool); ok[np.unique(cc[m])] = True; take &= ok[cc]          # a hair grows from somebody
     return np.where(take, zn, z).astype("f4"), np.where(take, ids.ravel()[near], ids).astype("u1")
 
 
@@ -135,7 +135,7 @@ class Flight:
         for n, (a, b) in enumerate(s.glow): a.use(); base.use(0); s.set(D, uT=0, uPx=(1. / w, 1. / h), uFirst=1. if n == 0 else 0.); s.q["down"].render(vertices=3); base = a.color_attachments[0]; w, h = a.size
         up = s.glow[-1][0].color_attachments[0]
         for n in range(len(s.glow) - 2, -1, -1): a, b = s.glow[n]; b.use(); up.use(0); a.color_attachments[0].use(1); s.set(U, uT=0, uB=1, uPx=(1. / up.width, 1. / up.height), uK=.92); s.q["up"].render(vertices=3); up = b.color_attachments[0]
-        i, z, _ = s.r.where(t); m_ = int(np.searchsorted(s.r.t0, t % s.r.dur, side="right") - 1); u = t % s.r.dur - s.r.t0[m_]; hit = math.exp(-u / .09) if p > 3 else 0.; g = [s.r.L[i].d.get("grade", {}), {}][0]; rush = float(np.clip((p - .8) / 9, 0, 1)); s.out.use(); src_.use(0); up.use(1); s.set(s.P["print"], uT=0, uG=1, uRush=rush, uSeed=float((t * s.r.n * 3.7) % 9.1), uFlash=.35 * hit + .15 * rush, uAsp=s.asp, uGrain=.030, uFade=1., uLift=tuple(g.get("lift", (.004, .006, .010))), uGainC=tuple(g.get("gain", (1., 1., 1.))), uRes=(float(s.W), float(s.H))); s.q["print"].render(vertices=3); s.tidy(); return np.frombuffer(s.out.read(components=3), np.uint8).reshape(s.H, s.W, 3)[::-1]
+        i, z, _ = s.r.where(t); m_ = int(np.searchsorted(s.r.t0, t % s.r.dur, side="right") - 1); u = t % s.r.dur - s.r.t0[m_]; hit = math.exp(-u / .09) if p > 3 else 0.; g = [s.r.L[i].d.get("grade", {}), {}][0]; rush = float(np.clip((p - .8) / 9, 0, 1)); s.out.use(); src_.use(0); up.use(1); s.set(s.P["print"], uT=0, uG=1, uRush=rush, uSeed=float((t * s.r.n * 3.7) % 9.1), uFlash=.35 * hit + .15 * rush, uAsp=s.asp, uGrain=.024, uFade=1., uLift=tuple(g.get("lift", (.004, .006, .010))), uGainC=tuple(g.get("gain", (1., 1., 1.))), uRes=(float(s.W), float(s.H))); s.q["print"].render(vertices=3); s.tidy(); return np.frombuffer(s.out.read(components=3), np.uint8).reshape(s.H, s.W, 3)[::-1]
 
 
 if __name__ == "__main__":

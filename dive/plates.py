@@ -53,7 +53,7 @@ if __name__ == "__main__":
             slow = next(c for c in route.CUE if c[0] == k)[1] > 2; hd = slow and i in ((2, 3, 4) if k == 15 else (2, 3)); w, h = (W0 * 2, H0 * 2) if hd else (W0, H0); have = np.load(p + ".npz") if os.path.exists(p + ".npz") else None          # where one stands and looks, the picture is four times as large
             keep = have is not None and have["rgb"].shape[1] == w
             if keep and (not gone or "z2" in have): continue
-            t1 = time.time(); n_ = arg("--spp", 24, int); s.render.resolution_x, s.render.resolution_y = w, h; s.cycles.samples = int(n_ * .66) if hd else n_ if slow else int(n_ * .85)
+            t1 = time.time(); n_ = arg("--spp", 24, int); s.render.resolution_x, s.render.resolution_y = w, h; s.cycles.samples = int(n_ * .66) if hd or slow else int(n_ * .85)          # the others are only seen in a rush
             tan = reach(L, z, st[i + 1] if i + 1 < len(st) else min(z + .3, L.T)) if z >= 0 else max(1.7778, L.d.get("aspect", 1.78)) / 2.1 * 1.06; C = L.pose(z); more = {}
             if keep: rgb, dep, hole, idx, tan = have["rgb"], have["z"], have["hole"] / 255., have["idx"], float(have["tan"]); C = have["C"]          # only the clean picture is missing
             else: rgb, dep, hole, idx = shoot(s, cam, C, tan, p, clip(z))
