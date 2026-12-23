@@ -133,41 +133,85 @@ void main(){
   oP = vec4(M, pv.a); oF = fv;
 }`;
 
-/* Brush footprint shared by both injection passes: capsule segments with bristle streaks. */
+/* Brush footprint shared by both injection passes. A segment carries the brush from one pose to
+ * the next. Each pose is a tuft lying on the paper: a round belly under the handle and a fine tip
+ * trailing at some offset, joined by their tangents into a teardrop. With the tip running behind
+ * the belly the stroke is centred (中锋); with the tip out to one side (侧锋) that edge comes out
+ * crisp and dark while the dragging belly breaks up into 飞白. Marks that are not brush strokes
+ * (drops, veins, pools) have no tip offset and reduce to round capsules. */
 const GLSL_BRUSH = GLSL_HASH + `
 #define MAXSEG 24
-uniform vec4 uSegA[MAXSEG]; uniform vec4 uSegB[MAXSEG]; uniform vec4 uSegC[MAXSEG];
+uniform vec4 uSegA[MAXSEG]; uniform vec4 uSegB[MAXSEG]; uniform vec4 uSegC[MAXSEG]; uniform vec4 uSegD[MAXSEG];
 uniform int uSegN; uniform vec4 uBox; uniform uint uSeed;
-uniform vec2 uTip; uniform float uTipAmt, uTipConc;
+uniform float uTipAmt, uTipConc;
 uniform int uMode; uniform sampler2D uMask; uniform vec4 uMaskRect; uniform vec3 uMaskP; uniform float uMaskConc;
 float bristle(float s){
-  return 0.5*vn1(s*6.5 + 11.0, uSeed) + 0.32*vn1(s*17.0 + 3.0, uSeed*7u + 1u) + 0.18*vn1(s*43.0, uSeed*13u + 5u);
+  float n = 0.5*vn1(s*6.5 + 11.0, uSeed) + 0.32*vn1(s*17.0 + 3.0, uSeed*7u + 1u) + 0.18*vn1(s*43.0, uSeed*13u + 5u);
+  return 0.5 + (n - 0.5)*1.75;             // spread the clumps, so a drying brush thins out instead of cutting off
 }
-// x: water target, y: concentration, z: dry deposit, w: coverage
+// Round cone from a belly (radius ra, at the origin) to a tip (radius rt, at ba).
+// Returns signed distance and the position along the tuft: 0 belly, 1 tip.
+vec2 tuft(vec2 p, vec2 ba, float ra, float rt){
+  float L = length(ba);
+  if(L < 0.05 || ra - rt >= L) return vec2(length(p) - ra, 0.0);
+  vec2 u = ba/L, q = vec2(abs(p.x*u.y - p.y*u.x), dot(p, u));
+  float b = (ra - rt)/L, a = sqrt(1.0 - b*b), k = dot(q, vec2(-b, a));
+  if(k < 0.0) return vec2(length(q) - ra, 0.0);
+  if(k > a*L) return vec2(length(q - vec2(0.0, L)) - rt, 1.0);
+  return vec2(dot(q, vec2(a, b)) - ra, k/(a*L));
+}
+vec2 poseAt(vec2 x, vec4 A, vec4 B, vec4 D, float t){
+  float r = max(mix(B.x, B.y, t), 0.4);
+  return tuft(x - mix(A.xy, A.zw, t), mix(D.xy, D.zw, t), r, max(r*(0.16 + 0.3*max(mix(B.z, B.w, t), 0.0)), 0.4));
+}
+// x: water target, y: concentration, z: dry deposit, w: how fully the brush's ink replaces what is there
 vec4 footprint(vec2 x, vec4 pp){
   vec4 best = vec4(0.0);
   if(uMode == 0){
     for(int k=0;k<MAXSEG;k++){
       if(k >= uSegN) break;
-      vec4 A = uSegA[k], B = uSegB[k], C = uSegC[k];
-      vec2 d = A.zw - A.xy; float L2 = dot(d,d);
-      float t = L2 > 1e-6 ? clamp(dot(x - A.xy, d)/L2, 0.0, 1.0) : 0.0;
-      vec2 off = x - (A.xy + d*t);
-      float dist = length(off);
-      float r = max(mix(B.x, B.y, t), 0.4);
-      if(dist > r + 1.0) continue;
-      float cov = 1.0 - smoothstep(r - 1.1, r + 0.5, dist);
-      vec2 nrm = L2 > 1e-6 ? vec2(-d.y, d.x)/sqrt(L2) : vec2(0.0, 1.0);
-      float s = dot(off, nrm) / r;
-      float dry = mix(B.z, B.w, t);
+      vec4 A = uSegA[k], B = uSegB[k], C = uSegC[k], D = uSegD[k];
+      // the moment this point is nearest the belly, and nearest the tip
+      vec2 dB = A.zw - A.xy, T0 = A.xy + D.xy, dT = A.zw + D.zw - T0;
+      float LB = dot(dB,dB), LT = dot(dT,dT);
+      float tt = LT > 1e-6 ? clamp(dot(x - T0, dT)/LT, 0.0, 1.0) : 1.0;
+      float tb = LB > 1e-6 ? clamp(dot(x - A.xy, dB)/LB, 0.0, 1.0) : tt;
+      // candidate moments: both ends (the tuft may swell or shrink on the way) and the closest pass
+      vec2 h0 = poseAt(x, A, B, D, 0.0), h = poseAt(x, A, B, D, 1.0);
+      float t = 1.0, ti = tb;
+      if(h0.x < h.x){ h = h0; t = 0.0; }
+      for(int i=0;i<4;i++){
+        vec2 hi = poseAt(x, A, B, D, ti);
+        if(hi.x < h.x){ h = hi; t = ti; }
+        float tn = mix(tb, tt, hi.y);
+        if(abs(tn - ti) < 0.01) break;
+        ti = tn;
+      }
+      float r = max(mix(B.x, B.y, t), 0.4), dry = mix(B.z, B.w, t);
+      if(h.x > 1.0) continue;
+      float cov = 1.0 - smoothstep(-1.1, 0.5, h.x);
+      vec2 off = x - mix(A.xy, A.zw, t), ax = mix(D.xy, D.zw, t), mv = mix(dB, dT, h.y);
+      float al = length(ax), ml = length(mv);
+      vec2 u = al > 0.05 ? ax/al : vec2(0.0);
+      vec2 m = ml > 0.02 ? mv/ml : (al > 0.05 ? u : vec2(1.0, 0.0));
+      float s = (m.x*off.y - m.y*off.x) / r;                     // which hair passes here
+      float along = al > 0.05 ? dot(off, u)/max(al, r*0.5) : 0.0;  // belly 0 .. tip 1
+      float side = abs(m.x*u.y - m.y*u.x) * smoothstep(0.35, 1.3, al/r);
+      dry = clamp(dry + side*mix(0.44, -0.14, smoothstep(-0.35, 0.75, along)), 0.0, 0.96);
+      float press = smoothstep(0.0, 0.65, -h.x/r);               // contact pressure, 0 at the rim
       float br = bristle(s) + 0.5*(pp.g - 0.5);
-      float hair = smoothstep(dry*1.1 - 0.12, dry*1.1 + 0.02, br);
-      hair *= 1.0 - dry*0.7*smoothstep(0.5, 1.0, abs(s));
+      float need = dry*(1.18 - 0.26*press);
+      float hair = smoothstep(need - 0.12, need + 0.02, br);
       float conc = mix(C.z, C.w, t);
-      if(uTipAmt > 0.0){ float tw = clamp(0.5 + 0.8*dot(off/r, uTip), 0.0, 1.0); conc = mix(conc, uTipConc, uTipAmt*tw*tw); }
+      conc = mix(conc, uTipConc, uTipAmt*smoothstep(0.05, 0.95, along));
       float wcov = cov * mix(1.0, hair, min(dry*1.4, 1.0));
-      vec4 v = vec4(mix(C.x, C.y, t) * wcov, conc, cov*hair*dry, wcov);
-      best = vec4(max(best.x, v.x), v.w > best.w ? v.y : best.y, max(best.z, v.z), max(best.w, v.w));
+      // Hairs further back pass later and lay the last of the ink. A point under the starting pose
+      // that nothing passes again already had its ink from the previous segment.
+      float lay = wcov * max(smoothstep(0.0, 0.1, t), smoothstep(-1.1, 0.5, h0.x));
+      best.y = best.x > 0.0 ? mix(best.y, conc, lay) : conc;
+      best.x = max(best.x, mix(C.x, C.y, t)*wcov + 1e-5);
+      best.z = max(best.z, cov*hair*dry);
+      best.w = max(best.w, lay);
     }
   } else {
     vec2 m = (x - uMaskRect.xy) / uMaskRect.zw;

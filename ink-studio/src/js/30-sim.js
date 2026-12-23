@@ -1,5 +1,5 @@
 /* ---------- 30 · the ink simulation on the GPU ---------- */
-const SEG_FLOATS = 12;          // p0.xy p1.xy | r0 r1 dry0 dry1 | w0 w1 c0 c1
+const SEG_FLOATS = 16;          // p0.xy p1.xy | r0 r1 dry0 dry1 | w0 w1 c0 c1 | tip offset q0.xy q1.xy
 const MAXSEG = 24;
 const SNAP_SLOTS = 7;
 
@@ -22,7 +22,7 @@ class InkSim {
       seal: new Prog(gl, FS_SEAL, VS_QUAD, 'seal'),
     };
     this.vao = gl.createVertexArray();
-    this.segBuf = { a: new Float32Array(MAXSEG * 4), b: new Float32Array(MAXSEG * 4), c: new Float32Array(MAXSEG * 4) };
+    this.segBuf = { a: new Float32Array(MAXSEG * 4), b: new Float32Array(MAXSEG * 4), c: new Float32Array(MAXSEG * 4), d: new Float32Array(MAXSEG * 4) };
     this.W = 0; this.H = 0;
   }
 
@@ -121,14 +121,14 @@ class InkSim {
   }
 
   _brushUniforms(prog, segs, n, stroke, box) {
-    const { a, b, c } = this.segBuf;
+    const { a, b, c, d } = this.segBuf;
     for (let k = 0; k < n; k++) {
       const o = k * SEG_FLOATS;
-      a.set(segs.subarray(o, o + 4), k * 4); b.set(segs.subarray(o + 4, o + 8), k * 4); c.set(segs.subarray(o + 8, o + 12), k * 4);
+      a.set(segs.subarray(o, o + 4), k * 4); b.set(segs.subarray(o + 4, o + 8), k * 4); c.set(segs.subarray(o + 8, o + 12), k * 4); d.set(segs.subarray(o + 12, o + 16), k * 4);
     }
-    prog.v4('uSegA', a).v4('uSegB', b).v4('uSegC', c).i('uSegN', n)
+    prog.v4('uSegA', a).v4('uSegB', b).v4('uSegC', c).v4('uSegD', d).i('uSegN', n)
       .f('uBox', box[0], box[1], box[2], box[3]).u('uSeed', stroke.seed)
-      .f('uTip', stroke.tipDir[0], stroke.tipDir[1]).f('uTipAmt', stroke.tipAmt).f('uTipConc', stroke.tipConc)
+      .f('uTipAmt', stroke.tipAmt).f('uTipConc', stroke.tipConc)
       .i('uMode', stroke.mask ? 1 : 0);
     if (stroke.mask) {
       const m = stroke.mask;
@@ -149,8 +149,11 @@ class InkSim {
         box = [1e9, 1e9, -1e9, -1e9];
         for (let k = 0; k < cnt; k++) {
           const o = k * SEG_FLOATS, r = Math.max(part[o + 4], part[o + 5]) + 2;
-          box[0] = Math.min(box[0], part[o] - r, part[o + 2] - r); box[1] = Math.min(box[1], part[o + 1] - r, part[o + 3] - r);
-          box[2] = Math.max(box[2], part[o] + r, part[o + 2] + r); box[3] = Math.max(box[3], part[o + 1] + r, part[o + 3] + r);
+          for (let e = 0; e < 2; e++) {               // belly and tip at both ends
+            const x = part[o + e * 2], y = part[o + e * 2 + 1], tx = x + part[o + 12 + e * 2], ty = y + part[o + 13 + e * 2];
+            box[0] = Math.min(box[0], x - r, tx - r); box[1] = Math.min(box[1], y - r, ty - r);
+            box[2] = Math.max(box[2], x + r, tx + r); box[3] = Math.max(box[3], y + r, ty + r);
+          }
         }
       }
       this._injectOnce(part, cnt, stroke, box);

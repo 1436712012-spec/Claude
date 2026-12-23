@@ -4,7 +4,6 @@
  * re-grows the painting from the same physics instead of playing back pixels.
  */
 const SUB = 3;                       // lattice steps per animation frame
-const TIP_DIR = (() => { const d = Math.hypot(-0.62, 0.78); return [-0.62 / d, 0.78 / d]; })();
 
 class Studio {
   constructor(canvas, gl, caps) {
@@ -13,6 +12,8 @@ class Studio {
     this.rng = mulberry32((Math.random() * 2 ** 31) | 0);
     this.tool = 'brush'; this.hue = 0; this.shade = 1; this.size = 10; this.moisture = 0.5;
     this.tipped = false; this.autoDip = true; this.load = 1;
+    this.lean = [...POSES.zhong]; this.penTilts = false; this.penPose = null;   // how the brush is held (screen axes)
+    this.hand = null; this.starts = [];                                         // where a replayed brush is and goes next
     this.textOpt = { text: '疏影横斜水清浅', font: 'xing', size: 34, vertical: true };
     this.sealOpt = { text: '墨池', style: 'bai', shape: 'square', size: 46 };
     this.log = []; this.applyIdx = 0; this.step = 0;
@@ -39,8 +40,11 @@ class Studio {
     this.paper = { type, seed, aspect };
     this.log = []; this.applyIdx = 0; this.step = 0; this.tilt = [0, 0]; this.blow = null;
     this.effects = []; this.snaps = []; this.load = 1; this.dry = true; this.dirty = true;
+    this.ptr = null; this.byHand = false;              // nothing here yet that a person would miss
+    if (this.replay) { const R = this.replay; this.mode = 'live'; this.replay = null; this.hand = null; if (R.onDone) R.onDone(true); }
     this.emit('sheet', this.paper); this.emit('history', this.snaps.length);
   }
+  get endStep() { return this.replay ? this.replay.endStep : this.step; }
   cellsPerCss() { return this.sim.W / this.cv.getBoundingClientRect().width; }
 
   /* ---- event log ---- */
@@ -51,7 +55,7 @@ class Studio {
     return {
       pig, mix: kind === 'water' ? 0.35 : 0.85, dryK: kind === 'water' ? 0 : 0.42,
       tipAmt: kind === 'brush' && this.tipped ? 0.85 : 0,
-      tipConc: SHADES[Math.max(0, this.shade - 2)].conc, tipDir: TIP_DIR,
+      tipConc: SHADES[Math.max(0, this.shade - 2)].conc,
       seed: (this.rng() * 2 ** 31) >>> 0,
     };
   }
@@ -61,18 +65,35 @@ class Studio {
       case 'stroke':
         if (this.mode === 'live') this._snapshot();
         sim.resetCoverage(); this.sp = e.p; break;
-      case 'segs': sim.inject(e.d, this.sp); break;
+      case 'segs':
+        sim.inject(e.d, this.sp);
+        if (this.mode === 'replay') this._follow(e);
+        break;
       case 'blow': this.blow = e.b; break;
       case 'tilt': this.tilt = e.g; break;
       case 'text': {
         const d = e.d;
         e._m ||= inscriptionMask(d.text, d.font, d.cell, d.vertical);
         sim.uploadMask(e._m.w, e._m.h, e._m.data);
-        this.effects = [{ e, s0: e.s, dur: Math.max(1, e._m.chars) * 44 }];
+        this.effects = [{ e, s0: e.s, dur: Math.max(1, e._m.chars) * 44, hand: true }];
         break;
       }
       case 'seal': this._stamp(e); break;
     }
+  }
+  /* Remember the pose a replayed segment leaves the brush in, and where its next stroke begins. */
+  _follow(e) {
+    const d = e.d, o = d.length - SEG_FLOATS, b = this.sp && this.sp.b;
+    while (this.starts.length && this.starts[0].s <= e.s) this.starts.shift();
+    this.hand = b && o >= 0 ? { x: d[o + 2], y: d[o + 3], qx: d[o + 14], qy: d[o + 15], r: d[o + 5], step: this.step, p: this.sp, b, next: this.starts[0] } : null;
+  }
+  _strokeStarts() {
+    const out = []; let k = null;
+    for (const e of this.log) {
+      if (e.t === 'stroke') k = e.p.b ? e : null;
+      else if (e.t === 'segs' && k) { out.push({ s: e.s, x: e.d[0], y: e.d[1] }); k = null; }
+    }
+    return out;
   }
   _stamp(e) {
     const d = e.d;
@@ -87,7 +108,7 @@ class Studio {
       const reveal = (this.step - fx.s0) / fx.dur * (1 + win);
       if (reveal > 1 + win) { fx.done = true; continue; }
       this.sim.inject(null, {
-        pig: d.pig, mix: 0.9, dryK: 0.42, tipAmt: 0, tipConc: 0, tipDir: TIP_DIR, seed: d.seed,
+        pig: d.pig, mix: 0.9, dryK: 0.42, tipAmt: 0, tipConc: 0, seed: d.seed,
         mask: { x: d.x, y: d.y - m.h, w: m.w, h: m.h, reveal, window: win, water: d.water, conc: d.conc },
       });
     }
@@ -134,6 +155,18 @@ class Studio {
     const r = this.cv.getBoundingClientRect();
     return [(clientX - r.left) / r.width * this.sim.W, (1 - (clientY - r.top) / r.height) * this.sim.H, (clientX - r.left) / r.width, (clientY - r.top) / r.height];
   }
+  _up(l) { return [l[0], -l[1]]; }        // screen axes → lattice axes
+  /* The handle's lean for this event: a pen that reports tilt wins over the pose dial. */
+  leanOf(ev) {
+    const t = ev.pointerType === 'pen' ? penLean(ev) : null;
+    if (t) this.penTilts = true;
+    this.penPose = ev.pointerType === 'pen' && this.penTilts ? t || [0, 0] : null;
+    if (!this.penPose && ev.shiftKey) {        // Shift lays the brush over, keeping its direction
+      const m = Math.hypot(...this.lean) || 1, f = Math.hypot(...POSES.ce) / m;
+      return m < 0.02 ? POSES.ce : [this.lean[0] * f, this.lean[1] * f];
+    }
+    return this.penPose || this.lean;
+  }
   hover(clientX, clientY) {
     const r = this.cv.getBoundingClientRect();
     const u = (clientX - r.left) / r.width - 0.5, v = (clientY - r.top) / r.height - 0.5;
@@ -141,7 +174,7 @@ class Studio {
   }
   down(ev, synthetic) {
     if (this.mode !== 'live' || this.ptr) return;
-    if (!synthetic) this.emit('interrupt');
+    if (!synthetic) { this.emit('interrupt'); this.byHand = true; }
     const [x, y, u, v] = this.toCells(ev.clientX, ev.clientY);
     const k = this.cellsPerCss();
     const R = this.size * k;
@@ -152,15 +185,17 @@ class Studio {
     if (tool === 'brush' || tool === 'water') {
       const sh = SHADES[this.shade];
       if (this.autoDip) this.load = 1;
-      this.push({ t: 'stroke', p: this.strokeParams(tool) });
+      const lean = this._up(this.leanOf(ev));
+      p.pen = ev.pointerType === 'pen';
+      this.push({ t: 'stroke', p: { ...this.strokeParams(tool), b: [R, lean[0], lean[1]] } });
       p.brush = new Brush({
         R, moisture: tool === 'water' ? 0.85 : this.moisture, pen,
         conc: tool === 'water' ? 0 : sh.conc, water: tool === 'water' ? 1.1 : sh.water, load: tool === 'water' ? 1 : this.load,
-      }, x, y, ev.pressure || 0.5, t);
+      }, x, y, ev.pressure || 0.5, t, lean);
     } else if (tool === 'blow') {
       this.push({ t: 'stroke', p: this.strokeParams('blow') });
       const r = R * 1.5, sh = SHADES[this.shade];
-      this.push({ t: 'segs', d: new Float32Array([x, y, x, y, r, r, 0, 0, 1.6, 1.6, sh.conc, sh.conc]) });
+      this.push({ t: 'segs', d: new Float32Array(blot(x, y, x, y, r, r, 0, 0, 1.6, 1.6, sh.conc, sh.conc)) });
       p.ox = x; p.oy = y;
     } else if (tool === 'splat') {
       this.push({ t: 'stroke', p: this.strokeParams('splat') });
@@ -188,14 +223,14 @@ class Studio {
       const dt = Math.max(t - p.t, 1);
       p.vx = lerp(p.vx, (x - p.x) / dt, 0.4); p.vy = lerp(p.vy, (y - p.y) / dt, 0.4);
       p.x = x; p.y = y; p.t = t; p.moved = true; p.movedFrame = true;
-      if (p.brush) p.brush.move(x, y, e.pressure || 0.5, t);
+      if (p.brush) { if (ev.pointerType === 'pen') p.brush.setLean(this._up(this.leanOf(e))); p.brush.move(x, y, e.pressure || 0.5, t); }
     }
   }
   up(ev) {
     const p = this.ptr;
     if (!p || (ev && ev.pointerId !== p.id)) return;
     if (p.brush) {
-      p.brush.end(performance.now());
+      p.brush.end();
       const d = p.brush.take();
       if (d.length) this.push({ t: 'segs', d });
       if (this.tool === 'brush') this.load = p.brush.load;
@@ -251,7 +286,7 @@ class Studio {
         else { v.a += (rng() - 0.5) * 0.45; ang = v.a; v.left--; if (v.left <= 0) v.r *= 0.55; }
         const L = stepL * (0.7 + rng() * 0.6);
         const nx = v.x + Math.cos(ang) * L, ny = v.y + Math.sin(ang) * L, nr = Math.max(0.4, v.r * (v === main ? 0.975 : 0.84));
-        out.push(v.x, v.y, nx, ny, v.r, nr, 0.1, 0.15, 0.6, 0.55, sh.conc * 1.8, sh.conc * 1.8);
+        out.push(...blot(v.x, v.y, nx, ny, v.r, nr, 0.1, 0.15, 0.6, 0.55, sh.conc * 1.8, sh.conc * 1.8));
         v.x = nx; v.y = ny; v.r = nr;
         if (v === main && rng() < 0.13 && p.veins.length < 30) {
           const side = rng() < 0.5 ? -1 : 1;
@@ -302,7 +337,7 @@ class Studio {
         this.dry = this.wet === 0 && !this.ptr && !this.effects.length && this.applyIdx >= this.log.length && !this.blow;
         this.emit('wet', this.wet);
       }
-    } else if (this.mode === 'replay') this._replayTick();
+    } else if (!this.replay.rush) this._replayTick();
     for (let i = 0; i < 3; i++) this.light[i] = lerp(this.light[i], this.lightT[i], 0.12);
     const lm = Math.abs(this.light[0] - this.lightT[0]) + Math.abs(this.light[1] - this.lightT[1]);
     if (this.dirty || lm > 0.002) { this.draw(); this.dirty = false; }
@@ -333,10 +368,10 @@ class Studio {
 
   /* ---- shared scrolls ---- */
   /* Load a decoded scroll onto the current (freshly made) sheet and let it grow as a replay. */
-  playScroll(obj, onDone) {
-    this.log = deserializeLog(obj, this.sim.W);
+  playScroll(scroll, onDone) {
+    this.log = fitLog(scroll, this.sim.W);
     this.applyIdx = 0;
-    this.step = Math.max(obj.end, this.log.length ? this.log[this.log.length - 1].s + 1 : 0);
+    this.step = Math.max(scroll.end, this.log.length ? this.log[this.log.length - 1].s + 1 : 0);
     return this.startReplay(3, onDone);
   }
 
@@ -347,31 +382,40 @@ class Studio {
     this.replay = { endStep: this.step, speed, onDone, startLog: this.log.length };
     this.mode = 'replay';
     this.sim.clear(); this.applyIdx = 0; this.step = 0; this.tilt = [0, 0]; this.blow = null; this.effects = [];
+    this.hand = null; this.starts = this._strokeStarts();
     this.dirty = true;
     return true;
   }
-  _replayTick() {
+  /* Run up to n steps of the replay, jumping over the time the paper lay dry. True when it is over. */
+  _replaySteps(n) {
     const R = this.replay;
-    const wet = this.sim.wetFraction();
-    if (wet === 0 && !this.effects.length) {
-      if (this.applyIdx < this.log.length) this.step = Math.max(this.step, this.log[this.applyIdx].s);
-      else this.step = R.endStep;
-    }
-    const n = Math.min(R.speed * SUB, Math.max(0, R.endStep - this.step));
-    this.advance(n);
+    if (this.sim.wetFraction() === 0 && !this.effects.length)
+      this.step = this.applyIdx < this.log.length ? Math.max(this.step, this.log[this.applyIdx].s) : R.endStep;
+    this.advance(Math.min(n, Math.max(this.applyIdx < this.log.length ? 1 : 0, R.endStep - this.step)));
     this.emit('replay', Math.min(1, this.step / Math.max(1, R.endStep)));
-    if (this.step >= R.endStep && this.applyIdx >= this.log.length) this._finishReplay();
+    return this.step >= R.endStep && this.applyIdx >= this.log.length;
   }
-  /* Skip to the end: simulate the remainder without drawing every frame. */
-  finishReplayFast() {
-    if (this.mode !== 'replay') return;
+  _replayTick() { if (this._replaySteps(this.replay.speed * SUB)) this._finishReplay(); }
+  /* Skip to the end: run the remaining physics in slices sized to leave the page responsive.
+     Resolves when the sheet is live again. */
+  finishReplay() {
     const R = this.replay;
-    while (this.applyIdx < this.log.length || this.step < R.endStep) this.advance(Math.min(240, Math.max(1, R.endStep - this.step)));
-    this._finishReplay();
+    if (!R) return Promise.resolve();
+    return R.rush ||= (async () => {
+      for (let n = 48, over = false; !over;) {
+        await new Promise(r => setTimeout(r));
+        if (this.replay !== R) return;                   // the sheet was changed meanwhile
+        const t = performance.now();
+        over = this._replaySteps(n);
+        this.sim.wetFraction();                          // reading back waits for the graphics card
+        n = clamp(Math.round(n * clamp(45 / (performance.now() - t + 1), 0.5, 2)), 12, 600);
+      }
+      this._finishReplay();
+    })();
   }
   _finishReplay() {
     const R = this.replay;
-    this.mode = 'live'; this.replay = null;
+    this.mode = 'live'; this.replay = null; this.hand = null;
     this.dry = false; this.dirty = true;
     this.emit('replay', 1);
     if (R.onDone) R.onDone();

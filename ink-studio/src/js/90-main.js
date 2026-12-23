@@ -6,7 +6,7 @@
   const caps = { floatLinear: !!gl.getExtension('OES_texture_float_linear') };
   const q = new URLSearchParams(location.search);
   const coarse = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900;
-  const budget = q.get('q') === 'low' ? 160000 : coarse ? 300000 : 620000;
+  const budget = q.get('q') === 'low' ? 160000 : +q.get('q') || (coarse ? 300000 : 620000);   // lattice cells
 
   let studio, ui, demo;
   try {
@@ -29,11 +29,16 @@
 
   cv.addEventListener('webglcontextlost', e => { e.preventDefault(); ui.toast('显卡上下文丢失，请刷新页面'); });
 
-  const step = now => { demo.tick(now); studio.tick(now); };
+  const step = now => { demo.tick(now); studio.tick(now); ui.view.tick(now); };
   if (q.get('manual')) window.inkStep = step;           // test harness drives frames itself
   else { const frame = now => { step(now); requestAnimationFrame(frame); }; requestAnimationFrame(frame); }
-  // a scroll code in the address (standalone page) opens that painting instead of the demo
-  const code = decodeURIComponent(location.hash.slice(1));
-  if (code.startsWith(CODE_TAG)) hall.openCode(code);
-  else if (q.get('demo') !== '0') demo.start();
+  // Open what the address names, or the painting a republish interrupted, or else the demonstration.
+  const start = async saved => {
+    if (saved && saved.head && await hall.restore(saved)) return;
+    if (await hall.route(true)) return;
+    if (q.get('demo') !== '0') demo.start();
+  };
+  const hot = window.claude && window.claude.hot;
+  if (hot && hot.snapshot) hot.snapshot(() => hall.snapshot());
+  if (hot && hot.ready) hot.ready(start); else start(hot && hot.data);
 })();

@@ -1,6 +1,6 @@
 /* ---------- 70 · interface ---------- */
 const TOOLS = [
-  { id: 'brush', g: '笔', name: '毛笔', hint: '拖动书写：慢则笔压重、墨饱；快则笔压轻、飞白出锋。按住不动，墨会持续洇开。' },
+  { id: 'brush', g: '笔', name: '毛笔', hint: '拖动书写：慢则笔压重、墨饱，快则飞白出锋。按 S 把笔杆放倒成侧锋：笔尖一侧利落，笔肚一侧飞白。' },
   { id: 'water', g: '水', name: '清水', hint: '清水笔：润湿纸面，冲开未干的墨，形成水渍与回流。' },
   { id: 'blow', g: '吹', name: '吹墨', hint: '按下滴墨成池，向外拖动即吹散；墨沿纤维分叉，吹墨梅枝即由此来。' },
   { id: 'splat', g: '弹', name: '弹墨', hint: '快速甩动弹出墨点；点按落下一簇。' },
@@ -19,6 +19,7 @@ class UI {
   constructor(studio, budget) {
     this.s = studio; this.budget = budget;
     this.paperType = 'sheng';
+    this.view = new BrushView(studio);
     this.downloads = null;
     if (window.claude && window.claude.use) window.claude.use('downloads').then(d => { this.downloads = d; }).catch(() => {});
     this.build();
@@ -52,6 +53,7 @@ class UI {
     $('moist').value = Math.round(s.moisture * 100);
     $('moistOut').textContent = s.moisture < 0.25 ? '干' : s.moisture < 0.6 ? '中' : s.moisture < 0.85 ? '润' : '湿';
     $('tTip').setAttribute('aria-pressed', s.tipped); $('tDip').setAttribute('aria-pressed', s.autoDip);
+    this.drawPose();
     const t = TOOLS.find(t => t.id === s.tool);
     $('hint').textContent = t.hint;
     this.panel();
@@ -96,6 +98,29 @@ class UI {
       fn(b.dataset.v);
     };
   }
+  /* The pose dial: the brush seen from straight above. The bar is the handle, leaning outwards;
+     the dark drop at the centre is the tuft on the paper, its tip pointing the other way. */
+  drawPose() {
+    const s = this.s, c = $('pose'), g = c.getContext('2d'), l = s.penPose || s.lean, S = c.width, R = S / 2;
+    const m = Math.hypot(l[0], l[1]), a = Math.atan2(l[1], l[0]), k = sideness(l), reach = m / LEAN_MAX * R * 0.8;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, S, S); g.translate(R, R); g.rotate(a);
+    const L = R * (0.3 + 0.3 * k), rb = R * (0.2 - 0.03 * k);
+    g.fillStyle = '#e8e2d8'; g.beginPath();                          // tuft on the paper
+    g.moveTo(-L, 0); g.quadraticCurveTo(-rb * 0.6, -rb * 1.05, 0, -rb); g.arc(0, 0, rb, -Math.PI / 2, Math.PI / 2); g.quadraticCurveTo(-rb * 0.6, rb * 1.05, -L, 0); g.fill();
+    const w = R * 0.075;                                             // handle
+    const gr = g.createLinearGradient(0, -w, 0, w); gr.addColorStop(0, '#f0dcaa'); gr.addColorStop(0.5, '#c0965c'); gr.addColorStop(1, '#6b4522');
+    g.fillStyle = gr; g.fillRect(0, -w, reach, w * 2);
+    g.fillStyle = k > 0.5 ? '#cf4b3c' : '#f0dcaa'; g.beginPath(); g.arc(reach, 0, R * 0.13, 0, TAU); g.fill();
+    const name = k < 0.12 ? '中锋' : k < 0.7 ? '偏锋' : '侧锋';
+    if ($('tPose').textContent !== name) $('tPose').textContent = name;
+    c.setAttribute('aria-valuetext', `${name}，笔杆倾斜约 ${Math.round(Math.asin(Math.min(1, m)) * 180 / Math.PI)} 度`);
+  }
+  setPose(x, y) {
+    const m = Math.hypot(x, y), f = m > LEAN_MAX ? LEAN_MAX / m : 1;
+    this.s.lean = [x * f, y * f]; this.drawPose();
+  }
+  togglePose() { this.setPose(...(sideness(this.s.lean) > 0.5 ? POSES.zhong : POSES.ce)); }
+  toggleBrush() { this.view.on = !this.view.on; $('tShow').setAttribute('aria-pressed', this.view.on); }
   toast(msg) {
     const t = $('toast'); t.textContent = msg; t.classList.add('on');
     clearTimeout(this._tt); this._tt = setTimeout(() => t.classList.remove('on'), 2200);
@@ -132,12 +157,20 @@ class UI {
     this.s.paper.aspect = Math.floor(w) / Math.floor(h);
     this.refresh();
   }
+  /* A question on a slip of paper over the sheet. */
+  ask(text, yes, fn) {
+    $('confirmText').textContent = text; $('bConfirmYes').textContent = yes;
+    $('bConfirmYes').onclick = () => { $('confirm').hidden = true; fn(); };
+    $('confirm').hidden = false; $('bConfirmYes').focus({ preventScroll: true });
+  }
   askNewSheet(type) {
-    if (this.s.mode !== 'live') this.s.finishReplayFast();
-    if (!this.s.log.length) { this.newSheet(type); this.toast(PAPERS[type].label + '已铺好'); return; }
-    this._pending = type;
-    $('confirmText').textContent = `换一张${PAPERS[type].label}会清空当前画面。想留下这幅，先点「存图」。`;
-    $('confirm').hidden = false;
+    const go = () => {
+      this.emitDemoStop && this.emitDemoStop();
+      if (location.hash) location.hash = '';
+      this.newSheet(type); this.toast(PAPERS[type].label + '已铺好');
+    };
+    if (!this.s.byHand || !this.s.log.length) { go(); return; }
+    this.ask(`换一张${PAPERS[type].label}会清空当前画面。想留下这幅，先点「存图」或挂上「画廊」。`, '换纸', go);
   }
 
   async save(name, data, okMsg) {
@@ -156,30 +189,33 @@ class UI {
     this.s.draw();
     this.s.cv.toBlob(b => b && this.save(`墨池-${PAPERS[this.paperType].label}.png`, b, '画已保存'), 'image/png');
   }
+  /* Record a canvas from now until stop(); the file is offered for saving, unless cancelled. */
+  recorder(canvas, name, okMsg) {
+    const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'].find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m));
+    if (!mime || !canvas.captureStream) { this.toast('这个浏览器不支持录制画布视频'); return null; }
+    const rec = new MediaRecorder(canvas.captureStream(30), { mimeType: mime, videoBitsPerSecond: 8e6 }), chunks = [];
+    let keep = true;
+    rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+    rec.onstop = () => { rec.stream.getTracks().forEach(t => t.stop()); if (keep && chunks.length) this.save(name(mime.includes('mp4') ? 'mp4' : 'webm'), new Blob(chunks, { type: mime.split(';')[0] }), okMsg); };
+    rec.start(250);
+    const stop = () => { if (rec.state !== 'inactive') rec.stop(); };
+    return { stop, cancel: () => { keep = false; stop(); } };
+  }
+  /* Show the replay bar while `begin(onDone)` runs; onDone(true) means the sheet was replaced. */
+  startReplay(label, begin, okMsg, after) {
+    $('replayLabel').textContent = label; $('replayFill').style.width = '0';
+    const bar = $('replaybar'), done = cut => { bar.hidden = true; if (after) after(cut); if (!cut) this.toast(okMsg); };
+    bar.hidden = !begin(done);
+  }
   replay(record) {
     const s = this.s;
     if (s.mode !== 'live') return;
     if (!s.log.length) { this.toast('纸上还没有落墨'); return; }
-    let rec = null, chunks = [];
-    if (record) {
-      const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'].find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m));
-      if (!mime || !s.cv.captureStream) { this.toast('这个浏览器不支持录制画布视频'); return; }
-      rec = new MediaRecorder(s.cv.captureStream(30), { mimeType: mime, videoBitsPerSecond: 8e6 });
-      rec.ondataavailable = e => e.data.size && chunks.push(e.data);
-      rec.onstop = () => {
-        const ext = mime.includes('mp4') ? 'mp4' : 'webm';
-        this.save(`墨池-延时.${ext}`, new Blob(chunks, { type: mime }), '延时视频已保存');
-      };
-    }
+    const rec = record ? this.recorder(s.cv, ext => `墨池-延时.${ext}`, '延时视频已保存') : null;
+    if (record && !rec) return;
     this.emitDemoStop && this.emitDemoStop();
-    s.startReplay(record ? 2 : 3, () => {
-      $('replaybar').hidden = true;
-      if (rec) setTimeout(() => rec.stop(), 400);
-      this.toast(record ? '正在生成视频…' : '回放结束，可以接着画');
-    });
-    if (rec) rec.start(250);
-    $('replayLabel').textContent = record ? '录制中' : '回放';
-    $('replaybar').hidden = false;
+    this.startReplay(record ? '录制中' : '回放', cb => s.startReplay(record ? 2 : 3, cb), record ? '正在生成视频…' : '回放结束，可以接着画',
+      cut => { if (rec) cut ? rec.cancel() : setTimeout(rec.stop, 400); });
   }
 
   bind() {
@@ -195,24 +231,42 @@ class UI {
     $('bUndo').onclick = () => { this.emitDemoStop && this.emitDemoStop(); if (s.undo()) this.toast('已撤回一笔'); };
     $('bReplay').onclick = () => this.replay(false);
     $('bVideo').onclick = () => this.replay(true);
-    $('bReplayEnd').onclick = () => s.finishReplayFast();
+    $('bReplayEnd').onclick = () => s.finishReplay();
     $('bSave').onclick = () => this.savePng();
     $('bNew').onclick = () => this.askNewSheet(this.paperType);
-    $('bConfirmYes').onclick = () => { $('confirm').hidden = true; this.emitDemoStop && this.emitDemoStop(); this.newSheet(this._pending); };
     $('bConfirmNo').onclick = () => { $('confirm').hidden = true; };
     $('bHelp').onclick = () => { $('help').hidden = !$('help').hidden; };
     $('bHelpClose').onclick = () => { $('help').hidden = true; };
 
     cv.addEventListener('pointerdown', e => { if (e.button > 0) return; cv.setPointerCapture(e.pointerId); s.down(e); e.preventDefault(); });
-    cv.addEventListener('pointermove', e => { s.hover(e.clientX, e.clientY); s.move(e); });
+    cv.addEventListener('pointermove', e => {
+      s.hover(e.clientX, e.clientY); s.move(e);
+      if (e.pointerType === 'mouse') { this.view.over = { x: e.clientX, y: e.clientY }; if (s.penPose) { s.penPose = null; this.drawPose(); } }
+      else if (e.pointerType === 'pen') { s.leanOf(e); if (s.penPose) this.drawPose(); }
+    });
     const end = e => s.up(e);
     cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+    cv.addEventListener('pointerleave', () => { this.view.over = null; });
 
     s.on('history', n => { $('bUndo').disabled = !n; });
     s.on('load', v => this.setLoad(v));
     s.on('toast', m => this.toast(m));
     s.on('wet', w => { $('wetOut').textContent = w > 0 ? `湿润 ${Math.max(1, Math.round(w * 100))}%` : '纸面已干'; $('stepOut').textContent = `第 ${s.step} 步`; });
     s.on('replay', f => { $('replayFill').style.width = (f * 100).toFixed(1) + '%'; });
+
+    // pose dial: drag to lean the handle, double-click to stand it up again
+    const pose = $('pose');
+    const poseAt = e => { const r = pose.getBoundingClientRect(); this.setPose((e.clientX - r.left - r.width / 2) / (r.width * 0.4) * LEAN_MAX, (e.clientY - r.top - r.height / 2) / (r.height * 0.4) * LEAN_MAX); };
+    pose.addEventListener('pointerdown', e => { pose.setPointerCapture(e.pointerId); poseAt(e); });
+    pose.addEventListener('pointermove', e => { if (pose.hasPointerCapture(e.pointerId)) poseAt(e); });
+    pose.addEventListener('dblclick', () => this.setPose(...POSES.zhong));
+    pose.addEventListener('keydown', e => {
+      const d = { ArrowLeft: [-0.08, 0], ArrowRight: [0.08, 0], ArrowUp: [0, -0.08], ArrowDown: [0, 0.08] }[e.key];
+      if (!d) return;
+      e.preventDefault(); e.stopPropagation(); this.setPose(s.lean[0] + d[0], s.lean[1] + d[1]);
+    });
+    $('tPose').onclick = () => this.togglePose();
+    $('tShow').onclick = () => this.toggleBrush();
 
     // tilt dial: drag to tilt, double-click to level
     const dial = $('dial'), knob = $('knob');
@@ -242,6 +296,8 @@ class UI {
       if (si >= 0) { s.shade = si; s.load = 1; this.refresh(); }
       if (k === '[') { s.size = Math.max(2, s.size - 2); this.refresh(); }
       if (k === ']') { s.size = Math.min(60, s.size + 2); this.refresh(); }
+      if (k.toLowerCase() === 's') this.togglePose();
+      if (k.toLowerCase() === 'b') this.toggleBrush();
       if (k.toLowerCase() === 'p') this.replay(false);
       if (k.toLowerCase() === 'n') this.askNewSheet(this.paperType);
       if (k === 'Escape') { $('help').hidden = true; $('confirm').hidden = true; }

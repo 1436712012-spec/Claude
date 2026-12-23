@@ -101,7 +101,8 @@ function drawSealPreview(cv, seal, color = '#b8342a') {
   g.putImageData(id, 0, 0);
 }
 
-/* Inscription mask at lattice resolution: R = glyph coverage, G = writing order (0..1). */
+/* Inscription mask at lattice resolution: R = glyph coverage, G = writing order (0..1).
+   `hand` traces the middle of whatever is being written, in cells from the top left corner. */
 function inscriptionMask(text, fontKey, cell, vertical) {
   const chars = [...text.replace(/\s/g, '')].slice(0, 24);
   const n = Math.max(chars.length, 1);
@@ -129,10 +130,17 @@ function inscriptionMask(text, fontKey, cell, vertical) {
     g.fillText(ch, vertical ? w / 2 : cell * 0.6 + i * step, vertical ? cell * 0.6 + i * step : h / 2);
   });
   const d = g.getImageData(0, 0, w, h).data;
+  const bins = n * 14, acc = new Float64Array(bins * 3);
+  for (let k = 0; k < w * h; k++) if (order[k] <= 1 && d[k * 4 + 3] > 90) {
+    const b = Math.min(bins - 1, order[k] * bins | 0) * 3;
+    acc[b] += k % w; acc[b + 1] += Math.floor(k / w); acc[b + 2]++;
+  }
+  const hand = [];
+  for (let b = 0; b < bins; b++) if (acc[b * 3 + 2]) hand.push([acc[b * 3] / acc[b * 3 + 2], acc[b * 3 + 1] / acc[b * 3 + 2]]);
   const out = new Uint8Array(w * h * 4);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const k = y * w + x, o = ((h - 1 - y) * w + x) * 4;
     out[o] = d[k * 4 + 3]; out[o + 1] = order[k] > 1 ? 255 : order[k] * 255; out[o + 3] = 255;
   }
-  return { w, h, data: out, chars: n };
+  return { w, h, data: out, chars: n, hand };
 }

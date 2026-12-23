@@ -47,11 +47,14 @@
           <dt>1–6</dt><dd>毛笔 · 清水 · 吹墨 · 弹墨 · 题字 · 印章</dd>
           <dt>Q W E R T</dt><dd>墨分五色：焦 浓 重 淡 清</dd>
           <dt>[ ]</dt><dd>笔径缩放</dd>
+          <dt>S</dt><dd>中锋与侧锋切换；按住 Shift 画是临时侧锋</dd>
+          <dt>B</dt><dd>显示或收起随动的毛笔</dd>
           <dt>方向键</dt><dd>按住倾斜纸面，未干的墨顺势流下</dd>
           <dt>Ctrl+Z</dt><dd>撤销上一笔</dd>
           <dt>P</dt><dd>回放（延时重演整幅画）</dd>
         </dl>
-        <p>运笔慢则笔压重、墨饱；运笔快则笔压轻、出现飞白与出锋。笔肚含墨会随行笔耗尽，关掉「自动蘸墨」可连写数笔见墨色由浓到枯。开启「笔尖蘸浓」后，笔的一侧更浓，适合撇叶、花瓣。</p>
+        <p>运笔慢则笔压重、墨饱；运笔快则笔压轻、出现飞白与出锋。笔肚含墨会随行笔耗尽，关掉「自动蘸墨」可连写数笔见墨色由浓到枯。</p>
+        <p>笔尖被纸拖在笔肚后面：笔杆直立是中锋，两边圆满；笔杆放倒是侧锋，笔尖一侧利落，笔肚一侧飞白。拖动「执笔」圆盘可以改变倾倒的方向；支持倾角的压感笔直接读取笔杆姿态。开启「笔尖蘸浓」再用侧锋，一笔就有深浅，适合花瓣、山石和荷叶。</p>
         <p class="fine">纸面是一张实时流体网格：水按格子玻尔兹曼方法流动，干湿边界被纸纤维钉住，墨随水迁移、蒸发时积在边缘，干后定在纤维里。</p>
         <div class="row"><button id="bHelpClose" class="act act-strong">知道了</button></div>
       </div>
@@ -69,9 +72,18 @@
       <label for="moist"><span>水分</span><input type="range" id="moist" min="0" max="100" step="1" value="50"><output id="moistOut">中</output></label>
     </div>
     <div class="toggles">
-      <button id="tTip" class="chip" aria-pressed="false" title="笔尖蘸浓墨：笔锋一侧更浓">笔尖蘸浓</button>
-      <button id="tDip" class="chip" aria-pressed="true" title="每一笔重新蘸墨">自动蘸墨</button>
+      <div class="chips">
+        <button id="tTip" class="chip" aria-pressed="false" title="笔肚蘸淡、笔尖蘸浓：中锋是深芯淡边，侧锋是一侧深一侧淡">笔尖蘸浓</button>
+        <button id="tDip" class="chip" aria-pressed="true" title="每一笔重新蘸墨">自动蘸墨</button>
+      </div>
       <div class="meter" title="笔中含墨量" aria-label="笔中含墨量"><i id="loadFill"></i></div>
+    </div>
+    <div class="pose">
+      <canvas class="dial" id="pose" width="88" height="88" role="slider" tabindex="0" aria-label="执笔：拖动改变笔杆倾倒的方向与角度，双击复位" aria-valuetext="中锋"></canvas>
+      <div class="chips">
+        <button id="tPose" class="chip" title="中锋与侧锋切换 (S)">中锋</button>
+        <button id="tShow" class="chip" aria-pressed="true" title="显示随动的毛笔 (B)">显笔</button>
+      </div>
     </div>
     <div class="tilt">
       <div class="dial" id="dial" role="slider" tabindex="0" aria-label="倾纸：拖动让未干的墨顺势流动，双击复位" aria-valuetext="平放"><i id="knob"></i></div>
@@ -80,32 +92,33 @@
     <div class="status" id="status"><span id="wetOut">纸面已干</span><span id="stepOut"></span></div>
   </footer>
 </div>
+<canvas id="brushCv" aria-hidden="true"></canvas>
 <div class="modal" id="mountDlg" hidden role="dialog" aria-modal="true" aria-labelledby="mHead">
   <div class="modal-card mount">
     <div class="mstage" id="mStage"><canvas id="mCanvas" aria-label="装裱预览"></canvas></div>
     <aside class="mside">
-      <h2 id="mHead">装裱阁</h2>
-      <p class="fine">绫纹、惊燕、轴头皆按程序织造车旋；保存时画心保持原分辨率。</p>
-      <label>形制<div class="seg" id="mFormat"></div></label>
-      <label>绫色<div class="seg swatches" id="mSilk"></div></label>
-      <label>轴头<div class="seg" id="mKnob"></div></label>
-      <label id="mTitleRow" for="mTitle">引首题名<input type="text" id="mTitle" maxlength="6" placeholder="墨池清韵"></label>
-      <div class="row"><button class="act" id="mReplay">重新展卷</button><button class="act act-strong" id="mSave">保存装裱图</button></div>
-      <button class="act close" data-close="mountDlg" aria-label="关闭">关闭</button>
+      <header><h2 id="mHead">装裱阁</h2><button class="act" data-close="mountDlg">关闭</button></header>
+      <p class="fine" id="mNote"></p>
+      <div class="field"><span>形制</span><div class="seg" id="mFormat"></div></div>
+      <div class="field" id="mPoemRow"><span>诗堂</span><div class="seg" id="mPoem"></div></div>
+      <div class="field"><span>绫色</span><div class="seg swatches" id="mSilk"></div></div>
+      <div class="field"><span>轴头</span><div class="seg" id="mKnob"></div></div>
+      <div class="field" id="mFontRow"><span>书体</span><div class="seg brushy" id="mFont"></div></div>
+      <label class="field" id="mTitleRow" for="mTitle"><span id="mTitleName">题名</span><input type="text" id="mTitle" maxlength="8" placeholder="墨池清韵"></label>
+      <div class="row"><button class="act" id="mReplay">重新展卷</button><button class="act" id="mFilm" title="录下展卷过程，存成短片">录展卷</button><button class="act act-strong" id="mSave">保存装裱图</button></div>
     </aside>
   </div>
 </div>
 <div class="modal" id="hallDlg" hidden role="dialog" aria-modal="true" aria-labelledby="gHead">
   <div class="modal-card hall">
     <header><h2 id="gHead">墨池画廊</h2><button class="act" data-close="hallDlg">关闭</button></header>
-    <p class="fine">挂上墙的不是图片，而是一幅画的全部笔迹：别人展卷时，同一套流体在他的纸上从第一笔重新生长。</p>
-    <div class="row hangrow" id="gHangRow" hidden><input type="text" id="gTitle" maxlength="24" placeholder="题名（可留空）"><button class="act act-strong" id="gHang">挂上画廊</button></div>
+    <div class="row hangrow" id="gHangRow" hidden><input type="text" id="gTitle" maxlength="24" placeholder="无题" aria-label="画的题名"><button class="act act-strong" id="gHang">挂上画廊</button></div>
     <p class="gnote" id="gNote"></p>
     <ul class="glist" id="gList"></ul>
     <section class="codes">
       <h3>画卷码</h3>
-      <p class="fine">把当前画作压成一段文字，贴给任何人；对方粘贴后即可展卷重演。</p>
-      <div class="row"><button class="act" id="gCopy">生成并复制画卷码</button><span class="fine" id="gCodeSize"></span></div>
+      <p class="fine">整幅画压成一段文字：里面是每一笔的动作，不是图片。对方粘贴后，画会在他的纸上重新长出来。</p>
+      <div class="row"><button class="act" id="gCopy">复制画卷码</button><button class="act" id="gLink">复制画卷链接</button><span class="fine" id="gCodeSize"></span></div>
       <textarea id="gCode" readonly hidden rows="3" aria-label="当前画作的画卷码"></textarea>
       <div class="row"><input type="text" id="gPaste" placeholder="粘贴画卷码 MOCHI1.…" aria-label="粘贴画卷码"><button class="act act-strong" id="gOpen">展卷</button></div>
     </section>
