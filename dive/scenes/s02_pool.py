@@ -45,4 +45,4 @@ def build(k):
     for c, h in sky: lamp("AREA", (0, c, H + .45), 150 * h, (.62, .84, 1.0), 4.0, sy=2 * h)
     lamp("AREA", (0, 8, wz - .4), 60, (.12, .85, .85), 6, rot=(pi, 0, 0), sy=14); lamp("POINT", (0, yw + .7, pz), 14, (1, .55, .5), .3)
     sh = [dict(o=(0, c, H), u=(2.05, 0, 0), v=(0, h, 0), d=[float(x) for x in sun], c=[.95, .90, .72], k=.006) for c, h in sky]
-    return dict(E=frame((.0, .0, 1.35), (0, 1, -.06)), aE=1.0, aspect=.75, exit=way, mid=[((-.55, 6.4, .95), (0, yw, 1.10), -.05), ((.12, 12.2, 1.1), (0, yw, pz), .02)], ev=-.35, fog=[(.42, .66, .66), .0022], shafts=sh, lens=[.66, .28])
+    return dict(E=frame((.0, .0, 1.35), (0, 1, -.06)), aE=1.0, aspect=.75, exit=way, mid=[((-.55, 6.4, .95), (0, yw, 1.10), -.05), ((.12, 12.2, 1.1), (0, yw, pz), .02)], ev=-.72, fog=[(.24, .46, .47), .0040], shafts=sh, lens=[.66, .28])

@@ -20,10 +20,17 @@ def unfold(z, eps=.0035):
 
 
 
+def calm(z, ids=None):
+    """Grass, fur and pile have as many distances as threads. Where many points disagree with their neighbourhood the distance is made one surface again; edges and single bars stay as they are."""
+    d = (1. / np.maximum(z, 1e-3)).astype("f4"); m = d
+    for _ in range(3): m = cv2.medianBlur(m, 5)
+    e = (np.abs(d - m) > np.maximum(.010 * d, .0015)).astype("f4"); n = 17 if z.shape[1] > 500 else 9; k = cv2.blur(e, (n, n)); g = cv2.GaussianBlur(m, (0, 0), 1.2); m = np.where(np.abs(g - m) < .04 * m, g, m); ok = k > .22; ok = ok if ids is None else ok & (cv2.dilate((ids >= 25).astype("u1"), np.ones((5, 5), np.uint8)) == 0); return np.where(ok, m, d), k
+
+
 def behind(c4, z, ids, still=4, big=8):
     """What the photograph hides, a quarter of the size: small things that move are taken out and the hole is healed from its rim inwards; under the edges of everything else the far side is carried in a little way."""
     d = 1. / np.maximum(z, 1e-3); K = np.ones((3, 3), np.uint8); mv = ids >= 30; n_ = np.bincount(ids.ravel(), minlength=256); small = mv & (n_[ids] < .02 * ids.size); dm = np.where(cv2.dilate(mv.astype("u1"), K) > 0, d, cv2.medianBlur(d.astype("f4"), 5)); up = cv2.dilate(dm, np.ones((5, 5), np.uint8)); q = np.s_[1::4, 1::4]
-    B = dm[q].astype("f4").copy(); C = c4[q].astype("f4").copy(); todo = cv2.dilate(small.astype("u1"), np.ones((7, 7), np.uint8))[q] > 0; mv = mv[q]; todo |= (up - dm > np.maximum(.012, .10 * dm))[q]; nb = [(a, b) for a in (-1, 0, 1) for b in (-1, 0, 1) if a or b]
+    B = dm[q].astype("f4").copy(); C = c4[q].astype("f4").copy(); todo = cv2.dilate(small.astype("u1"), np.ones((7, 7), np.uint8))[q] > 0; mv = mv[q]; rim = up - dm > np.maximum(.012, .10 * dm); todo |= (rim & (cv2.blur(rim.astype("f4"), (21, 21)) < .6))[q]; nb = [(a, b) for a in (-1, 0, 1) for b in (-1, 0, 1) if a or b]
     for it in range(60):
         lo = cv2.erode(np.where(todo, 1e9, B).astype("f4"), K); e = np.maximum(.010, .08 * B); m = (todo & (lo < 1e8)) | (~todo & (B - lo > e) & (it < np.where(mv, big, still)))
         if not m.any(): break
@@ -35,12 +42,12 @@ def behind(c4, z, ids, still=4, big=8):
 
 class Plate:
     def __init__(s, f, p, ev, tint):
-        d = np.load(p); c = f.c; rgb = np.minimum(d["rgb"].astype("f4") * 2 ** ev * np.array(tint, "f4"), 200.); h, w = rgb.shape[:2]; s.size = (w, h); s.tan = (float(d["tan"]) * w / h, float(d["tan"])); s.C = d["C"]; s.at = float(d["at"]); s.tex = c.texture((w, h), 4, np.dstack([rgb, d["hole"].astype("f4") / 255]).astype("f2").tobytes(), dtype="f2"); s.tex.repeat_x = s.tex.repeat_y = False; ix = d["idx"]; dz = 1. / np.maximum(d["z"], 1e-3); up = cv2.dilate(dz, np.ones((3, 3), np.uint8)); y, x = np.nonzero(up > dz * 1.02); ix = ix.copy(); src_ = ix.copy()
+        d = np.load(p); c = f.c; dc, _ = calm(d["z"], d["idx"]); zc = 1. / dc; rgb = np.minimum(d["rgb"].astype("f4") * 2 ** ev * np.array(tint, "f4"), 200.); h, w = rgb.shape[:2]; s.size = (w, h); s.tan = (float(d["tan"]) * w / h, float(d["tan"])); s.C = d["C"]; s.at = float(d["at"]); s.tex = c.texture((w, h), 4, np.dstack([rgb, d["hole"].astype("f4") / 255]).astype("f2").tobytes(), dtype="f2"); s.tex.repeat_x = s.tex.repeat_y = False; ix = d["idx"]; dz = dc; up = cv2.dilate(dz, np.ones((3, 3), np.uint8)); y, x = np.nonzero(up > dz * 1.02); ix = ix.copy(); src_ = ix.copy()
         for a_ in (-1, 0, 1):
             for b_ in (-1, 0, 1): yy = np.clip(y + a_, 0, h - 1); xx = np.clip(x + b_, 0, w - 1); g_ = dz[yy, xx] == up[y, x]; ix[y[g_], x[g_]] = src_[yy[g_], xx[g_]]                       # the rim of a thing belongs to the thing
-        s.id = c.texture((w, h), 1, ix.tobytes(), alignment=1); s.id.filter = (moderngl.NEAREST,) * 2; s.id.repeat_x = s.id.repeat_y = False; V, T, Vr, R = unfold(d["z"]); c4 = np.dstack([rgb, d["hole"].astype("f4") / 255]); s.va2 = None; s.more = []; z_, i_, q_ = d["z"], d["idx"], 1
+        s.id = c.texture((w, h), 1, ix.tobytes(), alignment=1); s.id.filter = (moderngl.NEAREST,) * 2; s.id.repeat_x = s.id.repeat_y = False; V, T, Vr, R = unfold(zc); c4 = np.dstack([rgb, d["hole"].astype("f4") / 255]); s.va2 = None; s.more = []; z_, i_, q_ = zc, d["idx"], 1
         if "z2" in d:                                              # a clean photograph, without the things that move, stands behind this one
-            z_ = d["z2"]; hh, ww = z_.shape; q_ = w / ww; c4 = np.dstack([np.minimum(d["rgb2"].astype("f4") * 2 ** ev * np.array(tint, "f4"), 200.), d["hole2"].astype("f4") / 255]); i_ = np.zeros_like(z_, np.uint8); V2, T2, Vr, R = unfold(z_); V2[:, :2] *= (w / ww, h / hh); s.tex2 = c.texture((ww, hh), 4, c4.astype("f2").tobytes(), dtype="f2"); s.tex2.repeat_x = s.tex2.repeat_y = False; b2 = [c.buffer(V2.tobytes()), c.buffer(T2.tobytes())]; s.va2 = c.vertex_array(f.P["plate"], [(b2[0], "3f", "aP")], b2[1]); s.more = [s.tex2, s.va2, *b2]
+            z_ = 1. / calm(d["z2"])[0]; hh, ww = z_.shape; q_ = w / ww; c4 = np.dstack([np.minimum(d["rgb2"].astype("f4") * 2 ** ev * np.array(tint, "f4"), 200.), d["hole2"].astype("f4") / 255]); i_ = np.zeros_like(z_, np.uint8); V2, T2, Vr, R = unfold(z_); V2[:, :2] *= (w / ww, h / hh); s.tex2 = c.texture((ww, hh), 4, c4.astype("f2").tobytes(), dtype="f2"); s.tex2.repeat_x = s.tex2.repeat_y = False; b2 = [c.buffer(V2.tobytes()), c.buffer(T2.tobytes())]; s.va2 = c.vertex_array(f.P["plate"], [(b2[0], "3f", "aP")], b2[1]); s.more = [s.tex2, s.va2, *b2]
         Bb, Cb = behind(c4, z_, i_); Vr[:, 2] = Bb[np.minimum((Vr[:, 1] / 4).astype(int), Bb.shape[0] - 1), np.minimum((Vr[:, 0] / 4).astype(int), Bb.shape[1] - 1)]; Vr[:, :2] *= (w / z_.shape[1], h / z_.shape[0]); s.bg = c.texture(Bb.shape[::-1], 4, Cb.astype("f2").tobytes(), dtype="f2"); s.bg.repeat_x = s.bg.repeat_y = False; s.n = len(T); s.own = [c.buffer(V.tobytes()), c.buffer(T.tobytes()), c.buffer(Vr.tobytes()), c.buffer(R.tobytes())]; s.va = c.vertex_array(f.P["plate"], [(s.own[0], "3f", "aP")], s.own[1]); s.vr = c.vertex_array(f.P["plate"], [(s.own[2], "3f", "aP")], s.own[3])
     def free(s): [q.release() for q in (s.va, s.vr, s.tex, s.id, s.bg, *s.own, *s.more)]
 
@@ -83,8 +90,8 @@ class Flight:
     def flick(s, L, t):
         k = L.d.get("flicker", 0.); return 1. if not k else 1. + k * (.5 * math.sin(t * 37.) * math.sin(t * 13.7) + .5 * math.sin(t * 91.3 + 2 * math.sin(t * 7.)) * (math.sin(t * 2.3) > .3))
     def sway(s, C, t, sg, p):
-        """A hand holds the camera; it is steadier when it hurries."""
-        k = 1 / (1 + .5 * p); a = np.array([math.sin(t * 1.31 + 1) + .5 * math.sin(t * 2.9), math.sin(t * 1.07 + 4) + .5 * math.sin(t * 3.3 + 2), .6 * math.sin(t * .83)]) * .0075 * k; o = np.array([math.sin(t * .9), .8 * math.sin(t * 1.3 + 2), 0.]) * .012 * k * sg; cx, sx, cy, sy, cz, sz = *[f(a[0]) for f in (math.cos, math.sin)], *[f(a[1]) for f in (math.cos, math.sin)], *[f(a[2]) for f in (math.cos, math.sin)]; R = np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]]) @ np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]]) @ np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]]); return np.c_[C[:, :3] @ R, C[:, 3] + C[:, :3] @ o]
+        """A hand holds the camera; it is steadier when it hurries, and it is shaken a little when it lands."""
+        k = 1 / (1 + .5 * p); a = np.array([math.sin(t * 1.31 + 1) + .5 * math.sin(t * 2.9), math.sin(t * 1.07 + 4) + .5 * math.sin(t * 3.3 + 2), .6 * math.sin(t * .83)]) * .0075 * k; m_ = int(np.searchsorted(s.r.t0, t % s.r.dur, side="right") - 1); u = t % s.r.dur - s.r.t0[m_]; hit = 0. if s.r.L[m_].id in (1, 16) else math.exp(-u / .17) * (1 - math.exp(-u / .02)) * (.55 if s.r.L[m_].id == 15 else 1.); a = a + hit * np.array([.010 * math.sin(u * 71 + m_), .008 * math.sin(u * 57 + 2 * m_), .013 * math.sin(u * 46 + 3 * m_)]); o = np.array([math.sin(t * .9), .8 * math.sin(t * 1.3 + 2), 0.]) * .012 * k * sg; cx, sx, cy, sy, cz, sz = *[f(a[0]) for f in (math.cos, math.sin)], *[f(a[1]) for f in (math.cos, math.sin)], *[f(a[2]) for f in (math.cos, math.sin)]; R = np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]]) @ np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]]) @ np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]]); return np.c_[C[:, :3] @ R, C[:, 3] + C[:, :3] @ o]
     def cams(s, t):
         r = s.r; i, z, p = r.where(t); L = r.L[i]; C = L.pose(z); x = float(np.interp(z, L.z, L.at)); near = min(z / .8, (L.T - z) / .8, 1.); C = s.sway(C, t, float(L.sigma(x)) * .3 * max(near, 0.), p); out = [(i, z, C, 1.)]; k = 1.; j = i
         for _ in range(3): a, R, o = r.sim[j]; Lj = r.L[j]; C = np.c_[R @ C[:, :3], a * R @ C[:, 3] + o]; k /= a; j = (j + 1) % r.n; N = r.L[j]; dz = float(N.E[:3, 2] @ (C[:, 3] - N.E[:3, 3])) / N.aE; out.append((j, -max(dz, 0.), C, k))
