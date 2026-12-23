@@ -1,21 +1,83 @@
 # 慢光之城 · Slow Light City
 
-A top-down stealth game in a city where light travels only 7 tiles per second.
-Everything on screen is drawn from the light that has reached you, so distant things appear as they were in the past.
+> A stealth courier game in a city where light travels only 7 tiles per second. Everything you see has already happened.
 
-Open `index.html` in a browser. No build step and no dependencies.
+光在这座城里每秒只走 7 格。画面上的一切，都由“已经抵达你眼睛的光”画成：远处的守望者是几秒前的他，他看见的也是几秒前的你。你要在他们过时的目光里，把信送完，走出城门。
 
-## Mechanics (all derived from one light-cone solver)
-- **Delayed images**: every moving thing keeps a history; observers solve `c·(t − tₑ) = |O − P(tₑ)|` for each emission time.
-- **Afterimages**: watchers chase the version of you that their light shows them.
-- **Light echoes**: a flash seen through fog is an ellipse whose foci are the source and you.
-- **Mirrors**: method of images, so a reflected image is older than a direct one.
-- **Spiral lighthouse**: a rotating beam at finite c is an Archimedean spiral. You see it distorted, and getting caught means waiting for your reflection to travel back.
-- **Superluminal jump**: jumping toward a watcher at 4c shows them two of you, one moving backwards in time.
-- **Doppler colour**: images approaching you shift toward blue and receding ones toward red.
-- **Alarms** spread at c, so you can outrun news of your own discovery.
+用浏览器打开 `index.html` 就能玩，没有构建步骤，也没有依赖。电脑和手机都可以。
 
-## Watcher's-eye replay
-After a level, rewatch the run through any watcher's eyes. The log is solved against the same light-cone equation, so you see exactly which out-of-date version of you each watcher was looking at.
+## 操作
 
-Files: `core.js` (optics, solver, audio), `levels.js`, `game.js` (simulation), `render.js`, `replay.js`, `ui.js`.
+| 动作 | 键盘 | 触屏 |
+| --- | --- | --- |
+| 移动 | WASD 或方向键 | 左手拇指，落在哪里摇杆就到哪里 |
+| 冲刺（0.65 秒，最快 0.89 倍光速） | Shift 或空格 | 右下“冲刺” |
+| 怀表（3 秒看见真实位置，每局 3 次） | Q | 右下“怀表” |
+| 跃迁（4 倍光速闪过 6 格，每局 3 次） | E | 右下“跃迁” |
+| 暂停 / 重来 / 静音 | Esc / R / M | 右上“暂停” |
+
+冲刺从第 2 街区开始能用。跃迁只在第 5 街区、“巡逻队”那天和光之实验室里能用。
+
+## 每条机制都来自同一个方程
+
+所有会动的东西都记得自己到过哪里。观察者看见它，就是在它的历史里求解发光时刻 tₑ：
+
+```
+c · (t − tₑ) = |观察者 − P(tₑ)|
+```
+
+- **迟到的影像**：画面里的守望者慢了“距离 ÷ 光速”秒，图标旁标着这个数字。
+- **残影**：守望者追的是他看见的你，也就是你刚才站过的地方。
+- **镜子**：反射的影像绕了远路，所以比直接看到的更旧。
+- **弯曲的光束**：灯塔在转，光却要走一阵子才到远处，光束因此弯成螺旋。灯塔要等照在你身上的光返回，才知道抓到了你。
+- **跃迁**：你比自己的光先到。守望者会先看见你抵达，再看见一个倒着跑的你，然后愣住。
+- **看见过去的自己**：跃迁后回头，自己的光刚刚追上来，你会看到还站在原地的你。
+- **警报也只有光速**：它被墙挡住，会沿镜子拐弯。消息传到之前，远处的守望者一无所知。
+- **颜色**：向你靠近的影像偏蓝，远离的偏红。
+
+## 三种看懂它的方式
+
+- **守望者之眼**：一局结束后，换到任何一个守望者眼里重看这一局，看他当时盯着哪一个过时的你。
+- **无人看见的走法**：光从起点漫出来，每一粒都是一个“此刻站在这里也没被看见”的你。第一粒抵达城门的光就是答案。答案会先在真实规则里走一遍；如果有人瞥见一眼，就把那个时空点标红，绕开它重新漫一次。
+- **光之实验室**：自己拖动光速和灯塔转速，点一下地面放出闪光。
+
+## 今日街区
+
+每天一张新地图，同一天所有人拿到同一张。一周七种主题：熄灯夜、薄雾、万灯、镜街、转塔、巡逻队、慢光日（这天光速是 5，冲刺比光还快）。
+
+2026-12-21 到 2027-07-08 的 200 张已经提前挑好并核对过，记录在 `daily-table.js`。更晚的日期由浏览器当场生成和求解。要延长这张表：
+
+```
+node test/make-daily-table.js 400 3        # 天数，进程数。200 天约 17 分钟
+node test/check-daily-table.js 0 399 1     # 逐日核对：地图完整、有路、真走一遍没被看见
+```
+
+改动 `daily.js`、`solver.js` 或游戏规则以后，要重新运行核对。
+
+## 代码
+
+| 文件 | 内容 |
+| --- | --- |
+| `core.js` | 网格光学、镜像、光锥求解、声音 |
+| `levels.js` | 五个街区、实验室、标题画面 |
+| `game.js` | 规则：移动、守望者、警报、灯塔 |
+| `render.js` | 把“抵达的光”画出来；画面跟不上时自动降低像素数，降了没用就恢复 |
+| `replay.js` | 守望者之眼 |
+| `solver.js` | 时空搜索：找一条谁的光都追不上的路 |
+| `oracle.js` | 把搜索过程和答案演出来 |
+| `daily.js` `daily-table.js` | 今日街区的生成器，和提前挑好的 200 天 |
+| `ui.js` `index.html` | 界面、键盘、触屏、存档 |
+
+## 测试
+
+```
+node test/rules.js --levels          # 上面每一条规律，对照正在运行的模拟
+node test/browser/all.js             # 整局通关、键盘、手机触屏、回放、解答、每日街区（需要 Playwright）
+node test/check-daily-table.js 0 199 # 200 天的地图，约 7 分钟
+node test/playtest.js 32             # 难度：机器人只凭屏幕上看得到的信息送信
+node test/design.js levels.js        # 地图结构，和每关无人看见的最快路线
+```
+
+浏览器测试只在 Chromium 里跑过，手机是模拟的 iPhone。Safari、Firefox 和真机还没有试过。
+
+求解器按格子和 0.36 秒的步子搜索，只会走路和跃迁，不会冲刺。它说“没有路”，意思是在这套网格上没有找到。

@@ -1,0 +1,26 @@
+'use strict';
+/* node test/browser/games.js [first|last|keys] — whole games through the real page, from the title to the result card */
+const { kit, drive } = require('./kit.js');
+(async () => {
+  const part = process.argv[2] || 'first', { ok, open, shot, done } = await kit('games ' + part), pg = await open(), vis = s => pg.isVisible(s), txt = s => pg.textContent(s), ev = (f, a) => pg.evaluate(f, a), wait = ms => pg.waitForTimeout(ms), key = k => pg.keyboard.press(k);
+  if (part === 'keys') {
+    await pg.click('#bStart'); await pg.click('#bGo'); await wait(200); await ev(() => SLC.Game.end(true)); await wait(300); await key('KeyR'); await wait(1500);
+    ok('R during the ending leaves no stale result', !(await vis('#result')) && await ev(() => SLC.Game.mode) === 'play');
+    await key('Escape'); ok('Esc pauses', await vis('#pause')); await key('Space'); await wait(100); ok('Space on the focused button resumes', !(await vis('#pause')) && await ev(() => SLC.Game.mode) === 'play');
+    await key('Escape'); await key('Tab'); await key('Enter'); await wait(150); ok('Tab and Enter start over', await ev(() => SLC.Game.mode === 'play' && SLC.Game.t < 0.6)); await key('Escape'); await key('Escape'); await wait(80); ok('Esc twice returns to the game', await ev(() => SLC.Game.mode) === 'play');
+    await ev(() => SLC.UI.intro(SLC.LEVELS[1], 1)); await key('Enter'); await wait(100); await pg.keyboard.down('KeyD'); await wait(300); await key('Space'); await wait(120); ok('Space dashes', await ev(() => SLC.Game.player.dashT > 0)); await pg.keyboard.up('KeyD'); await key('KeyQ'); await wait(80); ok('Q opens the pocket watch', await ev(() => SLC.Game.player.watchT > 0 && SLC.Game.god)); await shot(pg, 'watch');
+    await pg.reload(); await wait(400); await pg.click('#bLab'); await wait(100); await ev(() => { for (const [i, v] of [['sC', 20], ['sW', 5]]) { const e = document.getElementById(i); e.value = v; e.dispatchEvent(new Event('input')); } }); await pg.click('#tTrue'); await wait(200); ok('laboratory sliders work', await ev(() => SLC.PHYS.ct === 20 && SLC.Game.tower.omega === 5 && SLC.Game.god)); await shot(pg, 'lab');
+    await pg.click('#bLabExit'); await pg.click('#bStart'); ok('light is back to 7 in the city', await ev(() => SLC.PHYS.ct) === 7); await pg.click('#bBack2'); await pg.click('#bBack1'); await pg.click('#bLab'); await wait(150); const l = await ev(() => [SLC.PHYS.ct, +document.getElementById('sC').value, SLC.Game.tower.omega, +document.getElementById('sW').value, SLC.Game.labTrue]); ok('laboratory controls agree with the laboratory', l[0] === l[1] && l[2] === l[3] && !l[4], l);
+    await key('KeyM'); ok('M mutes, on both buttons', (await txt('#bMute')) === '声音 关' && (await txt('#bMute2')) === '声音 关'); const at = await ev(() => { const { R, Game: G } = SLC; for (let x = 8; x < 14; x++) if (!G.world.solid(x, 12)) return [(x + .5) * 32 * R.s + R.cx, 12.5 * 32 * R.s + R.cy]; }); await pg.mouse.click(...at); ok('a click sets off a flash', await ev(() => SLC.Game.flashes.some(f => f.kind === 'click'))); await done(); return;
+  }
+  const first = part === 'first'; await pg.click('#bSelect'); await pg.click(`#lvGrid button:nth-child(${first ? 2 : 6})`); const p = await drive(pg, 3); ok('the solver has a route', p && !p.seen, p); await pg.click('#bGo');
+  if (first) { ok('an arrow points to the open gate once its light has arrived', await pg.waitForFunction(() => SLC.R.gateKnown(SLC.Game.player) && Math.hypot(SLC.Game.gate.x - SLC.Game.player.x, SLC.Game.gate.y - SLC.Game.player.y) > 96, null, { timeout: 60000 }).then(() => true, () => false)); await shot(pg, 'arrow'); }
+  await pg.waitForSelector('#result:not([hidden])', { timeout: 70000 }); await wait(900); const f = await ev(() => [SLC.Game.final.time, SLC.Game.won, SLC.Game.final.alarms, SLC.Game.final.seen]), row = await txt('#rTable tr:first-child td:last-child');
+  ok('won, no alarm, never seen', f[1] && f[2] === 0 && f[3] === 0, f); ok('the time on the card is the moment of arrival', row === f[0].toFixed(1) + ' s', row); ok('three stars', (await txt('#rStars')).trim() === '★★★'); ok('nobody saw you, and the card says so', /最旧的一次\s*没有过/.test(await txt('#rTable'))); ok('progress is saved', await ev(() => Object.values(JSON.parse(localStorage.getItem('slc-progress'))).includes(3))); await shot(pg, 'result'); await ev(() => undrive());
+  if (first) { const id = await ev(() => SLC.Game.runId); await key('Enter'); await wait(150); ok('Enter opens the next district once', await vis('#intro') && await ev(() => SLC.Game.runId) === id + 1, await txt('#iName')); await key('Enter'); await wait(150); ok('Enter starts it once', await ev(() => SLC.Game.mode) === 'play' && await ev(() => SLC.Game.runId) === id + 2); }
+  else {
+    ok('no next button on the last district', !(await vis('#bNext'))); await pg.click('#bReplay'); await wait(500); await shot(pg, 'replay'); await key('Escape'); ok('Esc leaves the replay', await vis('#result')); await pg.click('#bOracle3'); await wait(400); ok('the unseen route opens from the result', await ev(() => SLC.Oracle.stage) === 'flood');
+    for (const s of ['#intro', '#select', '#title']) { await key('Escape'); await wait(120); ok('Esc steps back to ' + s, await vis(s)); }
+  }
+  await done();
+})();

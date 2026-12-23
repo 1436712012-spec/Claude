@@ -62,11 +62,12 @@ const Replay = {
     UI.show(null); UI.hud(false); $('tip').innerHTML = ''; $('replay').hidden = false; $('rpHead').hidden = false;
     this.buildViews(); this.strip(); this.sync();
   },
+  toggle() { this.playing = !this.playing; if (this.playing && this.tau >= this.T) this.tau = 0; },
   close() { $('replay').hidden = true; $('rpHead').hidden = true; Game.mode = this.prevMode; UI.show('result'); },
-  setView(v) { this.view = v; this.buildViews(); this.strip(); },
+  setView(v) { this.view = v; [...$('rpViews').children].forEach((b, i) => { b.classList.toggle('on', i - 1 === v); b.setAttribute('aria-pressed', i - 1 === v); }); this.strip(); },
   buildViews() {
     const box = $('rpViews'); box.innerHTML = '';
-    const mk = (v, label) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'hbtn' + (v === this.view ? ' on' : ''); b.textContent = label; b.onclick = () => { Audio.sfx('ui'); this.setView(v); }; box.appendChild(b); };
+    const mk = (v, label) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'hbtn' + (v === this.view ? ' on' : ''); b.setAttribute('aria-pressed', v === this.view); b.textContent = label; b.onclick = () => { Audio.sfx('ui'); this.setView(v); }; box.appendChild(b); };
     mk(-1, '你');
     this.W.forEach((L, j) => mk(j, `守望者 ${j + 1}` + (j === this.caughtBy ? ' ✕' : L.seen.includes(1) ? ' ●' : '')));
   },
@@ -108,7 +109,7 @@ const Replay = {
       const S = R.s * R.dpr; x.setTransform(S, 0, 0, S, R.cx * R.dpr, R.cy * R.dpr);
       x.drawImage(R.bg, 0, 0, G.world.pw, G.world.ph);
       R.fogOf(obs);
-      x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.drawImage(R.fog, 0, 0, R.cv.width, R.cv.height); x.restore();
+      x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.drawImage(R.fog, 0, 0, R.cv.width, R.cv.height); x.restore(); R.known(x);
       x.save(); x.globalCompositeOperation = 'lighter'; R.lamps(x, cpx()); R.beam(x, cpx()); R.flashes(x, cpx()); R.boxes(x); x.restore();
       R.gateDraw(x);
       const maxD = 70 * TILE;
@@ -121,7 +122,7 @@ const Replay = {
       });
       const you = this.P.at(tau);
       if (this.view < 0) {
-        this.youDot(x, you, 1);
+        this.youDot(x, you, 1); R.pastSelves(x, { x: obs.x, y: obs.y, hist: this.P });
         head = '你的眼睛 · 你看到的守望者全都来自过去';
       } else {
         const me = obs, st = Math.floor(me.s / 10);

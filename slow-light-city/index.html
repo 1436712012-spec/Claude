@@ -1,4 +1,10 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>慢光之城</title>
+<meta name="claude:search" content="俯视角潜行游戏《慢光之城》（Slow Light City）。这座城里的光每秒只走 7 格，屏幕上的一切都是过去的样子；玩家扮演信使，躲开守望者的视线，把信投进所有邮筒再走到城门。有五个街区、每天一张新地图、可以调光速的实验室、守望者视角的回放，还有一个会演示「没有人看见的走法」的求解器。深蓝夜色配灯火黄，键盘和触屏都能玩。类似潜行解谜、光速与相对论可视化。">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=ZCOOL+XiaoWei&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -46,8 +52,8 @@ body {
 #tip em { font-style: normal; color: var(--moon); }
 
 /* overlays */
-.scr { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; padding-block: 24px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); background: radial-gradient(ellipse at 50% 60%, rgba(6,10,22,.15), rgba(6,10,22,.78)); overflow-y: auto; }
-.card { width: min(560px, 100%); background: linear-gradient(180deg, rgba(13,20,38,.94), rgba(6,10,22,.96)); border: 1px solid var(--line); padding: 28px 28px 24px; box-shadow: 0 0 60px rgba(143,233,255,.08), 0 20px 60px rgba(0,0,0,.6); position: relative; }
+.scr { position: fixed; inset: 0; z-index: 10; display: flex; align-items: flex-start; justify-content: center; padding-block: 24px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); background: radial-gradient(ellipse at 50% 60%, rgba(6,10,22,.15), rgba(6,10,22,.78)); overflow-y: auto; }
+.card { box-sizing: border-box; margin: auto; width: min(560px, 100%); background: linear-gradient(180deg, rgba(13,20,38,.94), rgba(6,10,22,.96)); border: 1px solid var(--line); padding: 28px 28px 24px; box-shadow: 0 0 60px rgba(143,233,255,.08), 0 20px 60px rgba(0,0,0,.6); position: relative; }
 .card::before { content: ""; position: absolute; inset: 6px; border: 1px solid rgba(143,233,255,.08); pointer-events: none; }
 .eyebrow { font-family: var(--f-mono); font-size: 11px; letter-spacing: .22em; color: var(--moon); text-transform: uppercase; }
 h1.big { font-family: var(--f-display); font-weight: 400; font-size: clamp(54px, 12vw, 112px); line-height: 1; margin: 0; letter-spacing: .08em; color: var(--paper); text-shadow: 0 0 30px rgba(143,233,255,.45), 0 0 2px rgba(143,233,255,.8); }
@@ -59,14 +65,21 @@ p { line-height: 1.75; color: #c9cede; margin: 8px 0; }
 .btn.ghost { background: transparent; color: var(--paper); border: 1px solid var(--line); }
 .btn:hover { filter: brightness(1.12); }
 .btn:focus-visible { outline: 2px solid var(--paper); outline-offset: 2px; }
-#title { background: none; flex-direction: column; text-align: center; }
+#title { background: none; flex-direction: column; align-items: center; justify-content: flex-start; text-align: center; }
+#title > :first-child { margin-top: auto; }
+#title > :last-child { margin-bottom: auto; }
 #title .sub { font-family: var(--f-mono); font-size: 13px; letter-spacing: .3em; color: var(--moon); margin-top: 14px; }
 #title .tag { font-size: 16px; color: var(--paper); margin-top: 18px; letter-spacing: .12em; text-shadow: 0 1px 10px #000; }
 #title .row { justify-content: center; margin-top: 34px; }
+#title .btn.ghost { background: rgba(6,10,22,.6); }
+#title .tag, #title .eyebrow { text-wrap: balance; }
 #title .keys { margin-top: 26px; font-family: var(--f-mono); font-size: 11px; color: var(--mute); letter-spacing: .08em; line-height: 2; text-shadow: 0 1px 6px #000; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 14px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; margin-top: 14px; }
 .lv { text-align: left; background: rgba(143,233,255,.04); border: 1px solid var(--line); color: var(--paper); padding: 12px; cursor: pointer; font-family: var(--f-body); display: flex; flex-direction: column; gap: 4px; }
 .lv:hover, .lv:focus-visible { background: rgba(143,233,255,.1); outline: 1px solid var(--moon); }
+.lv.day { grid-column: 1 / -1; background: linear-gradient(100deg, rgba(255,196,107,.13), rgba(143,233,255,.05)); border-color: rgba(255,196,107,.38); }
+.lv.day .no { color: var(--lamp); }
+.lv.day .nm { font-size: 28px; }
 .lv .no { font-family: var(--f-mono); font-size: 11px; color: var(--moon); }
 .lv .nm { font-family: var(--f-display); font-size: 22px; }
 .lv .st { font-size: 13px; color: var(--lamp); letter-spacing: .15em; }
@@ -77,6 +90,7 @@ table.res { width: 100%; border-collapse: collapse; font-size: 14px; margin-top:
 table.res td { padding: 6px 0; border-bottom: 1px solid rgba(143,233,255,.1); }
 table.res td:last-child { text-align: right; font-family: var(--f-mono); color: var(--moon); font-variant-numeric: tabular-nums; }
 .req { font-size: 12px; color: var(--mute); }
+#shareBox { width: 100%; box-sizing: border-box; margin-top: 12px; background: rgba(143,233,255,.05); border: 1px solid var(--line); color: var(--paper); font: 13px/1.7 var(--f-body); padding: 10px 12px; resize: none; -webkit-user-select: text; user-select: text; }
 
 /* lab panel */
 #lab { position: fixed; z-index: 6; right: max(16px, env(safe-area-inset-right, 0px)); top: calc(86px + env(safe-area-inset-top, 0px)); width: 250px; max-width: calc(100% - 32px); background: rgba(6,10,22,.82); border: 1px solid var(--line); padding: 14px; font-size: 13px; display: flex; flex-direction: column; gap: 10px; }
@@ -90,26 +104,50 @@ table.res td:last-child { text-align: right; font-family: var(--f-mono); color: 
 
 /* replay */
 #rpHead { position: fixed; z-index: 6; top: calc(14px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); width: min(760px, calc(100% - 32px)); text-align: center; font-family: var(--f-display); font-size: 22px; letter-spacing: .04em; color: var(--paper); text-shadow: 0 0 14px rgba(143,233,255,.35), 0 1px 6px #000; text-wrap: balance; pointer-events: none; }
-#replay { position: fixed; z-index: 6; left: 50%; transform: translateX(-50%); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); width: min(900px, calc(100% - 32px)); background: rgba(6,10,22,.86); border: 1px solid var(--line); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+#replay, #oracle { position: fixed; z-index: 6; left: 50%; transform: translateX(-50%); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); width: min(900px, calc(100% - 32px)); background: rgba(6,10,22,.86); border: 1px solid var(--line); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
 .rpRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .rpRow .btn { padding: 6px 14px; font-size: 13px; }
 .rpTrack { flex: 1; min-width: 160px; display: flex; flex-direction: column; gap: 2px; }
 .rpTrack input { width: 100%; accent-color: #8fe9ff; margin: 0; }
 .rpTrack canvas { width: 100%; height: 8px; display: block; }
+.ocBar { flex: 1; min-width: 90px; height: 3px; background: rgba(143,233,255,.14); }
+#ocFill { height: 100%; width: 100%; background: linear-gradient(90deg, var(--moon), var(--lamp)); transform-origin: left; transform: scaleX(0); }
 #rpViews { display: flex; gap: 6px; flex-wrap: wrap; }
 #rpViews .hbtn.on { background: var(--moon); color: var(--ink); }
-/* touch */
+/* touch: thumbs at the bottom, counters on the buttons themselves */
 #touch { position: fixed; inset: 0; z-index: 4; pointer-events: none; }
-#stick { position: absolute; left: calc(28px + env(safe-area-inset-left, 0px)); bottom: calc(28px + env(safe-area-inset-bottom, 0px)); width: 120px; height: 120px; border-radius: 50%; border: 1px solid var(--line); background: rgba(143,233,255,.05); pointer-events: auto; }
-#knob { position: absolute; left: 38px; top: 38px; width: 44px; height: 44px; border-radius: 50%; background: rgba(143,233,255,.35); }
-#tbtns { position: absolute; right: calc(20px + env(safe-area-inset-right, 0px)); bottom: calc(30px + env(safe-area-inset-bottom, 0px)); display: grid; grid-template-columns: 64px 64px; gap: 10px; pointer-events: auto; }
-#tbtns button { width: 64px; height: 64px; border-radius: 50%; border: 1px solid var(--line); background: rgba(6,10,22,.7); color: var(--paper); font: 500 13px var(--f-body); }
+#zone { position: absolute; left: 0; bottom: 0; width: 52%; height: 60%; pointer-events: auto; }
+#stick { position: absolute; left: calc(26px + env(safe-area-inset-left, 0px)); bottom: calc(26px + env(safe-area-inset-bottom, 0px)); width: 120px; height: 120px; box-sizing: border-box; border-radius: 50%; border: 1px solid var(--line); background: rgba(143,233,255,.05); pointer-events: auto; }
+#knob { position: absolute; left: 37px; top: 37px; width: 44px; height: 44px; border-radius: 50%; background: rgba(143,233,255,.35); }
+#tbtns { position: absolute; right: calc(18px + env(safe-area-inset-right, 0px)); bottom: calc(26px + env(safe-area-inset-bottom, 0px)); display: grid; grid-template-columns: 66px 66px; gap: 10px; pointer-events: auto; }
+#tbtns button { position: relative; box-sizing: border-box; width: 66px; height: 66px; padding: 0; border-radius: 33px; border: 1px solid var(--line); background: rgba(6,10,22,.7); color: var(--paper); font: 500 14px/1.25 var(--f-body); }
+#tbtns button.wide { grid-column: span 2; width: 142px; }
+#tbtns button span { display: block; font: 600 11px/1.2 var(--f-mono); color: var(--moon); }
+#tbtns button::after { content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 2px; background: conic-gradient(var(--moon) calc(var(--f, 1) * 360deg), transparent 0); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
 #tbtns button:active { background: rgba(143,233,255,.3); }
-body.touch #abil { bottom: calc(170px + env(safe-area-inset-bottom, 0px)); }
-body.touch #tip { bottom: calc(232px + env(safe-area-inset-bottom, 0px)); }
-@media (max-width: 560px) { .lvname { font-size: 18px; } .card { padding: 22px 18px 18px; } h2 { font-size: 28px; } #lab { top: auto; bottom: calc(180px + env(safe-area-inset-bottom, 0px)); } }
+#tbtns button.off { opacity: .5; }
+body.touch #abil, body.touch .kb, body.touch #bMute, body:not(.touch) .tb { display: none; }
+body.touch .hbtn { padding: 10px 13px; font-size: 13px; }
+body.touch #hudR { flex-direction: row; align-items: center; }
+body.touch #tip { bottom: calc(186px + env(safe-area-inset-bottom, 0px)); }
+body.touch #lab { left: 12px; right: 12px; top: calc(80px + env(safe-area-inset-top, 0px)); box-sizing: border-box; width: auto; max-width: none; padding: 10px 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; }
+body.touch #lab .eyebrow, body.touch #lab .note { display: none; }
+body.touch #lab .hbtn { padding: 10px 2px; font-size: 12px; white-space: nowrap; }
+@media (max-width: 560px) {
+  .lvname { font-size: 18px; } .card { padding: 22px 18px 18px; } h2 { font-size: 28px; } .cbadge .more { display: none; } #rpHead { font-size: 17px; }
+  .eyebrow { letter-spacing: .12em; } body.touch #hudL { gap: 16px; } #title .sub { letter-spacing: .2em; } #title .tag { letter-spacing: .06em; }
+}
+@media (orientation: landscape) {
+  body.touch #tip { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); width: calc(100% - 380px); font-size: 14px; }
+  body.touch #lab { left: auto; right: max(16px, env(safe-area-inset-right, 0px)); top: calc(58px + env(safe-area-inset-top, 0px)); width: 400px; }
+}
+@media (max-height: 420px) {
+  #tbtns { grid-template-columns: 58px 58px; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); } #tbtns button { width: 58px; height: 58px; font-size: 13px; } #tbtns button.wide { width: 126px; } #stick { bottom: calc(18px + env(safe-area-inset-bottom, 0px)); }
+  #title .row { margin-top: 18px; } #title .keys { margin-top: 12px; } h1.big { font-size: 64px; } #title .tag { margin-top: 10px; } #title .sub { margin-top: 8px; } .scr { padding-block: 12px; } }
 @media (prefers-reduced-motion: reduce) { #tip { transition: none; } }
 </style>
+</head>
+<body>
 
 <canvas id="cv" aria-label="慢光之城游戏画面"></canvas>
 
@@ -118,10 +156,10 @@ body.touch #tip { bottom: calc(232px + env(safe-area-inset-bottom, 0px)); }
   <div class="stat" id="hStat">信件 <b id="hMail">0/3</b> · 用时 <b id="hTime">0.0</b>s · 警报 <b id="hAlarm">0</b></div>
 </div>
 <div class="hud" id="hudR" hidden>
-  <div class="cbadge" id="hC">c = 7 格/秒 · 7 格 = 1 秒前</div>
+  <div class="cbadge">c = <span id="hC">7</span> 格/秒<span class="more"> · <span id="hC2">7</span> 格 = 1 秒前</span></div>
   <div style="display:flex; gap:6px">
     <button class="hbtn" id="bMute" type="button">声音 开</button>
-    <button class="hbtn" id="bPause" type="button">暂停 Esc</button>
+    <button class="hbtn" id="bPause" type="button">暂停<span class="kb"> Esc</span></button>
   </div>
 </div>
 <div id="abil" hidden>
@@ -132,11 +170,12 @@ body.touch #tip { bottom: calc(232px + env(safe-area-inset-bottom, 0px)); }
 <div id="tip"></div>
 
 <div id="touch" hidden>
+  <div id="zone"></div>
   <div id="stick"><div id="knob"></div></div>
   <div id="tbtns">
-    <button type="button" id="tWatch">怀表</button>
-    <button type="button" id="tBlink">跃迁</button>
-    <button type="button" id="tDash" style="grid-column: span 2; width: 138px; border-radius: 32px;">冲刺</button>
+    <button type="button" id="tWatch">怀表<span id="nWatch">×3</span></button>
+    <button type="button" id="tBlink">跃迁<span id="nBlink">×3</span></button>
+    <button type="button" id="tDash" class="wide">冲刺<span id="nDash">0.00c</span></button>
   </div>
 </div>
 
@@ -147,10 +186,11 @@ body.touch #tip { bottom: calc(232px + env(safe-area-inset-bottom, 0px)); }
   <div class="tag">在这里，你看到的一切都已成为过去。</div>
   <div class="row">
     <button class="btn" id="bStart" type="button">开始送信</button>
+    <button class="btn ghost" id="bDaily" type="button">今日街区</button>
     <button class="btn ghost" id="bSelect" type="button">选择街区</button>
     <button class="btn ghost" id="bLab" type="button">光之实验室</button>
   </div>
-  <div class="keys">WASD / 方向键 移动 · SHIFT 冲刺 · Q 怀表 · E 跃迁 · R 重来 · ESC 暂停</div>
+  <div class="keys"><span class="kb">WASD / 方向键 移动 · SHIFT 或空格 冲刺 · Q 怀表 · E 跃迁 · R 重来 · ESC 暂停 · M 静音</span><span class="tb">左手拖动屏幕移动 · 右手按冲刺、怀表和跃迁</span></div>
 </div>
 
 <div class="scr" id="select" hidden>
@@ -169,7 +209,7 @@ body.touch #tip { bottom: calc(232px + env(safe-area-inset-bottom, 0px)); }
     <p id="iStory"></p>
     <p class="lesson" id="iLesson"></p>
     <p class="req" id="iReq"></p>
-    <div class="row"><button class="btn" id="bGo" type="button">出发（Enter）</button><button class="btn ghost" id="bBack2" type="button">返回</button></div>
+    <div class="row"><button class="btn" id="bGo" type="button">出发</button><button class="btn ghost" id="bOracle" type="button">看无人看见的走法</button><button class="btn ghost" id="bBack2" type="button">返回</button></div>
   </div>
 </div>
 
@@ -178,7 +218,7 @@ body.touch #tip { bottom: calc(232px + env(safe-area-inset-bottom, 0px)); }
     <div class="eyebrow">时间静止</div>
     <h2>暂停</h2>
     <p>光也在等你。</p>
-    <div class="row"><button class="btn" id="bResume" type="button">继续</button><button class="btn ghost" id="bRestart" type="button">重来（R）</button><button class="btn ghost" id="bMenu" type="button">回到标题</button></div>
+    <div class="row"><button class="btn" id="bResume" type="button">继续</button><button class="btn ghost" id="bRestart" type="button">重来</button><button class="btn ghost" id="bOracle2" type="button">看无人看见的走法</button><button class="btn ghost" id="bMute2" type="button">声音 开</button><button class="btn ghost" id="bMenu" type="button">回到标题</button></div>
   </div>
 </div>
 
@@ -189,7 +229,8 @@ body.touch #tip { bottom: calc(232px + env(safe-area-inset-bottom, 0px)); }
     <div class="stars" id="rStars"></div>
     <p id="rLine"></p>
     <table class="res" id="rTable"></table>
-    <div class="row"><button class="btn" id="bNext" type="button">下一街区</button><button class="btn ghost" id="bReplay" type="button">守望者之眼 · 回放</button><button class="btn ghost" id="bRetry" type="button">重来</button><button class="btn ghost" id="bMenu2" type="button">选择街区</button></div>
+    <div class="row"><button class="btn" id="bNext" type="button">下一街区</button><button class="btn ghost" id="bShare" type="button" hidden>复制战绩</button><button class="btn ghost" id="bReplay" type="button">守望者之眼 · 回放</button><button class="btn ghost" id="bOracle3" type="button">看无人看见的走法</button><button class="btn ghost" id="bRetry" type="button">重来</button><button class="btn ghost" id="bMenu2" type="button">选择街区</button></div>
+    <textarea id="shareBox" readonly hidden rows="3" aria-label="战绩文字"></textarea>
   </div>
 </div>
 
@@ -203,7 +244,18 @@ body.touch #tip { bottom: calc(232px + env(safe-area-inset-bottom, 0px)); }
     <button class="hbtn" id="rpClose" type="button">返回结算</button>
   </div>
   <div class="rpRow rpViews"><span class="eyebrow">视角</span><div id="rpViews"></div></div>
-  <div class="req">红色：被注视的时段 · 白色刻度：警报 · 空格 播放/暂停 · ←→ 快退/快进 · 数字键 切换守望者</div>
+  <div class="req">红色：被注视的时段 · 白色刻度：警报<span class="kb"> · 空格 播放/暂停 · ←→ 快退/快进 · 数字键 切换守望者</span></div>
+</div>
+<div id="oracle" hidden>
+  <div class="rpRow">
+    <button class="btn" id="ocTry" type="button">换我来走</button>
+    <button class="hbtn" id="ocPlay" type="button">暂停</button>
+    <div class="ocBar"><div id="ocFill"></div></div>
+    <span class="stat" id="ocTime">0.0 s</span>
+    <button class="hbtn" id="ocSpeed" type="button">1×</button>
+    <button class="hbtn" id="ocView" type="button">换成你的视角</button>
+    <button class="hbtn" id="ocClose" type="button">返回</button>
+  </div>
 </div>
 <div id="lab" hidden>
   <div class="eyebrow">光之实验室</div>
@@ -219,4 +271,10 @@ body.touch #tip { bottom: calc(232px + env(safe-area-inset-bottom, 0px)); }
 <script src="game.js"></script>
 <script src="render.js"></script>
 <script src="replay.js"></script>
+<script src="solver.js"></script>
+<script src="daily-table.js"></script>
+<script src="daily.js"></script>
+<script src="oracle.js"></script>
 <script src="ui.js"></script>
+</body>
+</html>

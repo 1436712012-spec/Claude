@@ -1,0 +1,10 @@
+'use strict';
+/* node test/browser/oracle.js [mirror-lane|lighthouse] — the unseen route: light floods the city, the answer is walked for real, then shown */
+const { kit } = require('./kit.js');
+(async () => {
+  const id = process.argv[2] || 'mirror-lane', { ok, open, shot, done } = await kit('oracle ' + id), pg = await open(), ev = (f, a) => pg.evaluate(f, a), stage = (s) => pg.waitForFunction((s) => SLC.Oracle.stage === s, s, { timeout: 80000 });
+  await pg.click('#bSelect'); await ev((id) => { const i = SLC.LEVELS.findIndex(l => l.id === id); document.querySelectorAll('#lvGrid button')[i + 1].click(); }, id); const t0 = Date.now(); await pg.click('#bOracle'); await pg.waitForFunction(() => SLC.Oracle.tau > 15); await shot(pg, 'flood'); await stage('walk');
+  const o = await ev(() => ({ rounds: SLC.Oracle.round, spots: SLC.Oracle.avoid.length, time: SLC.Oracle.plan.time, seen: SLC.Oracle.run.seen, alarms: SLC.Oracle.run.alarms })); ok('an answer nobody sees', !o.seen && !o.alarms, { ...o, ready: ((Date.now() - t0) / 1000).toFixed(1) + 's' }); if (id === 'mirror-lane') ok('it was glimpsed the first time and went round that spot', o.rounds === 1);
+  await pg.click('#ocSpeed'); await pg.click('#ocSpeed'); await pg.waitForFunction(() => SLC.Oracle.demo.mode !== 'play', null, { timeout: 60000 }); await pg.waitForTimeout(150); const d = await ev(() => [SLC.Oracle.demo.won, SLC.Oracle.demo.stats.alarms, SLC.Oracle.demo.stats.seen, document.getElementById('rpHead').textContent]); ok('the courier on screen wins unseen too', d[0] && !d[1] && !d[2], d[3]); await shot(pg, 'end');
+  await pg.click('#ocPlay'); await pg.waitForTimeout(300); ok('it can be watched again', await ev(() => SLC.Oracle.demo.mode === 'play' && SLC.Oracle.demo.t < 3)); await pg.click('#ocView'); await pg.waitForTimeout(200); ok('…through the courier’s eyes', await ev(() => !SLC.Oracle.truth)); await shot(pg, 'eyes'); await pg.click('#ocTry'); await pg.waitForTimeout(300); ok('and then it is your turn', await ev(() => SLC.Game.mode === 'play' && SLC.Game.t < 1 && !SLC.Game.god)); await done();
+})();

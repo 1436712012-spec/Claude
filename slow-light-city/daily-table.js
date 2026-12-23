@@ -1,0 +1,3 @@
+'use strict';
+/* Written by test/make-daily-table.js — do not edit. Two base-36 digits per day from 2026-12-21: attempt number, par / 5. */
+const DAILY_TABLE = '0j0h1h0e0h1g0j1h1j0f2i0g4k4j2l1j2i0o4i0g1i0j0g0f0l1f1h0h0h0f0g0j1n3f0k0h0l2g1n2d1k0f0d1g0h0m3i0i0j0h0m0l1n3l1i0h0g0g3j1k1d1l3i0k0f0h3l0j0g0k0h0g2h1n1h0f1m0j1l0h3j3e2k0j0h1h0g1j0i1m0i0k1i0j0o0h0h1j2g0i1f0k0i0g0i3g0h0k2g0j4j0g0j1k0k4m4g0h1i1j0d2g0n0i0i1l0j1j0e1m0f2l0k0f1f1j0j4e0h0m0c0f0g0j5l0l0j0c0d0i0m0g0g2i0i2e0k2i3i1k0e2o1g1i0h2k3f0h1j0h1j2j2d1i0g0h0j0h4j2f0k1l0e0f0h2k4j2h0k0g0j2h4i4i0g2j0i0f0f0h';

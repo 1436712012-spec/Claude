@@ -5,12 +5,22 @@
 const WALK = 3.0, DASH = 6.2, BLINK_V = 28, BLINK_D = 6;   // tiles / s, tiles
 const PR = 0.3 * TILE;                                     // player half-size
 const CONE = 0.62, RANGE_DARK = 6.5, RANGE_LIT = 10;       // watcher eyes
+const CHASE = 2.8;                                        // a hunting watcher is a little slower than a walking courier
+const ALARM_ON = 1.2;                                     // seconds an alarm lantern stays lit
 const ST = { patrol: 0, suspect: 1, alert: 2, search: 3, confused: 4, ret: 5 };
 
 const Game = {
+  live: true,            // false for headless simulations (solver, tests): no sound, no UI, no recording
   mode: 'title', t: 0, lvIndex: 0, def: null, world: null,
   player: null, watchers: [], flashes: [], lamps: [], tower: null, pigeons: [], boxes: [], gate: null,
   stats: null, god: false, labTrue: false, input: { x: 0, y: 0, dash: false }, tipsShown: 0, tip: null, events: [],
+
+  sfx(name, arg) { if (this.live || this.audible) Audio.sfx(name, arg); },
+  rec() { return this.live && typeof Replay !== 'undefined' ? Replay : null; },
+  /* an independent copy of the game that can be run as fast as the CPU allows */
+  headless(def) {
+    const g = Object.create(Game); g.live = false; g.input = { x: 0, y: 0 }; g.load(def, -1); g.mode = 'play'; return g;
+  },
 
   load(def, index) {
     this.def = def; this.lvIndex = index; this.t = 0;
@@ -33,13 +43,13 @@ const Game = {
     if (H && def.tower) {
       const [x, y] = c(H), N = 1440, depth = new Float32Array(N);
       for (let i = 0; i < N; i++) { const a = i / N * TAU; const h = W.march(x, y, Math.cos(a), Math.sin(a), 60 * TILE); depth[i] = h ? h.t : 60 * TILE; }
-      this.tower = { x, y, omega: def.tower.omega, arms: def.tower.arms, width: def.tower.width, depth, N, returns: [], cd: 0, lastSweep: -9 };
+      this.tower = { x, y, omega: def.tower.omega, arms: def.tower.arms, width: def.tower.width, depth, N, returns: [], cd: 0, lastSweep: -9, segs: [{ t: -1e6, th: -1e6 * def.tower.omega, w: def.tower.omega }] };
     } else this.tower = null;
     this.watchers = (def.watchers || []).map((wd, i) => this.makeWatcher(wd, i));
     this.pigeons = [];
     for (let i = 0; i < (def.pigeons || 0); i++) { const pg = { i, hist: new Hist(), x: 0, y: 0 }; this.pigeonPos(pg, -12); pg.hist.prefill(0, pg.x, pg.y, 0); this.pigeons.push(pg); }
-    if ((typeof Replay !== 'undefined')) Replay.reset(this);
-    this.stats = { alarms: 0, watchUsed: 0, oldest: 0, maxBeta: 0, blinks: 0, confused: 0, seen: 0 };
+    this.stats = { alarms: 0, watchUsed: 0, oldest: 0, maxBeta: 0, blinks: 0, confused: 0, seen: 0, time: 0 };
+    this.won = null; this.overT = 0; this.runId = (this.runId || 0) + 1; const rec = this.rec(); if (rec) rec.reset(this);
   },
 
   visPoly(x, y, R, n) {
@@ -93,6 +103,8 @@ const Game = {
     pg.y = W.ph / 2 + ay * Math.sin(t * f2 * TAU * 0.25 * (PHYS.ct / 7) + i * 2.9);
   },
 
+  towerAngle(te) { const S = this.tower.segs; let i = S.length - 1; while (i > 0 && S[i].t > te) i--; return S[i].th + (te - S[i].t) * S[i].w; },
+  setTowerSpeed(v) { const T_ = this.tower; if (!T_ || v === T_.omega) return; T_.segs.push({ t: this.t, th: this.towerAngle(this.t), w: v }); if (T_.segs.length > 200) T_.segs.splice(1, 100); T_.omega = v; },
   lampOn(l, te) { const p = ((te + l.phase) % l.period + l.period) % l.period; return p < l.on; },
   beamAt(x, y, te) {   // is (x,y) inside the true beam whose photons left at te?
     const T_ = this.tower; if (!T_) return false;
@@ -100,7 +112,7 @@ const Game = {
     const phi = Math.atan2(dy, dx), di = ((Math.floor(((phi % TAU) + TAU) % TAU / TAU * T_.N)) % T_.N);
     if (d > T_.depth[di]) return false;
     const e = te - d / cpx();
-    for (let k = 0; k < T_.arms; k++) if (Math.abs(angDiff(T_.omega * e + k * TAU / T_.arms, phi)) < T_.width) return true;
+    for (let k = 0; k < T_.arms; k++) if (Math.abs(angDiff(this.towerAngle(e) + k * TAU / T_.arms, phi)) < T_.width) return true;
     return false;
   },
   litAt(x, y, te) {
@@ -111,8 +123,17 @@ const Game = {
     return this.beamAt(x, y, te);
   },
 
-  flash(x, y, kind, extra) { const f = Object.assign({ x, y, t0: this.t, kind, heard: false, reached: new Set() }, extra || {}); this.flashes.push(f); if ((typeof Replay !== 'undefined') && (this.mode === 'play' || this.mode === 'over')) Replay.addFlash(f); return f; },
-  showTip(html) { this.tip = { html, t: this.t }; if (typeof UI !== 'undefined') UI.tip(html); },
+  flash(x, y, kind, extra) { const f = Object.assign({ x, y, t0: this.t, kind, heard: false, reached: new Set() }, extra || {}); this.flashes.push(f); const rec = this.rec(); if (rec && (this.mode === 'play' || this.mode === 'over')) rec.addFlash(f); return f; },
+  /* An alarm is a lantern held up for ALARM_ON seconds. A watcher learns of it only when its light
+     reaches them — straight, or off one mirror. Walls stop it like any other light. */
+  flashReaches(f, x, y) {
+    const c = cpx(), r1 = c * (this.t - f.t0), r0 = r1 - c * ALARM_ON, W = this.world, d = Math.hypot(x - f.x, y - f.y);
+    if (d <= r1 && d >= r0 && W.los(f.x, f.y, x, y)) return true;
+    if (!f.refl) f.refl = W.imageSources(f.x, f.y);
+    for (const e of f.refl) { const dm = Math.hypot(x - e.x, y - e.y); if (dm <= r1 && dm >= r0 && W.viaMirror(f.x, f.y, e, x, y)) return true; }
+    return false;
+  },
+  showTip(html) { this.tip = { html, t: this.t }; if (this.live && typeof UI !== 'undefined') UI.tip(html); },
 
   /* ---------- player ---------- */
   boxHit(x, y) {
@@ -121,11 +142,11 @@ const Game = {
   },
   tryDash() {
     const p = this.player; if (!this.def.abilities.dash || p.dashCD > 0 || p.blink) return;
-    p.dashT = 0.65; p.dashCD = 2.4; Audio.sfx('dash'); this.flash(p.x, p.y, 'dash');
+    p.dashT = 0.65; p.dashCD = 2.4; this.sfx('dash'); this.flash(p.x, p.y, 'dash');
   },
   tryWatch() {
     const p = this.player; if (!this.def.abilities.watch || p.watch <= 0 || p.watchT > 0) return;
-    p.watch--; p.watchT = 3; this.stats.watchUsed++; Audio.sfx('watch');
+    p.watch--; p.watchT = 3; this.stats.watchUsed++; this.sfx('watch');
   },
   tryBlink() {
     const p = this.player; if (!this.def.abilities.blink || p.blinkN <= 0 || p.blink) return;
@@ -136,7 +157,7 @@ const Game = {
     if (d < TILE) return;
     p.blinkN--; this.stats.blinks++;
     p.blink = { sx: p.x, sy: p.y, dx, dy, d, done: 0, t0: this.t };
-    p.trail = []; Audio.sfx('blink');
+    p.trail = []; this.sfx('blink');
   },
 
   updatePlayer(dt) {
@@ -173,7 +194,7 @@ const Game = {
   /* ---------- watchers ---------- */
   watcherSees(w) {
     const p = this.player, c = cpx(), out = [];
-    const imgs = imagesOf(this.world, p.hist, w.x, w.y, this.t, { maxDist: RANGE_LIT * TILE });
+    const imgs = imagesOf(this.world, p.hist, w.x, w.y, this.t, { maxDist: RANGE_LIT * TILE, face: w.ang, half: CONE });
     for (const q of imgs) {
       const ax = q.path ? q.path[0] : q.x, ay = q.path ? q.path[1] : q.y;
       const dir = Math.atan2(ay - w.y, ax - w.x);
@@ -203,11 +224,13 @@ const Game = {
   },
   stepAlong(w, dt, sp) {
     if (!w.path || !w.path.length) return true;
-    const n = w.path[0], dx = n[0] - w.x, dy = n[1] - w.y, d = Math.hypot(dx, dy), s = sp * dt;
-    const want = Math.atan2(dy, dx);
-    if (d <= s) { w.x = n[0]; w.y = n[1]; w.path.shift(); } else { w.x += dx / d * s; w.y += dy / d * s; }
-    w.vx = dx / (d || 1) * sp; w.vy = dy / (d || 1) * sp;
-    if (d > 0.5) w.ang = angLerp(w.ang, want, 1 - Math.exp(-dt * 7));
+    const x0 = w.x, y0 = w.y; let s = sp * dt;
+    while (s > 0 && w.path.length) {
+      const n = w.path[0], dx = n[0] - w.x, dy = n[1] - w.y, d = Math.hypot(dx, dy);
+      if (d <= s) { w.x = n[0]; w.y = n[1]; w.path.shift(); s -= d; } else { w.x += dx / d * s; w.y += dy / d * s; s = 0; }
+    }
+    const mx = w.x - x0, my = w.y - y0; w.vx = mx / dt; w.vy = my / dt;
+    if (mx * mx + my * my > 1e-6) w.ang = angLerp(w.ang, Math.atan2(my, mx), 1 - Math.exp(-dt * 7));
     return !w.path.length;
   },
   updateWatcher(w, dt) {
@@ -219,7 +242,7 @@ const Game = {
       for (const q of seen) this.stats.oldest = Math.max(this.stats.oldest, q.delay);
       let far = 0; for (const a of seen) for (const b of seen) far = Math.max(far, Math.hypot(a.x - b.x, a.y - b.y));
       if (far > TILE * 1.5 && w.state !== ST.confused) {
-        w.state = ST.confused; w.stT = 0; w.sus = Math.max(w.sus, 0.6); this.stats.confused++; Audio.sfx('confuse');
+        w.state = ST.confused; w.stT = 0; w.sus = Math.max(w.sus, 0.6); this.stats.confused++; this.sfx('confuse');
         this.flash(w.x, w.y, 'confuse');
       }
     }
@@ -228,9 +251,13 @@ const Game = {
       case ST.patrol: case ST.ret: {
         if (best) { w.state = ST.suspect; w.stT = 0; break; }
         if (w.state === ST.ret) { if (this.stepAlong(w, dt, w.speed)) w.state = ST.patrol; break; }
-        const n = w.loop[w.li]; const dx = n[0] - w.x, dy = n[1] - w.y, d = Math.hypot(dx, dy), s = w.speed * dt;
-        if (d <= s) { w.x = n[0]; w.y = n[1]; w.li = (w.li + 1) % w.loop.length; }
-        else { w.x += dx / d * s; w.y += dy / d * s; w.vx = dx / d * w.speed; w.vy = dy / d * w.speed; w.ang = angLerp(w.ang, Math.atan2(dy, dx), 1 - Math.exp(-dt * 6)); }
+        const x0 = w.x, y0 = w.y; let s = w.speed * dt;
+        for (let guard = 0; s > 0 && guard < 50; guard++) {
+          const n = w.loop[w.li], dx = n[0] - w.x, dy = n[1] - w.y, d = Math.hypot(dx, dy);
+          if (d <= s) { w.x = n[0]; w.y = n[1]; w.li = (w.li + 1) % w.loop.length; s -= d; if (w.loop.length === 1) break; } else { w.x += dx / d * s; w.y += dy / d * s; s = 0; }
+        }
+        const mx = w.x - x0, my = w.y - y0; w.vx = mx / dt; w.vy = my / dt;
+        if (mx * mx + my * my > 1e-6) w.ang = angLerp(w.ang, Math.atan2(my, mx), 1 - Math.exp(-dt * 6));
         w.sus = Math.max(0, w.sus - dt * 0.3);
         break;
       }
@@ -239,9 +266,11 @@ const Game = {
           const ax = best.path ? best.path[0] : best.x, ay = best.path ? best.path[1] : best.y;
           w.ang = angLerp(w.ang, Math.atan2(ay - w.y, ax - w.x), 1 - Math.exp(-dt * 4));
           const tiles = best.len / TILE;
-          let rate = clamp(1.5 - tiles * 0.13, 0.35, 1.5) * (best.lit ? 1.9 : 1) * (tiles < 2.2 ? 2.5 : 1);
+          // Stepping out of sight does not help at once: images already on their way keep arriving for (distance / c).
+          // The farther the watcher, the longer that tail, so the slower they make up their mind.
+          const rate = clamp(0.85 - tiles * 0.075, 0.3, 0.85) * (best.lit ? 1.5 : 1) * (tiles < 2.2 ? 2.2 : 1);
           w.sus += rate * dt;
-          if (Math.floor(w.sus * 6) !== Math.floor((w.sus - rate * dt) * 6)) Audio.sfx('sus', w.sus);
+          if (Math.floor(w.sus * 6) !== Math.floor((w.sus - rate * dt) * 6)) this.sfx('sus', w.sus);
           w.lastImg = [best.x, best.y];
           if (w.sus >= 1) this.alert(w, best.x, best.y, true);
         } else {
@@ -252,7 +281,7 @@ const Game = {
       }
       case ST.alert: {
         if (best) { w.target = [best.x, best.y]; if (w.stT > 0.25) { this.goTo(w, best.x, best.y); w.stT = 0; } }
-        if (this.stepAlong(w, dt, w.speed * 2.1)) { w.state = ST.search; w.stT = 0; w.searchA = w.ang; }
+        if (this.stepAlong(w, dt, Math.min(w.speed * 2.1, CHASE * TILE))) { w.state = ST.search; w.stT = 0; w.searchA = w.ang; }
         break;
       }
       case ST.search: {
@@ -267,7 +296,7 @@ const Game = {
         break;
       }
     }
-    if (!w.passive && this.mode !== 'lab' && p.alive && Math.hypot(w.x - p.x, w.y - p.y) < TILE * 0.6) this.caught(w);
+    if (!w.passive && this.mode === 'play' && p.alive && Math.hypot(w.x - p.x, w.y - p.y) < TILE * 0.6) this.caught(w);
     const code = w.state * 10 + clamp(w.sus, 0, 0.999) * 9.9;
     w.hist.push(this.t, w.x, w.y, w.vx || 0, w.vy || 0, w.ang, code);
   },
@@ -277,18 +306,21 @@ const Game = {
   },
 
   caught(w) {
-    const p = this.player; p.alive = false; Audio.sfx('caught'); if ((typeof Replay !== 'undefined')) Replay.caughtBy = w.i;
+    const p = this.player; p.alive = false; this.sfx('caught'); const rec = this.rec(); if (rec) rec.caughtBy = w.i;
     this.flash(p.x, p.y, 'alarm');
     this.end(false, w);
   },
   end(win, w) {
-    this.mode = 'over'; this.overT = 0;
-    setTimeout(() => typeof UI !== 'undefined' && UI.result(win, w), win ? 900 : 1100);
+    if (this.won !== null) return;
+    this.won = win; this.mode = 'over'; this.overT = 0; this.stats.time = this.t;
+    this.final = Object.assign({}, this.stats);      // the numbers at the decisive moment
+    if (this.live) { const run = this.runId; setTimeout(() => { if (this.runId === run && this.mode === 'over' && typeof UI !== 'undefined') UI.result(win, w); }, win ? 900 : 1100); }
   },
 
   /* ---------- per frame ---------- */
   update(dt) {
     if (this.mode !== 'play' && this.mode !== 'lab' && this.mode !== 'title' && this.mode !== 'over') return;
+    if (!(dt > 0)) return;
     this.t += dt;
     const p = this.player, c = cpx();
     if (this.mode === 'play' || this.mode === 'lab') this.updatePlayer(dt);
@@ -303,14 +335,14 @@ const Game = {
     if (this.mode === 'play') {
       for (const b of this.boxes) if (!b.done && Math.hypot(b.x - p.x, b.y - p.y) < TILE * 0.85) {
         b.done = true; b.doneT = this.t; const n = this.boxes.filter(x => x.done).length;
-        Audio.sfx('deliver', n); this.flash(b.x, b.y, 'gold');
+        this.sfx('deliver', n); this.flash(b.x, b.y, 'gold');
         if (n === this.boxes.length && this.gate) {
           this.gate.open = true; this.gate.openT = this.t; this.world.g[this.gate.ty * this.world.w + this.gate.tx] = T.FLOOR;
-          this.flash(this.gate.x, this.gate.y, 'gate', { delay: 0 }); Audio.sfx('gate');
-          this.showTip('所有信都送到了。<em>城门已开</em>，去右下角。');
+          this.flash(this.gate.x, this.gate.y, 'gate', { delay: 0 }); this.sfx('gate');
+          this.showTip('所有信都送到了。<em>城门已开</em>，等它的光传到，你身边会出现指向它的箭头。');
         }
       }
-      if (this.gate && this.gate.open && Math.hypot(this.gate.x - p.x, this.gate.y - p.y) < TILE * 0.7 && p.alive) { Audio.sfx('win'); this.flash(p.x, p.y, 'gate'); this.end(true); }
+      if (this.gate && this.gate.open && Math.hypot(this.gate.x - p.x, this.gate.y - p.y) < TILE * 0.7 && p.alive) { this.sfx('win'); this.flash(p.x, p.y, 'gate'); this.end(true); }
       const tips = this.def.tips || [];
       while (this.tipsShown < tips.length && this.t >= tips[this.tipsShown][0]) this.showTip(tips[this.tipsShown++][1]);
     }
@@ -319,7 +351,7 @@ const Game = {
     if (T_) {
       T_.cd = Math.max(0, T_.cd - dt);
       if (this.beamAt(p.x, p.y, this.t)) {
-        if (this.t - T_.lastSweep > 0.6) { Audio.sfx('beam'); }
+        if (this.t - T_.lastSweep > 0.6) { this.sfx('beam'); }
         T_.lastSweep = this.t;
         if (this.mode === 'play' && T_.cd <= 0 && p.alive) {
           const d = Math.hypot(p.x - T_.x, p.y - T_.y);
@@ -336,17 +368,18 @@ const Game = {
       const f = this.flashes[i], r = c * (this.t - f.t0);
       if (f.kind === 'alarm' && f.report) for (const w of this.watchers) {
         if (w === f.src || f.reached.has(w.i) || w.passive) continue;
-        if (Math.hypot(w.x - f.x, w.y - f.y) <= r) { f.reached.add(w.i); if (w.state !== ST.alert) { w.alarmed = true; this.alert(w, f.report[0], f.report[1], false); } }
+        if (this.flashReaches(f, w.x, w.y)) { f.reached.add(w.i); if (w.state !== ST.alert) { w.alarmed = true; this.alert(w, f.report[0], f.report[1], false); } }
       }
       if (!f.heard && r >= Math.hypot(p.x - f.x, p.y - f.y)) {
         f.heard = true;
-        if (f.kind === 'alarm' && this.mode !== 'over') Audio.sfx('alarm');
-        if (f.kind === 'click') Audio.sfx('flash', f.note);
+        if (f.kind === 'alarm' && this.mode !== 'over') this.sfx('alarm');
+        if (f.kind === 'click') this.sfx('flash', f.note);
       }
       if (r > (this.world.pw + this.world.ph) * 2.2) this.flashes.splice(i, 1);
     }
     if (p.trail.length && this.t - p.trail[p.trail.length - 1].t > 8) p.trail = [];
-    if ((this.mode === 'play' || this.mode === 'over') && (typeof Replay !== 'undefined')) Replay.rec(this);
+    if (this.mode === 'over') this.overT += dt;
+    const rec = this.rec(); if (rec && (this.mode === 'play' || (this.mode === 'over' && this.overT < 0.9))) rec.rec(this);
   },
 
   /* title screen: a little courier wanders the lab on its own */

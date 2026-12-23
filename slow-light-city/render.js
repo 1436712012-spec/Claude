@@ -10,29 +10,54 @@ const R = {
     this.fog = document.createElement('canvas'); this.fx = this.fog.getContext('2d');
     addEventListener('resize', () => this.resize()); this.resize();
   },
+  /* Smooth motion comes before sharpness: when the picture cannot be filled in time, it is drawn with fewer pixels.
+     A step that does not make it faster (a phone saving battery caps the frame rate) is taken back for good. */
+  q: 0, good: 0, gaps: [], before: 0, pace: 0, fixed: false, tries: 0, scene: '',
+  steps() { const b = Math.min(2, devicePixelRatio || 1); return [b, b * 0.75, b * 0.5].filter((v, i) => !i || v >= 0.7); },
+  sharpness(q) { this.q = q; this.gaps = []; this.resize(); },
+  tune(ms, scene) {
+    if (scene !== this.scene) { this.scene = scene; this.gaps = []; if (this.before) { this.before = 0; this.sharpness(this.good); } return; }      // two scenes cannot be compared
+    if (ms > 250 || scene === 'busy' || this.fixed || this.gaps.push(ms) < 24) return;
+    const m = this.pace = this.gaps.sort((a, b) => a - b)[12], was = this.before; this.gaps = []; this.before = 0;
+    if (was && m > was * 0.88) { this.fixed = true; this.sharpness(this.good); return; }
+    this.good = this.q;
+    if (m > 25 && this.q < this.steps().length - 1) { this.before = m; this.sharpness(this.q + 1); }
+  },
+  /* a new run may try one step sharper again if everything has been fluent since (twice at most) */
+  hope() { if (this.q && !this.fixed && !this.before && this.pace < 18 && this.tries++ < 2) { this.good = this.q - 1; this.sharpness(this.good); } },
   resize() {
-    this.dpr = Math.min(2, devicePixelRatio || 1);
+    const st = this.steps(); this.q = Math.min(this.q, st.length - 1); this.dpr = st[this.q];
     this.W = innerWidth; this.H = innerHeight;
     this.cv.width = Math.round(this.W * this.dpr); this.cv.height = Math.round(this.H * this.dpr);
     this.fog.width = Math.ceil(this.cv.width / 2); this.fog.height = Math.ceil(this.cv.height / 2);
   },
+  /* how much of the window belongs to panels and thumbs, and how small a tile may get, for each kind of screen */
+  layout(mode) {
+    const touch = document.body.classList.contains('touch'), narrow = this.W < 760, tall = (id) => document.getElementById(id).offsetHeight;
+    const head = this.H < 480 ? 46 : narrow ? 78 : 56;
+    if (mode === 'replay') return { top: head, bot: tall('replay') + 22, min: 0.5 };
+    if (mode === 'oracle') return { top: head, bot: tall('oracle') + 22, min: Oracle.stage === 'walk' ? 0.5 : 0 };
+    if (mode === 'lab' && touch && this.W < this.H) return { top: 84 + tall('lab'), bot: 180, min: 20 / TILE };
+    if (touch && this.W > this.H) return { top: 0, bot: 0, min: 20 / TILE, over: [58, 152] };      // the map may scroll past its edge to stay clear of the thumbs
+    if (touch) return { top: narrow ? 76 : 64, bot: 180, min: 20 / TILE };
+    return { top: 64, bot: 76, min: 22 / TILE };
+  },
   camera() {
-    const G = Game, wd = G.world, touch = document.body.classList.contains('touch');
-    const top = G.mode === 'title' ? 0 : 64, bot = G.mode === 'title' ? 0 : G.mode === 'replay' ? 150 : (touch ? 200 : 76);
-    const fit = Math.min(this.W / wd.pw, (this.H - top - bot) / wd.ph);
-    let s = G.mode === 'title' ? Math.max(this.W / wd.pw, this.H / wd.ph) : Math.max(fit, Math.min(1.1, 22 / TILE));
-    this.s = s;
-    const vw = this.W / s, vh = (this.H - top - bot) / s;
-    let cx, cy;
-    if (vw >= wd.pw) cx = wd.pw / 2; else cx = clamp(G.player.x, vw / 2, wd.pw - vw / 2);
-    if (vh >= wd.ph) cy = wd.ph / 2; else cy = clamp(G.player.y, vh / 2, wd.ph - vh / 2);
-    this.cx = this.W / 2 - cx * s; this.cy = top + (this.H - top - bot) / 2 - cy * s;
+    const G = Game, wd = G.world, mode = this.as || G.mode;
+    if (mode === 'title') { const s = this.s = Math.max(this.W / wd.pw, this.H / wd.ph), vw = this.W / s, vh = this.H / s; this.cx = this.W / 2 - clamp(G.player.x, vw / 2, wd.pw - vw / 2) * s; this.cy = this.H / 2 - clamp(G.player.y, vh / 2, wd.ph - vh / 2) * s; this.eye = null; return; }
+    const { top, bot, min, over } = this.layout(mode), free = this.H - top - bot; let s = Math.max(Math.min(this.W / wd.pw, free / wd.ph), min);
+    const vw = this.W / s, vh = free / s, o0 = over ? over[0] / s : 0, o1 = over ? over[1] / s : 0;
+    let cx = vw >= wd.pw ? wd.pw / 2 : clamp(G.player.x, vw / 2, wd.pw - vw / 2);
+    let cy = vh - o0 - o1 >= wd.ph ? wd.ph / 2 : over ? clamp(G.player.y, Math.min(vh / 2 - o0, wd.ph / 2), Math.max(wd.ph - vh / 2 + o1, wd.ph / 2)) : vh >= wd.ph ? wd.ph / 2 : clamp(G.player.y, vh / 2, wd.ph - vh / 2);
+    if (mode === 'oracle' && this.eye) { const k = 0.08; s = lerp(this.eye.s, s, k); cx = lerp(this.eye.x, cx, k); cy = lerp(this.eye.y, cy, k); }     // glide from the whole city down to the courier
+    this.eye = { s, x: cx, y: cy }; this.s = s; this.cx = this.W / 2 - cx * s; this.cy = top + free / 2 - cy * s;
+    this.free = { l: 20, r: this.W - 20, t: (over ? over[0] : top) + 16, b: this.H - (over ? 24 : bot) - 14 };
   },
 
   /* ---------- static city ---------- */
   buildBG() {
     const wd = Game.world, k = 2, c = document.createElement('canvas'); c.width = wd.pw * k; c.height = wd.ph * k;
-    const x = c.getContext('2d'); x.scale(k, k);
+    let x = c.getContext('2d'); x.scale(k, k);
     x.fillStyle = '#0a1122'; x.fillRect(0, 0, wd.pw, wd.ph);
     for (let ty = 0; ty < wd.h; ty++) for (let tx = 0; tx < wd.w; tx++) {
       const t = wd.at(tx, ty), X = tx * TILE, Y = ty * TILE, h = hash(tx * 31 + ty * 17);
@@ -43,6 +68,7 @@ const R = {
         for (let r = 0; r < 2; r++) { const off = (r + ty) % 2 ? 8 : 0; x.beginPath(); x.moveTo(X, Y + r * 16 + .5); x.lineTo(X + TILE, Y + r * 16 + .5); x.stroke(); for (let q = off; q < TILE; q += 16) { x.beginPath(); x.moveTo(X + q + .5, Y + r * 16); x.lineTo(X + q + .5, Y + r * 16 + 16); x.stroke(); } }
       }
     }
+    const wc = document.createElement('canvas'); wc.width = c.width; wc.height = c.height; const floor = x; x = wc.getContext('2d'); x.scale(k, k);      // walls on their own layer
     for (let ty = 0; ty < wd.h; ty++) for (let tx = 0; tx < wd.w; tx++) {
       const t = wd.at(tx, ty), X = tx * TILE, Y = ty * TILE, h = hash(tx * 7 + ty * 13);
       if (t === T.WALL || t === T.GATE || t === T.TOWER) {
@@ -67,7 +93,7 @@ const R = {
       }
     }
     if (Game.tower) { const T_ = Game.tower; x.fillStyle = '#1b2440'; x.beginPath(); x.arc(T_.x, T_.y, 15, 0, TAU); x.fill(); x.strokeStyle = 'rgba(255,230,170,.5)'; x.lineWidth = 2; x.stroke(); }
-    this.bg = c;
+    floor.drawImage(wc, 0, 0, wd.pw, wd.ph); this.bg = c; this.walls = wc; this.fans = new Map();
   },
 
   /* ---------- geometry of perception ---------- */
@@ -87,6 +113,7 @@ const R = {
     const t0 = performance.now(), G = Game, x = this.x, c = cpx();
     if (!G.world) return;
     if (G.mode === 'replay') { Replay.frame(); return; }
+    if (G.mode === 'oracle') { Oracle.frame(); return; }
     this.camera();
     x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = '#060a16'; x.fillRect(0, 0, this.cv.width, this.cv.height);
     const S = this.s * this.dpr; x.setTransform(S, 0, 0, S, this.cx * this.dpr, this.cy * this.dpr);
@@ -102,6 +129,7 @@ const R = {
     /* field of view → fog */
     this.fogOf(p);
     x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.drawImage(this.fog, 0, 0, this.cv.width, this.cv.height); x.restore();
+    this.known(x);
 
     /* light layer: light scattered by the night fog, seen above the roofs */
     x.save(); x.globalCompositeOperation = 'lighter';
@@ -123,7 +151,7 @@ const R = {
     for (const w of G.watchers) for (const q of w.seen) this.ghost(x, q);
     if (G.tower) for (const r of G.tower.returns) { const f = (G.t - r.t0) / (r.arrive - r.t0); const rx = lerp(r.x, G.tower.x, f), ry = lerp(r.y, G.tower.y, f); x.save(); x.globalCompositeOperation = 'lighter'; const g = x.createRadialGradient(rx, ry, 0, rx, ry, 14); g.addColorStop(0, 'rgba(255,90,110,1)'); g.addColorStop(1, 'rgba(255,90,110,0)'); x.fillStyle = g; x.beginPath(); x.arc(rx, ry, 14, 0, TAU); x.fill(); x.restore(); x.strokeStyle = 'rgba(255,84,112,.35)'; x.setLineDash([3, 5]); x.beginPath(); x.moveTo(rx, ry); x.lineTo(G.tower.x, G.tower.y); x.stroke(); x.setLineDash([]); }
     for (const pg of G.pigeons) this.pigeon(x, pg, p);
-    this.playerDraw(x, p);
+    this.wayOut(x, p); this.pastSelves(x, p); this.playerDraw(x, p); this.signs(x, p);
 
     // pocket-watch tint
     if (G.god && G.mode !== 'lab') { x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = 'rgba(80,220,255,0.06)'; x.fillRect(0, 0, this.cv.width, this.cv.height); }
@@ -133,6 +161,9 @@ const R = {
     vg.addColorStop(0, 'rgba(6,10,22,0)'); vg.addColorStop(1, 'rgba(6,10,22,0.7)'); x.fillStyle = vg; x.fillRect(0, 0, this.cv.width, this.cv.height);
     this.frameMs = lerp(this.frameMs, performance.now() - t0, 0.1);
   },
+
+  /* a courier knows the streets by heart: walls stay readable in the dark, only what moves there is hidden */
+  known(x) { if (Game.mode === 'title') return; x.save(); x.globalAlpha = 0.34; x.drawImage(this.walls, 0, 0, Game.world.pw, Game.world.ph); x.restore(); },
 
   fogOf(p) {
     const G = Game, f = this.fx, k = this.dpr / 2 * this.s;
@@ -193,7 +224,7 @@ const R = {
     for (let k = 0; k < T_.arms; k++) {
       let prev = null;
       for (let e = t; e > t - Tm; e -= de) {
-        const s = c * (t - e), th = T_.omega * e + k * TAU / T_.arms;
+        const s = c * (t - e), th = G.towerAngle(e) + k * TAU / T_.arms;
         const a1 = th - T_.width, a2 = th + T_.width, r1 = radius(s, a1), r2 = radius(s, a2);
         const ok = r1 >= 0 && r2 >= 0 && r1 < depth(a1) && r2 < depth(a2) && r1 < maxR;
         const cur = ok ? [T_.x + Math.cos(a1) * r1, T_.y + Math.sin(a1) * r1, T_.x + Math.cos(a2) * r2, T_.y + Math.sin(a2) * r2, (r1 + r2) / 2] : null;
@@ -209,17 +240,34 @@ const R = {
     x.fillStyle = g; x.beginPath(); x.arc(T_.x, T_.y, 40, 0, TAU); x.fill();
   },
 
+  /* clip shapes for a light at (px,py), remembered while the map stays the same */
+  fanOf(px, py) {
+    const key = Math.round(px) + ',' + Math.round(py); let F = this.fans.get(key); if (F) return F;
+    F = Game.world.fan(px, py).map(e => {
+      const P = new Path2D();
+      if (e.rays) e.rays.forEach((r, i) => { i ? P.lineTo(r.pts[2], r.pts[3]) : P.moveTo(r.pts[2], r.pts[3]); });
+      else for (const q of e.quads) { P.moveTo(q[0], q[1]); P.lineTo(q[2], q[3]); P.lineTo(q[4], q[5]); P.lineTo(q[6], q[7]); P.closePath(); }
+      return { x: e.x, y: e.y, P, bounced: !e.rays };
+    });
+    if (this.fans.size > 80) this.fans.clear(); this.fans.set(key, F); return F;
+  },
   flashes(x, c) {
     const G = Game, t = G.t;
     const col = { gold: [255, 200, 110], alarm: [255, 84, 112], gate: [143, 233, 255], dash: [143, 233, 255], confuse: [200, 150, 255] };
     for (const f of G.flashes) {
-      const s = c * (t - f.t0); const rgb = f.hue != null ? hsl(f.hue, 90, 70) : (col[f.kind] || [200, 220, 255]);
-      const life = f.kind === 'dash' ? 0.6 : f.kind === 'confuse' ? 0.8 : 3.2;
-      const fade = clamp(1 - (t - f.t0) / life, 0, 1) * (f.kind === 'alarm' ? 1 : 0.85);
-      if (fade <= 0) continue;
-      x.beginPath(); if (!this.ell(x, f.x, f.y, s)) continue;
-      x.strokeStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${fade})`; x.lineWidth = f.kind === 'alarm' ? 3 : 2; x.stroke();
-      x.fillStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${fade * 0.07})`; x.fill();
+      const s = c * (t - f.t0), rgb = f.hue != null ? hsl(f.hue, 90, 70) : (col[f.kind] || [200, 220, 255]), al = f.kind === 'alarm';
+      // it starts to fade when its light reaches you, not when it left
+      const age = t - f.t0 - (G.god ? 0 : Math.hypot(G.player.x - f.x, G.player.y - f.y) / c), life = f.kind === 'dash' ? 0.6 : f.kind === 'confuse' ? 0.8 : 3.2, fade = clamp(1 - age / life, 0, 1) * (al ? 1 : 0.85);
+      if (age < 0 || fade <= 0 || s <= 0) continue;
+      for (const e of this.fanOf(f.x, f.y)) {              // straight light first, then what each mirror throws back
+        const k = e.bounced ? 0.75 : 1; x.save(); x.clip(e.P); x.beginPath();
+        if (this.ell(x, e.x, e.y, s)) {
+          x.strokeStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${fade * k})`; x.lineWidth = al ? 3 : 2; x.stroke();
+          if (al) this.ell(x, e.x, e.y, s - c * ALARM_ON);     // the alarm lantern stays lit for a while: everyone inside this band can see it
+          x.fillStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${fade * k * (al ? 0.2 : 0.07)})`; x.fill('evenodd');
+        }
+        x.restore();
+      }
     }
     // the light boom of a super-luminal jump: wavefronts from every point of the path, their envelope is a cone
     const p = G.player;
@@ -258,6 +306,32 @@ const R = {
       for (let i = -9; i <= 9; i += 6) { x.beginPath(); x.moveTo(i, -12); x.lineTo(i, 12); x.stroke(); }
       x.globalAlpha = 1;
     }
+    x.restore();
+  },
+
+  /* once the light of the opening gate has reached you, chevrons run from you towards it */
+  gateKnown(p) { const G = Game, g = G.gate; return G.mode === 'play' && g && g.open && G.t - g.openT >= Math.hypot(g.x - p.x, g.y - p.y) / cpx(); },
+  wayOut(x, p) {
+    const g = Game.gate; if (!this.gateKnown(p) || Math.hypot(g.x - p.x, g.y - p.y) < 2.5 * TILE) return;
+    x.save(); x.translate(p.x, p.y); x.rotate(Math.atan2(g.y - p.y, g.x - p.x)); x.strokeStyle = '#8fe9ff'; x.lineWidth = 2.6; x.lineCap = x.lineJoin = 'round';
+    for (let k = 0; k < 3; k++) { const u = (Game.t * 1.1 + k / 3) % 1, r = 22 + u * 26; x.globalAlpha = Math.sin(u * Math.PI); x.beginPath(); x.moveTo(r - 5, -7); x.lineTo(r + 2, 0); x.lineTo(r - 5, 7); x.stroke(); }
+    x.restore();
+  },
+  /* letters and the open gate outside the window leave a small sign on its edge, with the distance in tiles */
+  signs(x, p) {
+    const G = Game, q = this.free; if (G.mode !== 'play' || !q) return;
+    const X = (v) => v * this.s + this.cx, Y = (v) => v * this.s + this.cy, sx = clamp(X(p.x), q.l, q.r), sy = clamp(Y(p.y), q.t, q.b);
+    x.save(); x.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); x.textAlign = 'center';
+    const sign = (o, col, letter) => {
+      const ox = X(o.x), oy = Y(o.y); if (ox > 4 && ox < this.W - 4 && oy > 4 && oy < this.H - 4) return;
+      const dx = ox - sx, dy = oy - sy, f = Math.min(dx > 0 ? (q.r - sx) / dx : dx < 0 ? (q.l - sx) / dx : 1, dy > 0 ? (q.b - sy) / dy : dy < 0 ? (q.t - sy) / dy : 1, 1), ex = sx + dx * f, ey = sy + dy * f, a = Math.atan2(dy, dx);
+      x.save(); x.translate(ex, ey); x.fillStyle = 'rgba(6,10,22,.82)'; x.strokeStyle = col; x.lineWidth = 1.4; x.beginPath(); x.arc(0, 0, 12, 0, TAU); x.fill(); x.stroke();
+      if (letter) { x.strokeStyle = '#ece6d6'; x.lineWidth = 1.2; x.strokeRect(-5.5, -4, 11, 8); x.beginPath(); x.moveTo(-5.5, -4); x.lineTo(0, 1); x.lineTo(5.5, -4); x.stroke(); } else { x.strokeStyle = col; x.lineWidth = 1.6; x.beginPath(); x.arc(0, 0, 5.5, Game.t * 2, Game.t * 2 + 4.6); x.stroke(); }
+      x.save(); x.rotate(a); x.fillStyle = col; x.beginPath(); x.moveTo(18, 0); x.lineTo(13, -4); x.lineTo(13, 4); x.closePath(); x.fill(); x.restore();
+      x.font = '600 10px "JetBrains Mono", monospace'; x.fillStyle = '#ece6d6'; x.fillText(Math.round(Math.hypot(o.x - p.x, o.y - p.y) / TILE), 0, ey > this.H / 2 ? -17 : 25); x.restore();
+    };
+    for (const b of G.boxes) if (!b.done) sign(b, '#ff8a9c', true);
+    if (this.gateKnown(p)) sign(G.gate, '#8fe9ff', false);
     x.restore();
   },
 
@@ -336,6 +410,24 @@ const R = {
       const gl = x.createRadialGradient(0, 0, 0, 0, 0, sz * 3); gl.addColorStop(0, `rgba(${r},${g},${b},.55)`); gl.addColorStop(1, `rgba(${r},${g},${b},0)`); x.fillStyle = gl; x.beginPath(); x.arc(0, 0, sz * 3, 0, TAU); x.fill();
       x.rotate(q.a); const fl = Math.sin(Game.t * 18 + pg.i) * 0.6;
       x.strokeStyle = `rgb(${r},${g},${b})`; x.lineWidth = 2; x.beginPath(); x.moveTo(-sz, -sz * fl); x.lineTo(0, 0); x.lineTo(-sz, sz * fl); x.stroke();
+      x.restore();
+    }
+  },
+  /* Outrun your own light and you can turn round and see yourself, still on the way.
+     A mirror shows you too, late by the time light needs to go there and back. */
+  pastSelves(x, p) {
+    const G = Game; if (!p.hist || !p.hist.roots || G.mode === 'title') return;
+    const imgs = imagesOf(G.world, p.hist, p.x, p.y, G.t, { maxDist: 14 * TILE });
+    let mirrored = 0;
+    for (const q of imgs) {
+      if (q.delay < 0.06 || Math.hypot(q.x - p.x, q.y - p.y) < 0.45 * TILE) continue;
+      if (q.path && ++mirrored > 3) continue;
+      const al = q.path ? 0.32 : 0.85; x.save(); x.globalAlpha = al; x.translate(q.x, q.y);
+      const g = x.createRadialGradient(0, 0, 0, 0, 0, 22); g.addColorStop(0, q.rev ? 'rgba(200,170,255,.55)' : 'rgba(143,233,255,.5)'); g.addColorStop(1, 'rgba(143,233,255,0)');
+      x.fillStyle = g; x.beginPath(); x.arc(0, 0, 22, 0, TAU); x.fill();
+      x.fillStyle = q.rev ? 'rgba(214,190,255,.9)' : 'rgba(190,240,255,.9)'; x.beginPath(); x.arc(0, 0, 7, 0, TAU); x.fill();
+      x.strokeStyle = 'rgba(234,252,255,.7)'; x.setLineDash([2, 3]); x.lineWidth = 1; x.beginPath(); x.arc(0, 0, 11, 0, TAU); x.stroke(); x.setLineDash([]);
+      if (!q.path) { x.font = '9.5px "Noto Sans SC", sans-serif'; x.textAlign = 'center'; x.fillStyle = q.rev ? '#d6beff' : '#bdf0ff'; x.fillText(q.rev ? '倒着走的你' : q.delay.toFixed(1) + 's 前的你', 0, -16); }
       x.restore();
     }
   },

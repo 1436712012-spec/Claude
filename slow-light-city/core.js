@@ -87,19 +87,38 @@ class World {
   /* ray with up to `bounces` reflections. Returns polyline [x0,y0,x1,y1,...] and leg count */
   ray(ox, oy, ang, maxD, bounces) {
     let dx = Math.cos(ang), dy = Math.sin(ang), x = ox, y = oy, left = maxD;
-    const pts = [x, y]; let sid = '';
+    const pts = [x, y]; let sid = '', first = null;
     for (let b = 0; b <= bounces; b++) {
       const h = this.march(x, y, dx, dy, left, b > 0 ? 1e-4 : 0);
       if (!h) { pts.push(x + dx * left, y + dy * left); break; }
       pts.push(h.x, h.y); left -= h.t;
       const refl = h.type === T.MIRROR || h.type === T.DIAG_F || h.type === T.DIAG_B;
       if (!refl || b === bounces || left <= 1) break;
-      sid += h.tx + ',' + h.ty + ',' + h.side + ';';
+      // one name per mirror plane, so neighbouring mirror blocks act as one long mirror
+      sid += (h.type === T.MIRROR ? (h.side === 0 ? 'x' + Math.round(h.x) : 'y' + Math.round(h.y)) : h.tx + ',' + h.ty) + ';'; if (!first) first = h;
       if (h.type === T.MIRROR) { if (h.side === 0) dx = -dx; else dy = -dy; x = h.x - (h.side === 0 ? -dx : 0) * 0 ; y = h.y; x = h.x + dx * 0.02; y = h.y + dy * 0.02; }
       else if (h.type === T.DIAG_F) { const ndx = -dy, ndy = -dx; dx = ndx; dy = ndy; x = h.x + dx * 0.02; y = h.y + dy * 0.02; }
       else { const ndx = dy, ndy = dx; dx = ndx; dy = ndy; x = h.x + dx * 0.02; y = h.y + dy * 0.02; }
     }
-    return { pts, sid };
+    return { pts, sid, first };
+  }
+
+  /* Everywhere light from (x,y) can go: the straight light, and one patch per mirror it meets.
+     A patch looks as if its light came from a second source behind the mirror. */
+  fan(x, y, maxD = 60 * TILE, N = 720) {
+    const rays = [], out = [{ x, y, quads: null, rays }]; for (let i = 0; i < N; i++) rays.push(this.ray(x, y, i / N * TAU, maxD, 1));
+    const by = new Map();
+    for (let i = 0; i < N; i++) {
+      const a = rays[i], b = rays[(i + 1) % N]; if (a.pts.length < 6 || b.pts.length < 6 || a.sid !== b.sid) continue;
+      let e = by.get(a.sid);
+      if (!e) {
+        const h = a.first, X = h.tx * TILE, Y = h.ty * TILE;
+        const [ix, iy] = h.type === T.MIRROR ? (h.side === 0 ? [2 * Math.round(h.x) - x, y] : [x, 2 * Math.round(h.y) - y]) : reflectPt(x, y, h.type === T.DIAG_F ? { x1: X, y1: Y + TILE, x2: X + TILE, y2: Y } : { x1: X, y1: Y, x2: X + TILE, y2: Y + TILE });
+        e = { x: ix, y: iy, quads: [] }; by.set(a.sid, e); out.push(e);
+      }
+      e.quads.push([a.pts[2], a.pts[3], a.pts[4], a.pts[5], b.pts[4], b.pts[5], b.pts[2], b.pts[3]]);
+    }
+    return out;
   }
 
   los(ax, ay, bx, by) {
@@ -107,6 +126,26 @@ class World {
     if (d < 1) return true;
     const h = this.march(ax, ay, dx / d, dy / d, d - 0.5);
     return !h;
+  }
+
+  /* mirror images of a fixed light source: every mirror the source can shine on becomes a second source */
+  imageSources(x, y) {
+    const out = [];
+    for (const m of this.mirrors) {
+      if (!m.two && (m.nx * (x - m.cx) + m.ny * (y - m.cy)) <= 0) continue;
+      let lit = false;
+      for (let s = 0.1; s < 1 && !lit; s += 0.2) { const qx = lerp(m.x1, m.x2, s), qy = lerp(m.y1, m.y2, s), d = Math.hypot(x - qx, y - qy) || 1; lit = this.los(x, y, qx + (x - qx) / d * 2.5, qy + (y - qy) / d * 2.5); }
+      if (lit) { const [ix, iy] = reflectPt(x, y, m); out.push({ x: ix, y: iy, m }); }
+    }
+    return out;
+  }
+  /* does light from (sx,sy) reach (x,y) by way of the mirror of image source e? */
+  viaMirror(sx, sy, e, x, y) {
+    const m = e.m, a = sideOf(x, y, m), b = sideOf(sx, sy, m); if (a * b <= 0) return false;
+    const f = a / (a + b), mx = lerp(x, e.x, f), my = lerp(y, e.y, f), ex = m.x2 - m.x1, ey = m.y2 - m.y1;
+    const u = ((mx - m.x1) * ex + (my - m.y1) * ey) / (ex * ex + ey * ey); if (u < 0.02 || u > 0.98) return false;
+    const d1 = Math.hypot(x - mx, y - my) || 1, d2 = Math.hypot(sx - mx, sy - my) || 1;
+    return this.los(x, y, mx + (x - mx) / d1 * 2.5, my + (y - my) / d1 * 2.5) && this.los(mx + (sx - mx) / d2 * 2.5, my + (sy - my) / d2 * 2.5, sx, sy);
   }
 }
 
@@ -169,7 +208,9 @@ function imagesOf(world, hist, ox, oy, tNow, opt) {
   for (const m of world.mirrors) {
     const so = sideOf(ox, oy, m);
     if (!m.two && (m.nx * (ox - m.cx) + m.ny * (oy - m.cy)) <= 0) continue;
-    if (Math.hypot(m.cx - ox, m.cy - oy) > maxD) continue;
+    const mdx = m.cx - ox, mdy = m.cy - oy, md = Math.hypot(mdx, mdy); if (md > maxD) continue;
+    // an eye that only looks one way can skip every mirror outside its cone
+    if (opt.face !== undefined && md > TILE && Math.abs(angDiff(opt.face, Math.atan2(mdy, mdx))) > opt.half + TILE * 0.75 / md) continue;
     const [rx, ry] = reflectPt(ox, oy, m);
     const rs = hist.roots(rx, ry, tNow, maxD / c + 0.1, [], m);
     for (const q of rs) {
@@ -204,7 +245,7 @@ function doppler(q, ox, oy) {
 const Audio = {
   ctx: null, master: null, on: true, pad: null,
   init() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    if (this.ctx) { if (this.ctx.state !== 'running') this.ctx.resume(); return; }
     try {
       const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
       const ctx = this.ctx = new AC();
@@ -216,6 +257,7 @@ const Audio = {
       this.startPad();
     } catch (e) { this.ctx = null; }
   },
+  sleep(v) { if (this.ctx) (v ? this.ctx.suspend() : this.ctx.resume()).catch(() => {}); },
   setOn(v) { this.on = v; if (this.master) this.master.gain.setTargetAtTime(v ? 0.7 : 0, this.ctx.currentTime, 0.05); },
   out(node, wet = 0.5) { node.connect(this.master); if (this.verb) { const g = this.ctx.createGain(); g.gain.value = wet; node.connect(g); g.connect(this.verb); } },
   startPad() {
