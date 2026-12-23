@@ -9,7 +9,7 @@ const go = a => new Promise((ok, no) => spawn('ffmpeg', [...base, ...a], { stdio
 const count = f => +spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-count_packets', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', f]).stdout.toString().replace(/\D/g, '');
 const start = f => +f.slice(0, 5), n5 = n => String(n).padStart(5, '0'), BT = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'];
 // 光层是透明底的加法光，先压到黑底，再用滤色叠到底片上
-const comp = 'color=black:s=1920x804:r=24,format=gbrp[k];[k][1:v]overlay=format=gbrp:shortest=1[g];[0:v]scale=in_color_matrix=bt709:in_range=tv,format=gbrp,setpts=PTS-STARTPTS[p];[p][g]blend=all_mode=screen:shortest=1[l];[l][2:v]overlay=format=gbrp:shortest=1,pad=1920:1080:0:138:black';
+const comp = 'color=black:s=1920x804:r=24,format=gbrp[k];[k][1:v]overlay=format=gbrp:shortest=1[g];[0:v]scale=1920:804:flags=bicubic:in_color_matrix=bt709:in_range=tv,format=gbrp,setpts=N/24/TB[p];[p][g]blend=all_mode=screen:shortest=1[l];[l][2:v]overlay=format=gbrp:shortest=1,pad=1920:1080:0:138:black';
 // 「玩家自制概念 CG · 非实机画面」：写在下黑边里，片头与片尾各出现一次（时间窗必须整段落在同一块里）
 const LABEL = WAR ? [[.5, 4.6], [68.4, 72.6]] : [[.5, 4.6], [104.1, 108.2]], label = (o, end) => { const w = LABEL.filter(([a, b]) => a >= o && b <= end)[0]; if (!w) return '[m]null'; const [a, b] = w.map(x => x - o); return `[3:v]format=rgba,fade=t=in:st=${a.toFixed(3)}:d=0.5:alpha=1,fade=t=out:st=${(b - .5).toFixed(3)}:d=0.5:alpha=1[f];[m][f]overlay=0:942:format=gbrp:shortest=1:enable='between(t,${a.toFixed(3)},${b.toFixed(3)})'`; };
 async function chunk(a, b, out) {
