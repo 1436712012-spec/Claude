@@ -1,0 +1,27 @@
+/** Film the virtual players and save MediaPipe's view of them as fixtures: node test/handlab/record.mjs [style] */
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { serve, bundle, ROOT } from '../../tools/serve.mjs';
+const { chromium } = createRequire(import.meta.url)('playwright');
+const idx = Number(process.argv[2] ?? 0), fps = 30;
+const from = Number(process.argv[3] ?? 0), to = Number(process.argv[4] ?? 1e9), out = process.argv[5];
+const js = await bundle(path.join(ROOT, 'test/handlab/lab.ts'));
+const s = await serve({ routes: { '/lab.html': '<!doctype html><body style="margin:0;background:#000"><script src="/lab.js"></script>', '/lab.js': Buffer.from(js) } });
+const b = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 660, height: 500 } });
+p.on('console', (m) => { if (m.type() === 'error' && !/INFO|W0000|I0000/.test(m.text())) console.log('[page]', m.text().slice(0, 300)); });
+p.on('pageerror', (e) => console.log('[pageerror]', e.message));
+await p.goto(s.url + '/lab.html'); await p.waitForFunction('window.labReady');
+const thumbs = idx >= 10 ? [15, 45, 105, 135, 165, 195] : [Math.floor((from + 1.6) * fps), Math.floor((from + 2.9) * fps), Math.floor((from + 3.7) * fps), Math.floor((from + 5) * fps)];
+const t0 = Date.now();
+const r = await p.evaluate(([i, f, a, z, th]) => window.lab.record(i, f, a, z, th), [idx, fps, from, to, thumbs]);
+console.log(r.style.name, 'frames', r.frames.length, 'of', (r.duration * fps) | 0, 'detect ms', r.msPerFrame.toFixed(1), 'wall s', ((Date.now() - t0) / 1000).toFixed(1));
+const seen = r.frames.filter((f) => f.hands.length).length, both = r.frames.filter((f) => f.hands.length === 2).length;
+console.log('hands seen', seen, 'both', both, 'sides', [...new Set(r.frames.flatMap((f) => f.hands.map((h) => h.side)))].join());
+if (idx >= 10) r.style.name += '-reel';
+const dir = out ?? path.join(ROOT, 'test/fixtures');
+fs.mkdirSync(dir, { recursive: true });
+r.shots.forEach((u, i) => fs.writeFileSync(path.join(process.env.SHOTS ?? dir, `lab-${r.style.name}-${i}.jpg`), Buffer.from(u.split(',')[1], 'base64')));
+delete r.shots; fs.writeFileSync(path.join(dir, `hands-${r.style.name}.json`), JSON.stringify(r));
+await b.close(); s.server.close();
