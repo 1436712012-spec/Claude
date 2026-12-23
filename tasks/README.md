@@ -1,8 +1,60 @@
 # 任务调度板
 
-Claude 负责拆解任务、编写任务卡和验收；Codex 负责按任务卡实现并提交 PR。Codex 的长期规则见根目录 [`AGENTS.md`](../AGENTS.md)。
+Claude 负责产品思路、架构、接口约定、UI 设计、任务卡与验收；Codex 负责按任务卡实现并提交 PR。Codex 的长期规则见根目录 [`AGENTS.md`](../AGENTS.md)。
 
-## 任务一览
+## 打卡点（当前）
+
+总体设计见 [`ARCHITECTURE.md`](../apps/photo-spots/docs/ARCHITECTURE.md)，界面规范见 [`UI.md`](../apps/photo-spots/docs/UI.md)。
+
+| 批次 | 编号 | 任务 | 依赖 | 状态 |
+|---|---|---|---|---|
+| 一 | [P01](P01-server-content.md) | 服务骨架与内容下发 | 无 | 待派发 |
+| 一 | [P04](P04-field-inbox.md) | 真机记录直接发到电脑 | 无 | 待派发 |
+| 二 | [P02](P02-client-content.md) | 页面读取内容包 | P01 | 等 P01 |
+| 二 | [P03](P03-outcomes-insight.md) | 现场结果回传与机位洞察 | P01 | 等 P01 |
+| 二 | [P05](P05-admin-api.md) | 机位草稿与发布接口 | P01 | 等 P01 |
+| 二 | [P06](P06-guides.md) | 攻略检索（YouTube 官方接口） | P01 | 等 P01 |
+| 三 | [P08](P08-offline.md) | 离线可用 | P02 | 等 P02 |
+| 三 | [P07](P07-ui-rollout.md) | 导入、实测、复盘三页套用新视觉规范 | P03、P04、P06 | 等依赖 |
+
+同一批里的任务可以同时派发。第二批的四张卡都会往 `style.css`、`e2e/run.mjs` 追加内容，P02、P03、P06 还会改 `browse.ts` 的不同函数；合并时如有冲突，两边的内容都保留。
+
+## 派发方式
+
+### Codex 云端（chatgpt.com/codex）
+
+1. 在 Codex 中连接 GitHub 仓库 `1436712012-spec/Claude`。
+2. 环境选 Node.js 22，setup script 填写：
+   ```bash
+   cd apps/photo-spots && npm ci && npm run assets
+   ```
+   `npm run assets` 需要联网下载人体检测模型，请在环境设置里允许 setup 阶段联网。
+3. 新建任务时，分支选择 `claude/vigilant-feynman-lwyyx3`，输入：
+   ```text
+   执行 tasks/P01-server-content.md
+   ```
+4. 同一批可以同时开多个任务。完成后在 Codex 中点击创建 PR，目标分支选 `claude/vigilant-feynman-lwyyx3`。
+
+### Codex CLI（本地）
+
+```bash
+git clone https://github.com/1436712012-spec/Claude.git && cd Claude
+git checkout claude/vigilant-feynman-lwyyx3
+cd apps/photo-spots && npm ci && npm run assets && cd -
+codex "执行 tasks/P01-server-content.md"
+```
+
+## 验收流程
+
+PR 提交后告诉 Claude「验收 P01」或直接给出 PR 编号。Claude 会：
+
+1. 拉取 PR 分支，运行 `npm run verify` 与任务卡点名的端到端场景；
+2. 对照任务卡逐条检查交付范围与测试场景；
+3. 故意改坏关键逻辑，确认测试会失败，避免测试只是走过场；
+4. 界面类任务按 `docs/UI.md` 末尾的清单看截图；
+5. 给出「通过」或带具体修改意见的「退回」，退回意见可以直接粘贴给 Codex 继续修改。
+
+## 小程序提示词（已完成）
 
 | 编号 | 任务 | 类型 | 依赖 | 可并行 |
 |---|---|---|---|---|
@@ -15,40 +67,7 @@ Claude 负责拆解任务、编写任务卡和验收；Codex 负责按任务卡�
 
 T01～T03 各自修改 `prompt-full.md` 中不同的插槽，插槽之间隔着不变的标题行，并行合并时不会冲突。
 
-## 派发方式
-
-### Codex 云端（chatgpt.com/codex）
-
-1. 在 Codex 中连接 GitHub 仓库 `1436712012-spec/Claude`。
-2. 环境的 setup script 填写：
-   ```bash
-   cd prompts/wechat-miniprogram/reference && npm ci
-   ```
-3. 新建任务时，分支选择 `claude/vigilant-feynman-lwyyx3`，输入：
-   ```text
-   执行 tasks/T01-privacy-popup.md
-   ```
-4. T01～T05 可以同时开 5 个任务。完成后在 Codex 中点击创建 PR。
-
-### Codex CLI（本地）
-
-```bash
-git clone https://github.com/1436712012-spec/Claude.git && cd Claude
-git checkout claude/vigilant-feynman-lwyyx3
-cd prompts/wechat-miniprogram/reference && npm ci && cd -
-codex "执行 tasks/T01-privacy-popup.md"
-```
-
-## 验收流程
-
-PR 提交后告诉 Claude「验收 T01」或直接给出 PR 编号。Claude 会：
-
-1. 拉取 PR 分支，运行 `npm run verify`；
-2. 对照任务卡逐条检查交付范围、测试场景和提示词插槽；
-3. 重点审查易错点（授权时机、签名串格式、兜底逻辑、是否违反提示词自身规则）；
-4. 给出「通过」或带具体修改意见的「退回」，退回意见可以直接粘贴给 Codex 继续修改。
-
-## 状态
+### 状态
 
 | 编号 | 状态 | 提交 | 备注 |
 |---|---|---|---|

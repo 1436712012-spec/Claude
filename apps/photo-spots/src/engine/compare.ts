@@ -1,8 +1,11 @@
 // 复盘对照台的标注：参考（目标）该是什么样、照片里实际是什么样、人物该往哪挪。
 // 判断差异用的坐标归一化到照片画面（0~1），与取景引导判分的口径一致；
 // 画到屏幕上时，参考标注跟着参考图实际显示的区域走（见 fitRect），这样虚线骨架正好落在参考图的人身上。
+import { DEG } from './angles.ts';
+import { LENS_LONG_FOV, focalY } from './camera.ts';
 import type { Assessment, ShotTarget } from './guidance.ts';
 import type { Landmark } from './pose.ts';
+import { aspectOf } from './shot.ts';
 
 export interface Pt {
   x: number;
@@ -63,6 +66,15 @@ export function compareMarks(target: ShotTarget, a: Assessment, pose: Landmark[]
   let move: CompareMarks['move'] = null;
   let sizeRatio: number | null = null;
   let horizonShift: number | null = null;
+  // 上下方向的容差：引导按角度放行（俯仰差 tol.pitch 以内就自动连拍），这里必须用同一把尺换算成画面高度，
+  // 否则用户刚听到「全部到位」，复盘又说拍歪了；长焦下同样的角度在画面里移动得多，差别尤其大
+  // 离画面中心越远，同样的角度移动得越多，所以按目标所在的高度 y 计算
+  const f = focalY({ aspect: aspectOf(target.orientation), longFov: LENS_LONG_FOV[target.lens] });
+  const verticalTol = (y: number) => {
+    const a = Math.atan((0.5 - y) / f);
+    const shift = (d: number) => Math.abs(Math.tan(a + d * DEG) - Math.tan(a)) * f;
+    return Math.max(tol.position, shift(tol.pitch), shift(-tol.pitch));
+  };
 
   if (orientationMismatch) {
     notes.push(`横竖拍反了：这个机位要${target.orientation === 'portrait' ? '竖' : '横'}着拍`);
@@ -76,7 +88,7 @@ export function compareMarks(target: ShotTarget, a: Assessment, pose: Landmark[]
       const to = { x: targetSpan.cx, y: (targetSpan.top + targetSpan.bottom) / 2 };
       const dx = to.x - from.x;
       const dy = to.y - from.y;
-      if (Math.abs(dx) > tol.position || Math.abs(dy) > tol.position) move = { from, to };
+      if (Math.abs(dx) > tol.position || Math.abs(dy) > verticalTol(to.y)) move = { from, to };
       if (Math.abs(dx) > tol.position) notes.push(`人物应在画面${dx < 0 ? '更左' : '更右'} ${pct(dx)}`);
       const targetH = targetSpan.bottom - targetSpan.top;
       if (targetH > 0) {
@@ -86,8 +98,7 @@ export function compareMarks(target: ShotTarget, a: Assessment, pose: Landmark[]
     }
     if (target.horizonY !== null && a.horizonY !== null) {
       horizonShift = a.horizonY - target.horizonY;
-      // 地平线位置决定天空和地面的比例，差出一个人物位置容差就已经肉眼可见
-      if (Math.abs(horizonShift) > tol.position) notes.push(`地平线${horizonShift > 0 ? '低了' : '高了'} ${pct(horizonShift)}`);
+      if (Math.abs(horizonShift) > verticalTol(target.horizonY)) notes.push(`地平线${horizonShift > 0 ? '低了' : '高了'} ${pct(horizonShift)}`);
     } else if (aim && Math.abs(aim.pitch) > tol.pitch) {
       // 看不到地平线的机位，俯仰偏差没有别的标注能体现，直接说角度
       notes.push(`镜头应${aim.pitch > 0 ? '上仰' : '下压'} ${deg(aim.pitch)}`);

@@ -131,3 +131,27 @@ test('对照台：参考图与照片比例不同时算出裁掉的比例；分�
 function args(r: ReturnType<typeof shoot>): [ReturnType<typeof shoot>['assessment'], ReturnType<typeof shoot>['pose']] {
   return [r.assessment, r.pose];
 }
+
+test('引导放行的俯仰偏差，复盘不再挑错；超出放行范围才说', async () => {
+  const { SPOTS } = await import('../src/data/spots.ts');
+  for (const spot of SPOTS)
+    for (const card of spot.cards) {
+      const t = buildTarget(card.spec);
+      const at = (off: number) => {
+        const camera = { ...cameraForSpec(card.spec), pitch: card.spec.pitch + off };
+        const s = card.spec.subject!;
+        const obs = observeWorld({ camera, compassBias: 0, anchorHeading: card.spec.heading, subject: { distance: s.distance, offset: s.offset, from: s.pose, to: s.pose, blend: 1 } }, { sensors: true, headingTrusted: true });
+        const a = assess(t, obs);
+        const m = compareMarks(t, a, null);
+        return { ok: a.factors.find((f) => f.key === 'aim')!.ok, move: m.move, notes: m.notes.filter((n) => n.startsWith('地平线')) };
+      };
+      for (const off of [-2.9, 2.9]) {
+        const r = at(off);
+        assert.equal(r.ok, true, `${card.id} 偏 ${off}°，引导应放行`);
+        assert.deepEqual(r.notes, [], `${card.id} 偏 ${off}°`);
+        assert.equal(r.move, null, `${card.id} 偏 ${off}°，不该画挪动箭头`);
+      }
+      // 差到引导也不放行的程度，复盘必须指出来（超广角下同样的角度在画面里移动更小，给足余量）
+      assert.equal(at(10).notes.length, 1, `${card.id} 偏 10°`);
+    }
+});

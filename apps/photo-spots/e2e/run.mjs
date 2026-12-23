@@ -769,6 +769,22 @@ async function browse(pw, base) {
     const basis = await page.locator('.bd-basis').textContent();
     record('browse/拨动光带，画面与班次跟着变', /^12:1\d$/.test(await clock()) && Math.hypot(...noon.map((v, i) => v - dawn[i])) > 40 && JSON.stringify(later) !== JSON.stringify(first) && basis.includes('为准'), `${await clock()}；天空 ${dawn} → ${noon}；${basis}`);
 
+    // 连续拨动时读数必须一直清楚：逐帧抽查，显示的字与真实时刻一致，且没有翻到一半的牌
+    const blurred = await page.locator('.lr-scroll').evaluate((el) => new Promise((ok) => {
+      let n = 0;
+      let bad = 0;
+      const step = () => {
+        el.scrollLeft -= 3;
+        const f = document.querySelector('.rd-time');
+        if (n > 5 && (f.querySelector('.fl-cells').textContent !== f.querySelector('.visually-hidden').textContent || [...f.querySelectorAll('i')].some((c) => c.getAnimations().length))) bad++;
+        if (n++ < 60) requestAnimationFrame(step);
+        else ok(bad);
+      };
+      requestAnimationFrame(step);
+    }));
+    await page.waitForTimeout(400);
+    record('browse/拨动过程中读数始终清楚', blurred === 0, `60 帧里 ${blurred} 帧看不清`);
+
     await page.locator('.lr-scroll').focus();
     const before = await clock();
     await page.keyboard.press('ArrowRight');
@@ -801,13 +817,17 @@ async function browse(pw, base) {
     // 窄屏：任何一页都不能横向溢出
     await page.setViewportSize({ width: 340, height: 700 });
     const over = [];
+    const small = [];
     for (const hash of ['#/', '#/spot/golden-gate', '#/card/sunset-silhouette', '#/card/tower-portrait', '#/import', '#/field']) {
       await page.goto(`${base}/?t=${encodeURIComponent(NOW)}${hash}`);
       await page.waitForTimeout(350);
       const px = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      // 手指点得准的下限是 44 像素；只查新设计的三页，其余页面由 P07 统一
+      if (/^#\/(spot|card|$)/.test(hash)) small.push(...(await page.evaluate(() => [...document.querySelectorAll('a, button')].filter((el) => el.checkVisibility() && el.getBoundingClientRect().height < 43.5).map((el) => `${el.textContent.trim().slice(0, 10)} ${Math.round(el.getBoundingClientRect().height)}px`))));
       if (px > 0) over.push(`${hash} 溢出 ${px}px`);
     }
     record('browse/340 像素宽不横向溢出', over.length === 0, over.join('；') || '6 个页面');
+    record('browse/可点击区域不小于 44 像素', small.length === 0, small.join('；') || '首页、景点页、机位卡');
   });
   record('browse/无页面错误', errors.length === 0, errors.join('；') || '无');
 }
