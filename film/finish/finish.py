@@ -7,6 +7,7 @@ The master holds the film once, from the single light to its return. A cut enter
 import argparse, os, queue, subprocess, sys, threading, time
 import cv2
 import numpy as np
+from badge import Badge
 from cues import COUNT_IN, COUNT_OUT, CUTS, SPLITS
 from type import IVORY, Line
 
@@ -134,11 +135,11 @@ def main():
     o = ap.parse_args(); langs = o.lang.split(",")
     if o.still:
         im = cv2.imread(o.files[0], cv2.IMREAD_UNCHANGED)[..., ::-1]; im = im.astype(np.uint16) * (257 if im.dtype == np.uint8 else 1); H, W = im.shape[:2]
-        im = Grain(W, H, n=1).add(Titles(o.cut, W, H, langs).draw(np.ascontiguousarray(im), float(o.files[1])), 0); im = phone_ui(im) if o.ui else im; cv2.imwrite(o.files[2], (im[..., ::-1] / 257 + .5).astype(np.uint8)); return
+        im = Grain(W, H, n=1).add(Titles(o.cut, W, H, langs).draw(np.ascontiguousarray(im), float(o.files[1])), 0); im = Badge(W, H).draw(im, (float(o.files[1]) - CUTS[o.cut]["start"]) % 79); im = phone_ui(im) if o.ui else im; cv2.imwrite(o.files[2], (im[..., ::-1] / 257 + .5).astype(np.uint8)); return
     src, wav, out = o.files; W, H, N = probe(src); W, H = map(int, o.scale.split("x")) if o.scale else (W, H); start = CUTS[o.cut]["start"] if o.first is None else o.first; s0 = int(round(start * o.fps)) % N; total = int(o.dur * o.fps) if o.dur else N
-    titles = None if o.clean else Titles(o.cut, W, H, langs); grain = Grain(W, H)
+    titles = None if o.clean else Titles(o.cut, W, H, langs); grain = Grain(W, H); mark = Badge(W, H)
     af = f"aloop=loop=2:size={int(round(N / o.fps * 48000))},atrim=start={s0 / o.fps:.6f}:duration={total / o.fps:.6f},asetpts=PTS-STARTPTS"          # the score follows the picture round the loop
-    run(encoder(out, W, H, o.fps, wav, af, o.crf, o.maxrate, o.preset), frames(src, W, H, N, s0, total, o.fps, o.scale), lambda f, i, k: grain.add(titles.draw(sink(f, i / o.fps), i / o.fps) if titles else sink(f, i / o.fps), k), total, out)
+    run(encoder(out, W, H, o.fps, wav, af, o.crf, o.maxrate, o.preset), frames(src, W, H, N, s0, total, o.fps, o.scale), lambda f, i, k: mark.draw(grain.add(titles.draw(sink(f, i / o.fps), i / o.fps) if titles else sink(f, i / o.fps), k), k / o.fps), total, out)
 
 
 if __name__ == "__main__": main()

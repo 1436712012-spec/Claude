@@ -2,7 +2,7 @@
 Few words: at this speed the eye has no time to read. One question at the beginning, one breath in the quiet room."""
 import argparse, os, subprocess, sys, importlib.util
 import cv2, numpy as np
-HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE); import route
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, HERE + "/../film/finish"]; import route; from badge import Badge
 _s = importlib.util.spec_from_file_location("first_finish", HERE + "/../inward/finish.py"); F = importlib.util.module_from_spec(_s); _s.loader.exec_module(F); ZH, EN = F.ZH, F.EN; W, H, FPS = 1440, 2560, 30; F.W, F.H = W, H; K = H / 1920          # sizes below are written for a picture 1080 wide
 class Line(F.Line):
     """The same letters, without the dark rim round each of them: the light goes down from the top of the picture instead, once for all the lines."""
@@ -23,15 +23,15 @@ def script(cut):
 
 
 def main():
-    p = argparse.ArgumentParser(); p.add_argument("film"); p.add_argument("score"); p.add_argument("out"); p.add_argument("--cut", default="A"); p.add_argument("--at"); p.add_argument("--crf", default="16"); p.add_argument("--small", help="also write a copy 1080 wide"); p.add_argument("--cover"); a = p.parse_args(); L = script(a.cut); s = T[CUTS[a.cut]["start"]]; f0 = round(s * FPS); size = W * H * 3
+    p = argparse.ArgumentParser(); p.add_argument("film"); p.add_argument("score"); p.add_argument("out"); p.add_argument("--cut", default="A"); p.add_argument("--at"); p.add_argument("--crf", default="16"); p.add_argument("--small", help="also write a copy 1080 wide"); p.add_argument("--cover"); a = p.parse_args(); L = script(a.cut); mark = Badge(W, H); s = T[CUTS[a.cut]["start"]]; f0 = round(s * FPS); size = W * H * 3
     def frames(n0, n1):
         q = subprocess.Popen(["ffmpeg", "-v", "error", "-ss", f"{max(0, n0 - .5) / FPS:.4f}", "-i", a.film, "-frames:v", str(n1 - n0), "-vf", f"scale={W}:{H}:flags=lanczos", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
         while len(b := q.stdout.read(size)) == size: yield np.frombuffer(b, "u1").reshape(H, W, 3)
         q.wait()
     def ink(im, t):
         on = [l for l in L if l[1] <= t <= l[2]]
-        if not on: return im
-        x = im.astype("f4") / 255; x *= (1 - np.max([l.dusk(t, t0, t1) for l, t0, t1 in on], 0)).astype("f4")[:, None, None]; [l.draw(x, t, t0, t1) for l, t0, t1 in on]; return (x * 255 + .5).clip(0, 255).astype("u1")
+        if not on: return mark.draw(im.copy(), t)
+        x = im.astype("f4") / 255; x *= (1 - np.max([l.dusk(t, t0, t1) for l, t0, t1 in on], 0)).astype("f4")[:, None, None]; [l.draw(x, t, t0, t1) for l, t0, t1 in on]; return mark.draw((x * 255 + .5).clip(0, 255).astype("u1"), t)
     if a.cover:                                                  # ROOM,SECONDS,LINE  one frame, the name, one line, inside the middle 3:4 that every feed shows
         k, q, line = a.cover.split(",", 2); n = round((T[int(k)] + float(q)) * FPS) % N; x = next(frames(n, n + 1)).astype("f4") / 255; y = 1330; g = np.clip((np.arange(H) / K - (y - 330)) / 330, 0, 1); x *= (1 - .58 * (g * g * (3 - 2 * g)))[:, None, None]
         for l in (Line("往里", os.environ["TITLE_FONT"], 300, .02, y, 1), Line(line, ZH, 50, .20, y + 215, 2)): l.draw(x, 50, 0, 99)

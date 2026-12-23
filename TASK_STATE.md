@@ -31,6 +31,7 @@
 
 ## 下一步
 
+0. 所有成片加了左上角"纯代码制作，非扩散模型"（`film/finish/badge.py`），12-23 重新输出中：`build/deliver/v2/`、`tc_v/`、`tc4k/`；之后更新放映页。
 1. 《同尘》4K：重拍后 `film/finish/deliver.sh h` 输出到 `build/deliver/tc4k/`，检查后交付。旧版在 `build/master_h.old/`，交付后可删。
 2. 《往里》A 版发布后，看两秒留存和评论，决定"第 17 层"。
 
