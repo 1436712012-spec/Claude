@@ -52,7 +52,7 @@ def limit(x, ceil=-1.4, look=.0035, rel=.09):
     e = np.concatenate([np.repeat(b, B), np.full(len(g) - m * B, b[-1])]); e = ndimage.uniform_filter1d(ndimage.minimum_filter1d(e, L), L); return x * e[:, None].astype(np.float32), e
 def fader(G): P = []; [P.extend([(a + min(.06, (b - a) / 4), g), (b - min(.06, (b - a) / 4), g)]) for (a, b, _), g in zip(SEG, G)]; return line(sorted(P))
 def master(x, info=None):
-    lo = flt(x, 'lp', 110); x = x + (np.repeat(lo.mean(1, keepdims=True), 2, 1) - lo); x = eq(x, HP(28), PK(280, -1.6, .8), PK(3000, .8, .8), HS(8500, 2.5))
+    lo = flt(x, 'lp', 110); x = x + (np.repeat(lo.mean(1, keepdims=True), 2, 1) - lo); x = eq(x, HP(30), LS(52, -4), PK(95, 1.5, .9), PK(280, -1.6, .8), PK(3000, .8, .8), HS(8500, 2.5))
     L, H = flt(x, 'lp', 140, n=2), flt(x, 'hp', 2800, n=2); x = comp(L, -16, 2.6, .012, .13, 1.0) + comp(x - L - H, -15, 1.8, .025, .20, .8) + comp(H, -24, 1.5, .006, .09, 1.2); y = np.abs(x); a = db(-4); z = np.where(y > a, np.sign(x) * (a + (1.12 - a) * np.tanh((y - a) / (1.12 - a))), x).astype(np.float32)
     if info is not None: info += [z - x, x]
     return limit(z)
@@ -61,13 +61,14 @@ def main(out):
     with ProcessPoolExecutor(4) as ex: F = dict(zip(names, ex.map(freeze, names)))
     X = {b: np.load(f) * np.float32(db(GAIN.get(b, 0) + FX.get(b, 0))) * (line(BAL[b])[:, None] if b in BAL else 1) for b, f in F.items()}
     k = follow(X['kick'], .002, .10); X['bass'] *= db(-np.clip((20 * np.log10(k + 1e-6) + 20) * .5, 0, 6)).astype(np.float32)[:, None]; X['gtr'] *= db(-np.clip((20 * np.log10(k + 1e-6) + 20) * .2, 0, 2)).astype(np.float32)[:, None]  # 低鼓让贝斯退半步
-    mus, sf = sum(X[b] for b in BUS), sum(X[b] for b in fx.G); d = follow(sf, .004, .18); mus = mus * db(-np.clip((20 * np.log10(d + 1e-6) + 12) * .40, 0, 4.0)).astype(np.float32)[:, None]
+    mus, sf = sum(X[b] for b in BUS), sum(X[b] for b in fx.G); d = follow(sf, .004, .18); mus = mus * db(-np.clip((20 * np.log10(d + 1e-6) + 14) * .48, 0, 5.0)).astype(np.float32)[:, None]
     raw = mus + sf; C0 = kpow(raw); G = np.array([np.clip(z - lufs(C0, a, b), -26, 14) for a, b, z in SEG])
     for i in range(3):
         ride = fader(G); inf = []; x, e = master(raw * ride[:, None], inf); C = kpow(x); err = np.array([z - lufs(C, a, b) for a, b, z in SEG])
         if i == 2 or np.abs(err).max() < .4: break
         G = np.clip(G + err * .9, -26, 16)
     x[-int(.2 * SR):] *= np.linspace(1, 0, int(.2 * SR), dtype=np.float32)[:, None]; writewav(out, x); CM, CX = kpow(mus * ride[:, None]), kpow(sf * ride[:, None]); part = {b: kpow(v) for b, v in X.items()} if '-v' in sys.argv else {}
+    if '-d' in sys.argv: np.save(os.path.join(ROOT, 'mus.npy'), mus * ride[:, None]); np.save(os.path.join(ROOT, 'sf.npy'), sf * ride[:, None])
     print(f'综合响度 {integrated(C):.1f} LUFS  真峰值 {truepeak(x):.2f} dBTP  最大压限 {20 * np.log10(e.min()):.1f} dB  单声道损失 {lufs(kpow(np.repeat(x.mean(1, keepdims=True), 2, 1)), 0, DUR) - lufs(C, 0, DUR):.1f} dB  用时 {time.time() - t0:.0f}s\n  起帧  止帧   目标   实际   推子 |  音乐   音效   峰值   压限  削波  手机'); ph = kpow(flt(x, 'hp', 220, n=2))
     for (a, b, z), g in zip(SEG, G): i, j = int(a * SR), int(b * SR); print(f'{a * 24:6.0f}{b * 24:6.0f}{z:7.1f}{lufs(C, a, b):7.1f}{g:7.1f} |{lufs(CM, a, b):6.1f}{lufs(CX, a, b):7.1f}{20 * np.log10(np.abs(x[i:j]).max() + 1e-9):7.1f}{20 * np.log10(e[i:j].min()):7.1f}{10 * np.log10(((inf[0][i:j] ** 2).mean() + 1e-12) / ((inf[1][i:j] ** 2).mean() + 1e-12)):6.0f}{lufs(ph, a, b) - lufs(C, a, b):6.1f} ', ' '.join(f'{q}{lufs(c, a, b):.0f}' for q, c in sorted(part.items(), key=lambda q: -lufs(q[1], a, b)) if lufs(c, a, b) > lufs(C0, a, b) - 17))
 if __name__ == '__main__': main(next((a for a in sys.argv[1:] if a.endswith('.wav')), os.path.join(ROOT, 'mix.wav')))

@@ -20,9 +20,12 @@ p01 0–160 像素到电影 ｜ b02 160 造 ｜ b03 280 爆 ｜ b04 360 选 ｜ 
 - 旧片《万灯长明》的代码与成片保留在原位，不再推进
 
 ## 进度
-- [x] 引擎、模型、全部镜头第一稿与两轮精修
-- [ ] 动态样片检查节奏
-- [ ] 配乐与音效（`audio/war/`）
-- [ ] 1080p 渲染、字幕层、合成、逐段复查
-- [ ] 封面与发布文案（新方案）
-- [ ] 推送、更新草稿 PR、交付成片
+- [x] 引擎、模型、全部镜头，动态样片看过节奏
+- [x] 配乐与音效：`audio/war/`（band 乐队合成、score 总谱、fx 音效、mix 混音、check 与 punch 检查）；混音 −12.3 LUFS，真峰值 −1.4 dBTP
+- [x] 字幕层：`PAGE=war OUT=out/war node tools/titles.mjs jobs=1`
+- [x] 封面（`tools/wcover.mjs`）与发布文案（`发布/`）
+- [ ] 1080p 底片：`PAGE=war node tools/render.mjs 1920 804 out/war jobs=2 th=2 crf=8 chunk=20`，中断后原样重跑即可续渲
+- [ ] 合成：`PAGE=war OUT=out/war node tools/finish.mjs` → `out/永不过时.mp4`
+- [ ] 坏帧扫描与逐段复查，更新草稿 PR，交付成片
+
+渲染期间不要重新打包 `dist/war.html`，否则重启的渲染进程会混用新旧镜头。

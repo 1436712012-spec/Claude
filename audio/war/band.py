@@ -45,7 +45,7 @@ class Bass:
         for t, d, m, v in s.n:
             n = int(d * SR); f = hz(m); u = np.arange(n) / SR; j = int(t * SR); n = min(n, N - j)
             if n < 300: continue
-            u = u[:n]; y = saw(f, n, .1) * .6 + saw(f * 1.004, n, .6) * .4; y = sweep(y, 'lp', 240 + 1500 * np.exp(-u / .09), 1.1); y = np.tanh(y * 3) * .55 + np.sin(2 * np.pi * f * u) * .75; x[j:j + n] += fade(y * np.exp(-u / 1.6), .003, .025).astype(np.float32) * v
+            u = u[:n]; y = saw(f, n, .1) * .6 + saw(f * 1.004, n, .6) * .4; y = sweep(y, 'lp', 240 + 1500 * np.exp(-u / .09), 1.1); k = np.clip((f - 34) / 22, .30, 1); y = np.tanh(y * 3) * .60 + np.sin(2 * np.pi * f * u) * .70 * k + np.sin(4 * np.pi * f * u) * .62 * (1.15 - k); x[j:j + n] += fade(y * np.exp(-u / 1.6), .003, .025).astype(np.float32) * v
         return pan(eq(x, ('hp', 30, .8), ('pk', 900, .9, 3)), 0) * .42
 
 # ───── 鼓组 ─────
