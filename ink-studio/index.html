@@ -164,7 +164,13 @@ canvas.dial { display: block; }
 .status #wetOut { color: var(--stone-text); }
 
 @media (max-width: 1200px) { .status, .tilt span { display: none; } .inkstone { gap: 10px 14px; justify-content: space-between; } }
-@media (max-width: 860px) {
+@media (max-width: 1040px) and (min-width: 901px) {
+  .brand-text p { display: none; } .bar { gap: 8px 10px; }
+  .papers button { padding-inline: 9px; letter-spacing: .04em; } .actions { gap: 5px; } .act { padding-inline: 9px; letter-spacing: .04em; } .act-round { padding-inline: 0; }
+  .wells { gap: 2px; } .well { width: 38px; } .well i { width: 32px; height: 32px; } .shades { gap: 3px; } .shade { width: 32px; height: 32px; }
+  .inkstone { flex-wrap: nowrap; gap: 10px; } .inkstone > * { flex: none; } .sliders label { grid-template-columns: 2.2em 84px 1.8em; gap: 6px; }
+}
+@media (max-width: 900px) {
   .actions { margin-left: 0; }
   .bar { gap: 8px 12px; }
   .papers { order: 3; width: 100%; overflow-x: auto; }
@@ -198,6 +204,7 @@ canvas.dial { display: block; }
   .chips { display: flex; gap: 5px; } .chip { padding: 3px 8px; letter-spacing: 0; white-space: nowrap; }
   .meter { display: none; }
   .dial { width: 38px; height: 38px; }
+  .glist { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 4px; }
 }
 @media (max-width: 380px) { .well { width: 26px; } .well i { width: 24px; height: 24px; } .shade { width: 25px; height: 25px; font-size: 14px; } }
 /* a phone on its side: one row above, one row below, tools in two columns */
@@ -208,8 +215,9 @@ canvas.dial { display: block; }
   .papers { order: 0; width: auto; flex: none; } .actions { flex: none; flex-wrap: nowrap; }
   .act { padding: 3px 9px; } .papers button { padding: 3px 8px; white-space: nowrap; }
   .stage { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
-  .tools { order: 0; grid-template-columns: 46px 46px; align-self: center; }
-  .tool[aria-pressed="true"]::after { display: none; }
+  .tools { display: grid; order: 0; grid-template-columns: 46px 46px; gap: 2px; align-self: center; }
+  .tool { width: 100%; padding: 5px 0; } .tool b { font-size: 22px; }
+  .tool kbd, .tool[aria-pressed="true"]::after { display: none; }
   .hint { display: none; }
   .inkstone { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; gap: 14px; padding-block: 5px; margin-top: 4px; scrollbar-width: none; }
   .inkstone > * { flex: none; } .well { font-size: 0; gap: 0; } .chips { display: flex; gap: 5px; } .chip { white-space: nowrap; }
@@ -320,6 +328,7 @@ body.modal-open .app { filter: saturate(.85); }
           <dt>方向键</dt><dd>按住倾斜纸面，未干的墨顺势流下</dd>
           <dt>Ctrl+Z</dt><dd>撤销上一笔</dd>
           <dt>P</dt><dd>回放（延时重演整幅画）</dd>
+          <dt>N</dt><dd>换一张新纸</dd>
         </dl>
         <p>运笔慢则笔压重、墨饱；运笔快则笔压轻、出现飞白与出锋。笔肚含墨会随行笔耗尽，关掉「自动蘸墨」可连写数笔见墨色由浓到枯。</p>
         <p>笔尖被纸拖在笔肚后面：笔杆直立是中锋，两边圆满；笔杆放倒是侧锋，笔尖一侧利落，笔肚一侧飞白。拖动「执笔」圆盘可以改变倾倒的方向；支持倾角的压感笔直接读取笔杆姿态。开启「笔尖蘸浓」再用侧锋，一笔就有深浅，适合花瓣、山石和荷叶。</p>
@@ -801,7 +810,7 @@ void main(){
 /* Final composite: Beer–Lambert pigment over lit paper, wet sheen, gold leaf, seal paste. */
 const FS_RENDER = GLSL_HEAD + `
 uniform sampler2D uA, uB, uC, uP, uF, uPaperD, uAux, uSeal;
-uniform vec2 uSim, uDisp; uniform vec3 uLight; uniform vec3 uSealCol; uniform float uSheen;
+uniform vec2 uSim, uDisp; uniform vec3 uLight; uniform vec4 uSealCol; uniform float uSheen;
 in vec2 vUv; out vec4 o;
 #ifdef MANUAL_BILERP
 vec4 S(sampler2D t, vec2 uv){
@@ -862,7 +871,12 @@ void main(){
   // seal paste sits on top, opaque-ish, picking up paper relief
   float sa = texture(uSeal, uv).r;
   if(sa > 0.0){
-    vec3 sc = toLin(uSealCol) * (0.86 + 0.28*pd.a) * diff;
+    vec3 sc = toLin(uSealCol.rgb) * (0.86 + 0.28*pd.a) * diff;
+    // gold paste (uSealCol.a): ground leaf in oil, each grain catching the lamp on its own
+    if(uSealCol.a > 0.0){
+      vec3 gn = normalize(vec3((ax.g - 0.5)*1.5 - hx*3.0, (ax2 - 0.5)*1.5 - hy*3.0, 1.0));
+      sc = sc * (0.62 + 0.42*dot(gn, L)) + vec3(1.0, 0.84, 0.5) * pow(max(dot(gn, H2), 0.0), 24.0) * 0.55 * uSealCol.a;
+    }
     col = mix(col, sc, clamp(sa, 0.0, 1.0) * 0.94);
   }
   o = vec4(toSrgb(col), 1.0);
@@ -900,6 +914,7 @@ void main(){
  * relief, gold leaf, fibre detail) and at simulation resolution (fibre density, height,
  * pinning noise, blocking) so that what you see is what the water feels.
  */
+const CINNABAR = [0.74, 0.16, 0.11, 0];      // seal paste: colour, then how metallic it is; a paper may ask for its own
 const PAPERS = {
   sheng: {
     label: '生宣', note: '未上矾的生纸：吸水快、洇得开，纤维毛边清晰',
@@ -917,8 +932,8 @@ const PAPERS = {
     phys: { theta: 1.15, dep: 0.0045, evap: 0.0005, evapEdge: 0.003, lift: 0.00015, stain: 0.0012, block: 0.2, fric: 0.07, tau: 0.75 },
   },
   sajin: {
-    label: '洒金', note: '朱红洒金笺：半熟纸底，金箔随灯光闪烁',
-    base: [158, 36, 30], fibers: 0.45, fiberLen: [20, 90], fiberAlpha: 0.3, cloud: 0.05, flecks: 0, gold: true,
+    label: '洒金', note: '朱红洒金笺：半熟纸底，金箔随灯光闪烁，印用泥金',
+    base: [158, 36, 30], fibers: 0.45, fiberLen: [20, 90], fiberAlpha: 0.3, cloud: 0.05, flecks: 0, gold: true, seal: [0.87, 0.69, 0.34, 1],
     phys: { theta: 0.6, dep: 0.006, evap: 0.0005, evapEdge: 0.004, lift: 0.0001, stain: 0.0012, block: 0.22, fric: 0.07, tau: 0.78 },
   },
   fanggu: {
@@ -1089,7 +1104,7 @@ function generatePaper(type, seed, dw, dh, sw, sh) {
       sim[o + 3] = clamp(def.phys.block * (0.35 + fib * 1.1 + (white - 0.5) * 0.3), 0, 0.9) * 255;
     }
   }
-  return { disp, aux, sim, phys: def.phys, base: def.base };
+  return { disp, aux, sim, phys: def.phys, base: def.base, seal: def.seal || CINNABAR };
 }
 
 /* ---------- 30 · the ink simulation on the GPU ---------- */
@@ -1167,7 +1182,7 @@ class InkSim {
     up(this.paperSim, this.W, this.H, paper.sim);
     up(this.paperDisp, this.dW, this.dH, paper.disp);
     up(this.aux, this.dW, this.dH, paper.aux);
-    this.phys = paper.phys;
+    this.phys = paper.phys; this.sealCol = paper.seal;
   }
   clear() {
     const gl = this.gl, z = new Float32Array(4);
@@ -1336,7 +1351,7 @@ class InkSim {
     this.p.render.use().t('uA', c.A).t('uB', c.B).t('uC', c.C).t('uP', c.P).t('uF', c.F)
       .t('uPaperD', this.paperDisp).t('uAux', this.aux).t('uSeal', this.sealTex)
       .f('uSim', this.W, this.H).f('uDisp', this.dW, this.dH).f('uLight', light[0], light[1], light[2])
-      .f('uSealCol', 0.74, 0.16, 0.11).f('uSheen', sheen);
+      .f('uSealCol', ...this.sealCol).f('uSheen', sheen);
     this._draw();
   }
 }
@@ -3009,8 +3024,8 @@ class UI {
   /* ---- sheet sizing ---- */
   deskBox() {
     const r = $('desk').getBoundingClientRect();
-    const narrow = window.innerWidth <= 860;
-    return { w: Math.max(120, r.width - (narrow ? 4 : 24)), h: Math.max(120, r.height - (narrow ? 8 : 52)) };
+    const bare = !document.querySelector('.hint').offsetParent;      // small windows drop the line of advice above the sheet
+    return { w: Math.max(120, r.width - (bare ? 4 : 24)), h: Math.max(120, r.height - (bare ? 8 : 52)) };
   }
   pickAspect() {
     const b = this.deskBox(), q = b.w / b.h;
@@ -3191,6 +3206,7 @@ class UI {
       held.delete(e.key);
       setDial((held.has('ArrowRight') ? 0.8 : 0) - (held.has('ArrowLeft') ? 0.8 : 0), (held.has('ArrowDown') ? 0.8 : 0) - (held.has('ArrowUp') ? 0.8 : 0));
     });
+    window.addEventListener('blur', () => { if (held.size) { held.clear(); setDial(0, 0); } });   // the key-up went elsewhere
     let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => this.layout(), 60); });
   }
   setLoad(v) { $('loadFill').style.height = Math.round(clamp(v, 0, 1) * 100) + '%'; }
@@ -3436,6 +3452,8 @@ class BrushView {
  */
 const GALLERY = { perPerson: 16, docBytes: 240000, codeBytes: 230000 };
 
+const CALM = matchMedia('(prefers-reduced-motion: reduce)');      // asked for less movement: scrolls open at once, ribbons hang still
+
 class Hall {
   constructor(studio, ui) {
     this.s = studio; this.ui = ui;
@@ -3577,7 +3595,7 @@ class Hall {
     this.mount = mountScroll(this.fitPaint(o, coarse ? 4e6 : 7e6), o);
     this.zoom = null;
     this.layoutStage();
-    if (play && !matchMedia('(prefers-reduced-motion: reduce)').matches) this.unrollFrom(0);
+    if (play && !CALM.matches) this.unrollFrom(0);
     else { if (play) this.t = 1; this.wake(); }
   }
 
@@ -3627,7 +3645,7 @@ class Hall {
       this.cam = moved ? { k: c.k * Math.pow(goal.k / c.k, f), x: lerp(c.x, goal.x, f), y: lerp(c.y, goal.y, f) } : goal;
       busy ||= moved;
     }
-    this.gust *= Math.exp(-dt / 1900); this.phase += dt * 0.0026;
+    this.gust *= CALM.matches ? 0 : Math.exp(-dt / 1900); this.phase += dt * 0.0026;
     if (this.mount.kind === 'li' && this.gust > 0.03) busy = true; else this.gust = 0;
     this.paintStage();
     if (busy) this.raf = requestAnimationFrame(n => this.frame(n));

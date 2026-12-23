@@ -129,8 +129,8 @@ class UI {
   /* ---- sheet sizing ---- */
   deskBox() {
     const r = $('desk').getBoundingClientRect();
-    const narrow = window.innerWidth <= 860;
-    return { w: Math.max(120, r.width - (narrow ? 4 : 24)), h: Math.max(120, r.height - (narrow ? 8 : 52)) };
+    const bare = !document.querySelector('.hint').offsetParent;      // small windows drop the line of advice above the sheet
+    return { w: Math.max(120, r.width - (bare ? 4 : 24)), h: Math.max(120, r.height - (bare ? 8 : 52)) };
   }
   pickAspect() {
     const b = this.deskBox(), q = b.w / b.h;
@@ -311,6 +311,7 @@ class UI {
       held.delete(e.key);
       setDial((held.has('ArrowRight') ? 0.8 : 0) - (held.has('ArrowLeft') ? 0.8 : 0), (held.has('ArrowDown') ? 0.8 : 0) - (held.has('ArrowUp') ? 0.8 : 0));
     });
+    window.addEventListener('blur', () => { if (held.size) { held.clear(); setDial(0, 0); } });   // the key-up went elsewhere
     let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => this.layout(), 60); });
   }
   setLoad(v) { $('loadFill').style.height = Math.round(clamp(v, 0, 1) * 100) + '%'; }

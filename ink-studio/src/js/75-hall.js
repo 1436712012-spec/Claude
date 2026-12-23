@@ -10,6 +10,8 @@
  */
 const GALLERY = { perPerson: 16, docBytes: 240000, codeBytes: 230000 };
 
+const CALM = matchMedia('(prefers-reduced-motion: reduce)');      // asked for less movement: scrolls open at once, ribbons hang still
+
 class Hall {
   constructor(studio, ui) {
     this.s = studio; this.ui = ui;
@@ -151,7 +153,7 @@ class Hall {
     this.mount = mountScroll(this.fitPaint(o, coarse ? 4e6 : 7e6), o);
     this.zoom = null;
     this.layoutStage();
-    if (play && !matchMedia('(prefers-reduced-motion: reduce)').matches) this.unrollFrom(0);
+    if (play && !CALM.matches) this.unrollFrom(0);
     else { if (play) this.t = 1; this.wake(); }
   }
 
@@ -201,7 +203,7 @@ class Hall {
       this.cam = moved ? { k: c.k * Math.pow(goal.k / c.k, f), x: lerp(c.x, goal.x, f), y: lerp(c.y, goal.y, f) } : goal;
       busy ||= moved;
     }
-    this.gust *= Math.exp(-dt / 1900); this.phase += dt * 0.0026;
+    this.gust *= CALM.matches ? 0 : Math.exp(-dt / 1900); this.phase += dt * 0.0026;
     if (this.mount.kind === 'li' && this.gust > 0.03) busy = true; else this.gust = 0;
     this.paintStage();
     if (busy) this.raf = requestAnimationFrame(n => this.frame(n));

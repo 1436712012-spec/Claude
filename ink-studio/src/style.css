@@ -151,7 +151,13 @@ canvas.dial { display: block; }
 .status #wetOut { color: var(--stone-text); }
 
 @media (max-width: 1200px) { .status, .tilt span { display: none; } .inkstone { gap: 10px 14px; justify-content: space-between; } }
-@media (max-width: 860px) {
+@media (max-width: 1040px) and (min-width: 901px) {
+  .brand-text p { display: none; } .bar { gap: 8px 10px; }
+  .papers button { padding-inline: 9px; letter-spacing: .04em; } .actions { gap: 5px; } .act { padding-inline: 9px; letter-spacing: .04em; } .act-round { padding-inline: 0; }
+  .wells { gap: 2px; } .well { width: 38px; } .well i { width: 32px; height: 32px; } .shades { gap: 3px; } .shade { width: 32px; height: 32px; }
+  .inkstone { flex-wrap: nowrap; gap: 10px; } .inkstone > * { flex: none; } .sliders label { grid-template-columns: 2.2em 84px 1.8em; gap: 6px; }
+}
+@media (max-width: 900px) {
   .actions { margin-left: 0; }
   .bar { gap: 8px 12px; }
   .papers { order: 3; width: 100%; overflow-x: auto; }
@@ -185,6 +191,7 @@ canvas.dial { display: block; }
   .chips { display: flex; gap: 5px; } .chip { padding: 3px 8px; letter-spacing: 0; white-space: nowrap; }
   .meter { display: none; }
   .dial { width: 38px; height: 38px; }
+  .glist { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 4px; }
 }
 @media (max-width: 380px) { .well { width: 26px; } .well i { width: 24px; height: 24px; } .shade { width: 25px; height: 25px; font-size: 14px; } }
 /* a phone on its side: one row above, one row below, tools in two columns */
@@ -195,8 +202,9 @@ canvas.dial { display: block; }
   .papers { order: 0; width: auto; flex: none; } .actions { flex: none; flex-wrap: nowrap; }
   .act { padding: 3px 9px; } .papers button { padding: 3px 8px; white-space: nowrap; }
   .stage { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
-  .tools { order: 0; grid-template-columns: 46px 46px; align-self: center; }
-  .tool[aria-pressed="true"]::after { display: none; }
+  .tools { display: grid; order: 0; grid-template-columns: 46px 46px; gap: 2px; align-self: center; }
+  .tool { width: 100%; padding: 5px 0; } .tool b { font-size: 22px; }
+  .tool kbd, .tool[aria-pressed="true"]::after { display: none; }
   .hint { display: none; }
   .inkstone { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; gap: 14px; padding-block: 5px; margin-top: 4px; scrollbar-width: none; }
   .inkstone > * { flex: none; } .well { font-size: 0; gap: 0; } .chips { display: flex; gap: 5px; } .chip { white-space: nowrap; }

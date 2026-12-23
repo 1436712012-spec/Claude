@@ -3,6 +3,7 @@
  * relief, gold leaf, fibre detail) and at simulation resolution (fibre density, height,
  * pinning noise, blocking) so that what you see is what the water feels.
  */
+const CINNABAR = [0.74, 0.16, 0.11, 0];      // seal paste: colour, then how metallic it is; a paper may ask for its own
 const PAPERS = {
   sheng: {
     label: '生宣', note: '未上矾的生纸：吸水快、洇得开，纤维毛边清晰',
@@ -20,8 +21,8 @@ const PAPERS = {
     phys: { theta: 1.15, dep: 0.0045, evap: 0.0005, evapEdge: 0.003, lift: 0.00015, stain: 0.0012, block: 0.2, fric: 0.07, tau: 0.75 },
   },
   sajin: {
-    label: '洒金', note: '朱红洒金笺：半熟纸底，金箔随灯光闪烁',
-    base: [158, 36, 30], fibers: 0.45, fiberLen: [20, 90], fiberAlpha: 0.3, cloud: 0.05, flecks: 0, gold: true,
+    label: '洒金', note: '朱红洒金笺：半熟纸底，金箔随灯光闪烁，印用泥金',
+    base: [158, 36, 30], fibers: 0.45, fiberLen: [20, 90], fiberAlpha: 0.3, cloud: 0.05, flecks: 0, gold: true, seal: [0.87, 0.69, 0.34, 1],
     phys: { theta: 0.6, dep: 0.006, evap: 0.0005, evapEdge: 0.004, lift: 0.0001, stain: 0.0012, block: 0.22, fric: 0.07, tau: 0.78 },
   },
   fanggu: {
@@ -192,5 +193,5 @@ function generatePaper(type, seed, dw, dh, sw, sh) {
       sim[o + 3] = clamp(def.phys.block * (0.35 + fib * 1.1 + (white - 0.5) * 0.3), 0, 0.9) * 255;
     }
   }
-  return { disp, aux, sim, phys: def.phys, base: def.base };
+  return { disp, aux, sim, phys: def.phys, base: def.base, seal: def.seal || CINNABAR };
 }

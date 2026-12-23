@@ -313,7 +313,7 @@ void main(){
 /* Final composite: Beer–Lambert pigment over lit paper, wet sheen, gold leaf, seal paste. */
 const FS_RENDER = GLSL_HEAD + `
 uniform sampler2D uA, uB, uC, uP, uF, uPaperD, uAux, uSeal;
-uniform vec2 uSim, uDisp; uniform vec3 uLight; uniform vec3 uSealCol; uniform float uSheen;
+uniform vec2 uSim, uDisp; uniform vec3 uLight; uniform vec4 uSealCol; uniform float uSheen;
 in vec2 vUv; out vec4 o;
 #ifdef MANUAL_BILERP
 vec4 S(sampler2D t, vec2 uv){
@@ -374,7 +374,12 @@ void main(){
   // seal paste sits on top, opaque-ish, picking up paper relief
   float sa = texture(uSeal, uv).r;
   if(sa > 0.0){
-    vec3 sc = toLin(uSealCol) * (0.86 + 0.28*pd.a) * diff;
+    vec3 sc = toLin(uSealCol.rgb) * (0.86 + 0.28*pd.a) * diff;
+    // gold paste (uSealCol.a): ground leaf in oil, each grain catching the lamp on its own
+    if(uSealCol.a > 0.0){
+      vec3 gn = normalize(vec3((ax.g - 0.5)*1.5 - hx*3.0, (ax2 - 0.5)*1.5 - hy*3.0, 1.0));
+      sc = sc * (0.62 + 0.42*dot(gn, L)) + vec3(1.0, 0.84, 0.5) * pow(max(dot(gn, H2), 0.0), 24.0) * 0.55 * uSealCol.a;
+    }
     col = mix(col, sc, clamp(sa, 0.0, 1.0) * 0.94);
   }
   o = vec4(toSrgb(col), 1.0);

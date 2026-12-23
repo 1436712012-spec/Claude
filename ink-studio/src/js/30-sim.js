@@ -73,7 +73,7 @@ class InkSim {
     up(this.paperSim, this.W, this.H, paper.sim);
     up(this.paperDisp, this.dW, this.dH, paper.disp);
     up(this.aux, this.dW, this.dH, paper.aux);
-    this.phys = paper.phys;
+    this.phys = paper.phys; this.sealCol = paper.seal;
   }
   clear() {
     const gl = this.gl, z = new Float32Array(4);
@@ -242,7 +242,7 @@ class InkSim {
     this.p.render.use().t('uA', c.A).t('uB', c.B).t('uC', c.C).t('uP', c.P).t('uF', c.F)
       .t('uPaperD', this.paperDisp).t('uAux', this.aux).t('uSeal', this.sealTex)
       .f('uSim', this.W, this.H).f('uDisp', this.dW, this.dH).f('uLight', light[0], light[1], light[2])
-      .f('uSealCol', 0.74, 0.16, 0.11).f('uSheen', sheen);
+      .f('uSealCol', ...this.sealCol).f('uSheen', sheen);
     this._draw();
   }
 }
