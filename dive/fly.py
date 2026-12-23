@@ -114,7 +114,7 @@ class Flight:
         if w > 0 and q + 1 < len(V): f1, a1 = s.focus(V, q + 1); kr = V[q + 1][3] / k; fd = fd ** (1 - w) * (f1 * kr) ** w; ap = ap ** (1 - w) * (a1 * kr) ** w
         return fd, ap
     def frame(s, t, shutter=.55, warps=None, taps=18):
-        s.now = getattr(s, "now", 0) + 1; dt = shutter / route.FPS; A, wide, p = s.cams(t); B_, wide2, _ = s.cams(t + dt); same = A[0][0] == B_[0][0]; e = p * dt; S = warps or int(np.clip(round(3 + e * 34), 4, 14)); s.ac.use(); s.ac.clear(0, 0, 0, 0); rng = np.random.default_rng(int(t * 1000)); jit = [((a + .5) / S, ((a * .618) % 1.), ((a * .7548 + .3) % 1.)) for a in range(S)]
+        s.now = getattr(s, "now", 0) + 1; dt = shutter / route.FPS; A, wide, p = s.cams(t); B_, wide2, _ = s.cams(t + dt); same = A[0][0] == B_[0][0]; e = p * dt; S = warps or int(np.clip(round(3 + e * 36 * (s.H / 1920) ** .7), 4, 20)); s.ac.use(); s.ac.clear(0, 0, 0, 0); rng = np.random.default_rng(int(t * 1000)); jit = [((a + .5) / S, ((a * .618) % 1.), ((a * .7548 + .3) % 1.)) for a in range(S)]
         for a, jx, jy in jit:
             t0 = t + dt * a; t1 = t0 + dt / S; V, w0, pc = s.cams(t0); V2, w1, _ = s.cams(t1); kick = 1.; lens = (w0 * s.asp, w0); jt = ((jx - .5) * 2.2 / s.W, (jy - .5) * 2.2 / s.H)
             if V2[0][0] != V[0][0]: V2 = [V2[0] and (V[q][0], V[q][1], V[q][2], 1.) for q in range(3)]
@@ -122,7 +122,7 @@ class Flight:
             for q in (0, 1): L = s.r.L[V[q][0]]; X = L.X[:3, 3]; C = V[q][2]; f = C[:, :3].T @ (X - C[:, 3]); d = max(-f[2], 1e-6); on.append(on[-1] and s.r.n > 1 and L.aX / d / lens[1] * s.H * .5 > (4. if q == 0 else 40.) and abs(f[0] / d) < lens[0] + L.aX / d and abs(f[1] / d) < lens[1] + L.b / d)
             for q in (2, 1, 0):
                 if on[q]: i, z, C, k = V[q]; s.room(q, i, z, C, V2[q][2], lens, jt, t0, q < 2 and on[q + 1], V[q + 1][3] / k if q < 2 else 1.)
-            Q = s.P["lens"]; fd, ap = s.focus(V); s.ac.use(); s.c.enable(moderngl.BLEND); s.c.blend_func = moderngl.ONE, moderngl.ONE; [x_.use(q) for q, x_ in enumerate(s.mg[0].color_attachments)]; s.set(Q, uC=0, uA=1, uSmear=1.35, uAp=float(ap), uFocus=fd, uSeed=float(a + (t * 7.3) % 5), uAsp=s.asp, uN=taps); s.q["lens"].render(vertices=3); s.c.disable(moderngl.BLEND)
+            Q = s.P["lens"]; fd, ap = s.focus(V); s.ac.use(); s.c.enable(moderngl.BLEND); s.c.blend_func = moderngl.ONE, moderngl.ONE; [x_.use(q) for q, x_ in enumerate(s.mg[0].color_attachments)]; s.set(Q, uC=0, uA=1, uSmear=1., uAp=float(ap), uFocus=fd, uSeed=float(a + (t * 7.3) % 5), uAsp=s.asp, uN=taps); s.q["lens"].render(vertices=3); s.c.disable(moderngl.BLEND)
         s.motes(V, A, B_ if same else None, t, dt, (wide * s.asp, wide), S); return s.finish(t, p, S)
     def motes(s, V, A, B_, t, dt, lens, S):
         """Everything that floats, falls or burns, in the room and in the room beyond."""
