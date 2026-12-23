@@ -1,0 +1,15 @@
+# refine: exact places/hours in South Africa whose boundary-layer air later passed over Lusail at 17:44Z 18 Dec
+import numpy as np, time
+from windlib import *
+LUS=(51.4905,25.4209); T=hour(2022,12,18,17)+44/60; N=6_000_000
+P=seed(N,*LUS,50000.,T,spread=0.35,s=77); g=np.random.default_rng(5); P['p'][:]=(10000+90000*g.random(N)).astype(np.float32)
+w=Wind(); t0=time.time(); keep=[]
+def hook(h,P,w):
+    if h>hour(2022,11,14): 
+        if abs(h%48)<1e-6: print(date(h),round(time.time()-t0),'s',flush=True)
+        return
+    m=(P['lon']>16)&(P['lon']<33.5)&(P['lat']>-35)&(P['lat']<-22); i=np.flatnonzero(m); c=int((h+1e-6)//48); ps=w.d[1][min(48,int(h-c*48))]
+    PS=ps[(P['lon'][i]/360*512).astype(int)%512,np.clip(((P['lat'][i]+90)/180*256).astype(int),0,255)]; i=i[P['p'][i]>PS-15000]
+    keep.append(np.c_[np.full(len(i),h),P['lon'][i],P['lat'][i],P['p'][i]])
+run(w,P,T,hour(2022,11,5),hook=hook,every=3.)
+np.save(S+'/data/back2.npy',np.concatenate(keep)); print('done',round(time.time()-t0),flush=True)
