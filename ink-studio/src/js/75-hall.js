@@ -85,7 +85,7 @@ class Hall {
     $('gOpen').onclick = () => { if (this.sure($('gOpen'))) this.openCode($('gPaste').value); };
     $('gList').onclick = e => {
       const b = e.target.closest('button'); if (!b) return;
-      const it = this.items.find(i => i.id === b.closest('[data-id]').dataset.id); if (!it) return;
+      const at = b.closest('[data-id]').dataset, it = this.items.find(i => i.id === at.id && i.author === at.by); if (!it) return;
       if (b.dataset.act === 'open' && this.sure(b)) this.openWork(it, b);
       if (b.dataset.act === 'del' && this.sure(b, '确认取下', true)) this.removeWork(it, b);
     };
@@ -229,6 +229,7 @@ class Hall {
     });
     el.addEventListener('pointermove', e => {
       if (!this.mount || !this.cam) return;
+      if (d && e.pointerId === d.id && !e.buttons) d = null;      // released while the room was closed
       if (!d || e.pointerId !== d.id) { if (this.mount.kind === 'li') { this.gust = Math.min(0.55, this.gust + Math.hypot(e.movementX, e.movementY) * 0.004); this.wake(); } return; }
       const m = this.mount, dx = (e.clientX - d.x) * this.dpr / d.k, dy = (e.clientY - d.y) * this.dpr / d.k;
       if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return;
@@ -239,7 +240,7 @@ class Hall {
     });
     const up = e => {
       if (!d || e.pointerId !== d.id) return;
-      if (!d.moved && e.type === 'pointerup') this.zoom = this.zoom ? null : { x: clamp(d.at[0], 0, this.mount.w), y: clamp(d.at[1], 0, this.mount.h) };
+      if (!d.moved && e.type === 'pointerup' && this.mount) this.zoom = this.zoom ? null : { x: clamp(d.at[0], 0, this.mount.w), y: clamp(d.at[1], 0, this.mount.h) };
       d = null; this.wake();
     };
     el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
@@ -276,7 +277,8 @@ class Hall {
   /* ---------------- 画卷码 ---------------- */
   async copyCode(link) {
     if (!this.s.log.length) { this.ui.toast('纸上还没有落墨'); return; }
-    const code = await encodeScroll(this.s), n = this.s.log.filter(e => e.t === 'stroke').length;
+    const ready = this.ready && this.ready.n === this.s.log.length && this.ready.code;
+    const code = ready || await encodeScroll(this.s), n = this.s.log.filter(e => e.t === 'stroke').length;
     const text = link ? location.href.split('#')[0] + '#' + code : code, what = link ? '画卷链接' : '画卷码';
     const ta = $('gCode'); ta.hidden = false; ta.value = text; ta.select();
     $('gCodeSize').textContent = `${n} 笔，共 ${(text.length / 1000).toFixed(1)} 千字符`;
@@ -310,6 +312,7 @@ class Hall {
   /* Addresses: #hua-<id> opens a work on the gallery wall; a standalone page also takes a whole code. */
   async route(first) {
     let h = ''; try { h = decodeURIComponent(location.hash.slice(1)); } catch { /* not ours */ }
+    if (!h) this.shown = '';
     const go = h.startsWith(CODE_TAG) ? () => this.openCode(h) : /^hua-[a-z0-9]{6,16}$/.test(h) && h.slice(4) !== this.shown ? () => this.openShared(h.slice(4)) : null;
     if (!go) return false;
     if (!first && this.s.byHand && this.s.log.length) this.ui.ask('打开这幅画会清空当前画面。', '展卷', go); else await go();
@@ -332,6 +335,8 @@ class Hall {
     $('gTitle').placeholder = this.ownTitle() || '无题';
     this.renderGallery();
     $('gCode').hidden = true; $('gCodeSize').textContent = '';
+    const r = this.ready = { n: this.s.log.length, code: '' };
+    if (r.n) encodeScroll(this.s).then(c => { r.code = c; }, () => {});
   }
   subscribe() {
     if (this.unsub || !this.db) return;
@@ -371,7 +376,7 @@ class Hall {
       const mine = it.author === this.me, who = this.names.get(it.author) || (mine ? '我' : '佚名');
       const when = it.at ? new Date(it.at).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' }) : '';
       const k = SILKS[[...it.id].reduce((a, c) => a + c.charCodeAt(0), 0) % SILKS.length].c, kn = KNOBS[it.id.charCodeAt(0) % KNOBS.length].c;
-      return `<li data-id="${it.id}"><figure class="hung" style="--k:${rgba(k)};--hi:${rgba(light(k, 0.45))};--lo:${rgba(dark(k, 0.35))};--kn:${rgba(kn)}"><div class="silk">${it.thumb ? `<img src="${it.thumb}" alt="${esc(it.title)}" style="aspect-ratio:${it.aspect}">` : `<div class="nothumb" style="aspect-ratio:${it.aspect}"></div>`}</div></figure>
+      return `<li data-id="${it.id}" data-by="${esc(it.author)}"><figure class="hung" style="--k:${rgba(k)};--hi:${rgba(light(k, 0.45))};--lo:${rgba(dark(k, 0.35))};--kn:${rgba(kn)}"><div class="silk">${it.thumb ? `<img src="${it.thumb}" alt="${esc(it.title)}" style="aspect-ratio:${it.aspect}">` : `<div class="nothumb" style="aspect-ratio:${it.aspect}"></div>`}</div></figure>
         <b>${esc(it.title)}</b><span>${esc(who)}，${PAPERS[it.paper].label}，${it.strokes} 笔${when ? `，${when}` : ''}</span>
         <div class="row"><button class="act act-strong" data-act="open">展卷</button>${mine || this.canEdit ? '<button class="act" data-act="del">取下</button>' : ''}</div></li>`;
     }).join('');
@@ -401,7 +406,7 @@ class Hall {
       const title = [...($('gTitle').value.trim() || this.ownTitle() || '无题')].slice(0, 24).join('');
       const work = { id, title, paper: s.paper.type, aspect: Math.round(s.paper.aspect * 1000) / 1000, strokes: s.log.filter(e => e.t === 'stroke').length, at: Date.now(), thumb: this.thumb() };
       const body = { works: [work, ...old] };
-      if (old.length >= GALLERY.perPerson || JSON.stringify(body).length > GALLERY.docBytes) throw { say: `每人最多挂 ${GALLERY.perPerson} 幅，先取下一幅旧作` };
+      if (old.length >= GALLERY.perPerson || JSON.stringify(body).length > GALLERY.docBytes) throw { say: old.length >= GALLERY.perPerson ? `每人最多挂 ${GALLERY.perPerson} 幅，先取下一幅旧作` : '你名下的位置已满，先取下一幅旧作' };
       const ref = db.doc(`scrolls/${this.me}/works/${id}`);
       await ref.set({ code }); scroll = ref;
       await own.set(body); scroll = null;
