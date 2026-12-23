@@ -248,6 +248,7 @@ class UI {
     cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
     cv.addEventListener('pointerleave', () => { this.view.over = null; });
 
+    s.on('sheet', () => { $('gridOut').textContent = `按这台设备的速度，眼前这张纸分成 ${s.sim.W} × ${s.sim.H} 格。`; });
     s.on('history', n => { $('bUndo').disabled = !n; });
     s.on('load', v => this.setLoad(v));
     s.on('toast', m => this.toast(m));

@@ -8,7 +8,10 @@ to someone as a line of text that grows into the same painting on their paper.
 
 ## What happens on the paper
 
-Each sheet is a lattice of roughly 600k cells, stepped about 180 times a second.
+Each sheet is a lattice of up to 620,000 cells, stepped 180 times a second on any display. How fine
+it is depends on the device: at start the page tries the ink on the fresh sheet, times a few steps
+and lays a coarser one if they would not fit in a frame. If frames come late anyway, the sheet is
+drawn a little less sharply and then the ink runs slower; the hand never waits.
 
 | Layer | What it models |
 | --- | --- |
@@ -107,4 +110,5 @@ Build with `node build.mjs`; nothing to install. The only outside request is for
 (Google Fonts); without them inscriptions fall back to the system's.
 
 URL flags: `?demo=0` skips the opening piece, `?q=low` uses a coarser lattice for slow GPUs, and
-`?q=<cells>` sets its size directly (the default is 620,000 cells, 300,000 on phones).
+`?q=<cells>` sets its size directly instead of trying the ink (at most 620,000 cells otherwise,
+300,000 on phones).

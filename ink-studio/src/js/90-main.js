@@ -6,13 +6,21 @@
   const caps = { floatLinear: !!gl.getExtension('OES_texture_float_linear') };
   const q = new URLSearchParams(location.search);
   const coarse = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900;
-  const budget = q.get('q') === 'low' ? 160000 : +q.get('q') || (coarse ? 300000 : 620000);   // lattice cells
+  const asked = q.get('q') === 'low' ? 160000 : +q.get('q'), most = asked || (coarse ? 300000 : 620000);   // lattice cells
 
   let studio, ui, demo;
   try {
     studio = new Studio(cv, gl, caps);
-    ui = new UI(studio, budget);
+    ui = new UI(studio, most);
     ui.newSheet('sheng', 20261202);
+    // Try the ink on the fresh sheet: three steps should fit in two thirds of a frame, or the lattice gets coarser.
+    if (!asked && !q.get('manual')) {
+      const cells = 3.5e6 / studio.sim.measure();
+      if (cells < most) {
+        ui.budget = [460000, 340000, 250000, 180000].find(c => c < most && c <= cells) || 140000;
+        ui.newSheet('sheng', 20261202);
+      }
+    }
   } catch (err) {
     console.error(err);
     document.getElementById('fail').hidden = false;

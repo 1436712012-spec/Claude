@@ -217,6 +217,24 @@ class InkSim {
     return s / (this.wOut[0] * this.wOut[1]);
   }
 
+  /* What one lattice step costs on this device, in nanoseconds per cell: the best of a few short
+     runs over a wet patch of the sheet just laid, each ended by a read-back so that the work is
+     really done. Leaves the sheet clean. */
+  measure() {
+    const W = this.W, H = this.H, st = { tilt: [0, 0], blow: null, evapScale: 1 };
+    const run = k => { const t = performance.now(); for (let i = 0; i < k; i++) this.step(st); this.wetFraction(); return performance.now() - t; };
+    this.resetCoverage();
+    this.inject(new Float32Array(blot(W * 0.3, H / 2, W * 0.7, H / 2, H * 0.22, H * 0.22, 0, 0, 1.4, 1.4, 1, 1)), { pig: [1, 1, 1], mix: 0.85, dryK: 0.42, tipAmt: 0, tipConc: 0, seed: 1 });
+    run(1);                                                // compiles the programs and wakes the card
+    let k = 1, best = Infinity;
+    for (let i = 0, spent = 0; i < 10 && spent < 160; i++) {
+      const t = run(k); spent += t;
+      if (t < 12 && k < 64) k *= 2; else best = Math.min(best, t / k);
+    }
+    this.clear();
+    return best * 1e6 / (W * H);
+  }
+
   /* Seal stamps live in their own opaque-paste layer at display resolution. */
   setSealMask(size, data) {
     const gl = this.gl;

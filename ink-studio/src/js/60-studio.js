@@ -3,7 +3,8 @@
  * at. Live painting and replay run the same `advance()` loop over that log, so a time-lapse
  * re-grows the painting from the same physics instead of playing back pixels.
  */
-const SUB = 3;                       // lattice steps per animation frame
+const RATE = 0.18;                   // lattice steps per millisecond, whatever the display's refresh rate
+const PACE = 3;                      // most steps in one frame: a device that cannot keep up lets the ink lag, not the hand
 
 class Studio {
   constructor(canvas, gl, caps) {
@@ -19,10 +20,13 @@ class Studio {
     this.log = []; this.applyIdx = 0; this.step = 0;
     this.tilt = [0, 0]; this.blow = null; this.effects = []; this.snaps = []; this.slot = 0;
     this.mode = 'live'; this.dry = true; this.frame = 0; this.dirty = true;
+    this.then = 0; this.owed = 0; this.ease();
     this.light = [-0.35, 0.45, 0.8]; this.lightT = [-0.35, 0.45, 0.8];
     this.ptr = null; this.listeners = {};
     this.wet = 0;
   }
+  /* Full speed and full sharpness again; `_keepUp` takes them back a little at a time. */
+  ease() { this.pace = PACE; this.sharp = 2; this.late = 17; this.eased = 0; }
   on(ev, fn) { (this.listeners[ev] ||= []).push(fn); }
   emit(ev, v) { (this.listeners[ev] || []).forEach(f => f(v)); }
 
@@ -32,7 +36,7 @@ class Studio {
     const aspect = cssW / cssH;
     const k = Math.min(Math.sqrt(budget / (cssW * cssH)), dpr);
     // a shared scroll keeps its original lattice when this device can afford it, so it re-grows identically
-    const fits = lat && lat.W * lat.H <= budget * 1.25;
+    const fits = lat && lat.W * lat.H <= budget * 1.4;
     const W = fits ? lat.W : Math.round(cssW * k), H = fits ? lat.H : Math.round(W / aspect);
     const dW = Math.min(2048, Math.round(cssW * dpr)), dH = Math.round(dW / aspect);
     this.sim.allocate(W, H, dW, dH);
@@ -41,6 +45,7 @@ class Studio {
     this.log = []; this.applyIdx = 0; this.step = 0; this.tilt = [0, 0]; this.blow = null;
     this.effects = []; this.snaps = []; this.load = 1; this.dry = true; this.dirty = true;
     this.ptr = null; this.byHand = false;              // nothing here yet that a person would miss
+    this.ease();
     if (this.replay) { const R = this.replay; this.mode = 'live'; this.replay = null; this.hand = null; if (R.onDone) R.onDone(true); }
     this.emit('sheet', this.paper); this.emit('history', this.snaps.length);
   }
@@ -250,7 +255,9 @@ class Studio {
       const d = p.brush.take();
       if (d.length) this.push({ t: 'segs', d });
       this.emit('load', p.brush.load);
-    } else if (this.tool === 'blow') {
+    } else if (now - (p.beat || 0) < 14) return;           // breath and spatter go by the clock, not by the frame
+    else if (this.tool === 'blow') {
+      p.beat = now;
       const sp = Math.hypot(p.vx, p.vy);
       if (sp > 0.02) { p.dir = [p.vx / sp, p.vy / sp]; p.blowS = Math.min(0.01 + sp * 0.03, 0.05); }
       else p.blowS = (p.blowS || 0) * 0.85;
@@ -260,6 +267,7 @@ class Studio {
       const d = this._veins(p);
       if (d.length) this.push({ t: 'segs', d: new Float32Array(d) });
     } else if (this.tool === 'splat') {
+      p.beat = now;
       const sp = Math.hypot(p.vx, p.vy) / Math.max(p.R * 0.05, 0.25);
       if (p.moved && sp > 0.3) {
         const sh = SHADES[this.shade];
@@ -325,25 +333,44 @@ class Studio {
   }
 
   /* ---- frame loop ---- */
+  /* Lattice steps due this frame. */
+  _due(now) {
+    const dt = now - this.then; this.then = now;
+    this.owed = Math.min(this.owed + clamp(dt, 0, 100) * RATE, this.pace + 1);
+    const n = Math.min(this.pace, Math.floor(this.owed + 0.05));
+    this.owed -= n;
+    if (dt < 250 && (this.mode === 'replay' || !this.dry)) this._keepUp(dt, now);
+    return n;
+  }
+  /* When frames stay late, first draw the sheet a little coarser, then let the ink run slower.
+     The painting itself is the same either way. */
+  _keepUp(dt, now) {
+    this.late = lerp(this.late, dt, 0.05);
+    if (this.late < 27 || now - this.eased < 1200) return;
+    if (this.sharp > 1 && window.devicePixelRatio > 1) this.sharp = Math.max(1, this.sharp - 0.5);
+    else if (this.pace > 1) this.pace--;
+    this.late = 17; this.eased = now;
+  }
   tick(now) {
     this.frame++;
+    const n = this._due(now);
     if (this.mode === 'live') {
       this._input(now);
       const pending = this.applyIdx < this.log.length;
       const active = pending || this.ptr || this.effects.length || !this.dry;
-      if (active) this.advance(SUB);
+      if (active) this.advance(n);
       if (active && this.frame % 12 === 0) {
         this.wet = this.sim.wetFraction();
         this.dry = this.wet === 0 && !this.ptr && !this.effects.length && this.applyIdx >= this.log.length && !this.blow;
         this.emit('wet', this.wet);
       }
-    } else if (!this.replay.rush) this._replayTick();
+    } else if (n && !this.replay.rush) this._replayTick(n);
     for (let i = 0; i < 3; i++) this.light[i] = lerp(this.light[i], this.lightT[i], 0.12);
     const lm = Math.abs(this.light[0] - this.lightT[0]) + Math.abs(this.light[1] - this.lightT[1]);
     if (this.dirty || lm > 0.002) { this.draw(); this.dirty = false; }
   }
   draw() {
-    const r = this.cv.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const r = this.cv.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, this.sharp);
     const w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
     if (this.cv.width !== w || this.cv.height !== h) { this.cv.width = w; this.cv.height = h; }
     this.sim.render(w, h, this.light, 1);
@@ -395,7 +422,7 @@ class Studio {
     this.emit('replay', Math.min(1, this.step / Math.max(1, R.endStep)));
     return this.step >= R.endStep && this.applyIdx >= this.log.length;
   }
-  _replayTick() { if (this._replaySteps(this.replay.speed * SUB)) this._finishReplay(); }
+  _replayTick(n) { if (this._replaySteps(this.replay.speed * n)) this._finishReplay(); }
   /* Skip to the end: run the remaining physics in slices sized to leave the page responsive.
      Resolves when the sheet is live again. */
   finishReplay() {
@@ -416,7 +443,7 @@ class Studio {
   _finishReplay() {
     const R = this.replay;
     this.mode = 'live'; this.replay = null; this.hand = null;
-    this.dry = false; this.dirty = true;
+    this.dry = false; this.dirty = true; this.ease();
     this.emit('replay', 1);
     if (R.onDone) R.onDone();
   }
