@@ -27,17 +27,17 @@
 |---|---|---|
 | 粒子引擎、七个场景、配乐 | 完成 | `film/engine/`、`film/audio/` |
 | 竖版 A、B、C，1080×1920，79 秒 | 完成 | `build/deliver/tongchen_*_9x16.mp4` |
-| 横版 4K 母版 | 第 1 段完成，共 30 段；12-23 13:53 起续渲 | `build/master_h.reels/`，可续渲 |
+| 横版 4K 母版 | 全片渲完；眼睛一段（60.6 s 起）用 `film/bake/eye_settle.py` 去掉织纹后重拍中 | `build/master_h.reels/`，可续渲 |
 
 ## 下一步
 
-1. 《同尘》4K 母版渲完后运行 `film/finish/deliver.sh h`，交付横版。
+1. 《同尘》4K：重拍后 `film/finish/deliver.sh h` 输出到 `build/deliver/tc4k/`，检查后交付。旧版在 `build/master_h.old/`，交付后可删。
 2. 《往里》A 版发布后，看两秒留存和评论，决定"第 17 层"。
 
 ## 恢复方法
 
 - 《往里》渲染：在 `inward/` 下运行 `python3 inward.py film ../build/inward_reels --size 720x1280 --full 1080x1920 --spp 3 --reel 30`。已完成的段会跳过。进程若中途被杀，先删掉对应的 `.lock` 和 `.part.mkv`。
-- 《同尘》4K：`TONGCHEN_BAKE=<缓存目录> TONGCHEN=build/tongchen.v1 REEL=79 film/finish/master.sh 3840x2160 build/master_h.mkv`。
+- 《同尘》4K：`TONGCHEN_BAKE=<缓存目录> TONGCHEN=build/tongchen.v1 REEL=79 film/finish/master.sh 3840x2160 build/master_h.mkv`。缓存重建时，`eye_match.py` 之后运行一次 `eye_settle.py`。
 - 字体环境：`eval "$(film/finish/fonts.sh)"`。
 - `build/` 不进仓库，换机器需要重新渲染。
 
