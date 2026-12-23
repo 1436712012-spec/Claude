@@ -50,6 +50,7 @@ def build(k):
     # it: legs like trunks, a small far head, and a forest on the head
     hide = plain("hide", (.030, .026, .030), .85, 0., .4, .5, 2.); dx, dy = -3.4, 27.; gz = float(ground(np.array(dx), np.array(dy))); J = lambda p, r: tube(np.array(p), np.array(r), hide, 20)
     def smooth(p, r, n=40): t = np.linspace(0, 1, len(p)); q = np.linspace(0, 1, n); from scipy.interpolate import PchipInterpolator as I; return I(t, np.array(p, float))(q), I(t, np.array(r, float))(q)
+    st = Stir(amp=(.26, 0, .10), k=(0, 0, .10), f=.11, clean=False); st.__enter__()
     for lx, ly, b in ((-1.15, 0, .3), (1.0, .3, -.2), (-.8, 3.2, .3), (1.2, 3.5, -.3)): J(*smooth([(dx + lx, dy + ly, gz - .5), (dx + lx + b * .2, dy + ly - .1, gz + 2.2), (dx + lx - b * .4, dy + ly + .1, gz + 4.6), (dx + lx * .8, dy + ly, gz + 7.6)], [.17, .15, .24, .62]))
     J(*smooth([(dx, dy - 1.0, gz + 9.0), (dx, dy + .3, gz + 8.2), (dx, dy + 2., gz + 8.2), (dx, dy + 4.2, gz + 8.0)], [.75, 1.35, 1.25, .5])); J(*smooth([(dx, dy + .2, gz + 8.6), (dx + .3, dy - 1.2, gz + 10.2), (dx + .9, dy - 1.9, gz + 11.6)], [1.05, .62, .44])); hd_ = (dx + 1.1, dy - 2.5, gz + 11.7); ball(hd_, (.42, .95, .48), hide, 48, rot=(-.35, 0, -.25)); 
     for s in (-1, 1):
@@ -60,6 +61,7 @@ def build(k):
             tube(np.array(pts), np.linspace(r, r * .35, m + 1), bark, 10)
             if n: [ant(pts[int(j)], d + rng.normal(0, .5, 3) + np.array((s * .25, 0, .25)), L * rng.uniform(.5, .72), r * .6, n - 1) for j in (3, 6, 9)]
         ant(base, np.array((s * .75, .1, .9)), 2.7, .11, 3)
+    st.__exit__()
     # evening
     wd = world((.03, .06, .12), 1.); t = wd.node_tree; bg = next(n for n in t.nodes if n.type == "BACKGROUND"); tc = t.nodes.new("ShaderNodeTexCoord"); sx = t.nodes.new("ShaderNodeSeparateXYZ"); rp = t.nodes.new("ShaderNodeValToRGB"); t.links.new(tc.outputs["Generated"], sx.inputs[0]); t.links.new(sx.outputs[2], rp.inputs[0]); r = rp.color_ramp; r.elements[0].position = 0.; r.elements[0].color = (.30, .22, .30, 1); r.elements[1].position = .75; r.elements[1].color = (.010, .024, .075, 1)
     for p, c in ((.10, (.17, .20, .36)), (.30, (.045, .10, .24))): e = r.elements.new(p); e.color = (*c, 1)

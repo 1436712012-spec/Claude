@@ -48,10 +48,11 @@ def build(k):
     for x in np.linspace(-.66, .62, 7): ball((x, sy - .125, .70 + .06 * math.sin(x * 9)), .012, brass, 16)
     U, V = np.meshgrid(np.linspace(-.44, .44, 60), np.linspace(0, 1, 40)); a_ = np.clip((V - .42) / .16, 0, 1) * pi; r_ = .118; Y = np.where(V < .42, -r_ - .004 * np.sin(U * 40), np.where(V > .58, r_, -r_ * np.cos(a_))); Z = np.where(V < .42, .845 - (.42 - V) * .62, np.where(V > .58, .845 - (V - .58) * .5, .845 + r_ * np.sin(a_))) - .022 * np.abs(np.sin(U * 28)) * np.clip(1 - V / .10, 0, 1); i_ = np.arange(2400).reshape(40, 60); q = bigmesh("doily", np.stack([U - .02, Y + sy + .03, Z], -1).reshape(-1, 3), np.stack([i_[:-1, :-1], i_[:-1, 1:], i_[1:, 1:], i_[1:, :-1]], -1).reshape(-1, 4), lace)
     hm = hair_mat("fur", (.30, .27, .25), .4, .5); skin = plain("skin", (.10, .085, .08), .8); hx, hy, hz = -.30, sy + .30, 1.10
-    body = ball((hx, hy + .02, .74), (.30, .25, .36), skin, 48, id=9); head = ball((hx, hy, hz + .07), (.185, .17, .17), skin, 48, id=9); ears = []
+    br = Stir(amp=(.002, .004, .007), f=.27, clean=False); br.__enter__(); body = ball((hx, hy + .02, .74), (.30, .25, .36), skin, 48, id=9); head = ball((hx, hy, hz + .07), (.185, .17, .17), skin, 48, id=9); ears = []
     for s_ in (-1, 1):
         pts = np.array([(hx + s_ * (.075 + .035 * t + .10 * max(0, t - .55) ** 1.4 * (2.4 if s_ > 0 else .5)), hy - .01 - .02 * t, hz + .20 + .40 * t - (.30 * max(0, t - .6) ** 1.3 if s_ > 0 else 0)) for t in np.linspace(0, 1, 14)]); ears.append(tube(pts, .050 * np.sin(np.linspace(.35, 3.0, 14)) ** .7 + .004, skin, 18, 9))
     bpy.context.view_layer.update(); fur(head, 26000, .055, hm, .0007, .0001, .25, 3); fur(body, 26000, .07, hm, .0008, .0001, .25, 4); [fur(e, 9000, .032, hm, .0006, .0001, .2, 5 + i, (0, 0, .4)) for i, e in enumerate(ears)]
+    br.__exit__()
     # slippers, a cable, the bulb's reflection on wax
     for x, y, r in ((.98, 2.2, .3), (1.14, 2.32, .7)): ball((x, y, .03), (.045, .12, .03), red, 32, rot=(0, 0, r))
     tube([(.5, ty + .3, .02), (1.0, ty + .25, .012), (1.3, ty + .1, .012), (1.55, 4.3, .015)], .005, dark, 8)

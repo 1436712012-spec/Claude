@@ -62,9 +62,10 @@ def build(k):
     for y, z in ((2.4, 4.4), (4.8, 6.0), (7.2, 4.0), (9.6, 6.4), (11.2, 4.6), (3.6, 8.6), (8.4, 9.0), (6., 11.6), (9.8, 13.2)): tube([(.0, y, z + .2), (.0, y, H)], .006, brass, 8); ball((0, y, z), .16, op, 40); lathe([(.05, .15), (.07, .14), (.03, .22), (.0, .24)], brass, 32, (0, y, z)); lamp("POINT", (0, y, z), 330, (1, .58, .24), .17)
     # and the books, leaving
     fly_ = [openbook(rng, paper, ms[i], 1, sp) for i, sp in ((0, .15), (2, .55), (3, .95), (5, 1.25), (7, .35))]; [setattr(b, "location", (0, 0, -30)) for b in fly_]
-    for i in range(120): u = rng.uniform(0, 1) ** .8; a = u * 19 + rng.normal(0, .25); r = .45 + .75 * u + rng.normal(0, .12); again(fly_[int(rng.integers(5))], (r * math.cos(a), 3.0 + 7.4 * rng.uniform(0, 1), 1.9 + 11.5 * u), (rng.normal(.2, .4), rng.normal(0, .5), a + rng.normal(0, .5)), rng.uniform(.7, 1.35), 21)
+    BK = Stir(v=(0, 0, .07), amp=(.05, .05, .10), f=.23, n=70); PG = Stir(v=(.02, 0, .05), amp=(.10, .08, .07), f=.31, n=70)
+    for i in range(120): u = rng.uniform(0, 1) ** .8; a = u * 19 + rng.normal(0, .25); r = .45 + .75 * u + rng.normal(0, .12); again(fly_[int(rng.integers(5))], (r * math.cos(a), 3.0 + 7.4 * rng.uniform(0, 1), 1.9 + 11.5 * u), (rng.normal(.2, .4), rng.normal(0, .5), a + rng.normal(0, .5)), rng.uniform(.7, 1.35), BK.next())
     pg = mesh("sheet", [(x * .1, y * .14, .03 * math.sin(x * 2.2 + y)) for y in np.linspace(-1, 1, 7) for x in np.linspace(-1, 1, 6)], [(j * 6 + i, j * 6 + i + 1, j * 6 + i + 7, j * 6 + i + 6) for j in range(6) for i in range(5)], paper, True, loc=(0, 0, -30))
-    for i in range(110): again(pg, (rng.uniform(-1.7, 1.7), rng.uniform(1.2, 11.5), rng.uniform(.4, 7.5)), tuple(rng.uniform(0, 6.3, 3)), rng.uniform(.6, 1.1), 21)
+    for i in range(110): again(pg, (rng.uniform(-1.7, 1.7), rng.uniform(1.2, 11.5), rng.uniform(.4, 7.5)), tuple(rng.uniform(0, 6.3, 3)), rng.uniform(.6, 1.1), PG.next())
     for i in range(16): again(pg, (rng.uniform(-1.6, 1.6), rng.uniform(1.2, 11), .03), (rng.normal(0, .1), rng.normal(0, .1), rng.uniform(0, 6.3)), rng.uniform(.8, 1.1))
     box((0, Y / 2, H + .1), (2 * W + 3, Y + 2, .2), glow("oculus", (.16, .24, .42), .7), 0)
     # moonlight from a roof nobody can see

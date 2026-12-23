@@ -16,10 +16,11 @@ def build(k):
             x_ = s * 1.95; ln = rng.normal(0, .02); lathe([(.10, 0), (.10, .22), (.065, .30), (.045, .36), (.036, 1.2), (.050, 1.25), (.034, 1.30), (.030, 2.55), (.055, 2.6), (.03, 2.66)], pole, 28, (x_, y_, 0), (ln, ln, 0)); tube([(x_, y_, 2.62), (x_ - s * .10, y_, 2.86), (x_ - s * .30, y_, 2.92), (x_ - s * .42, y_, 2.80)], .016, pole, 10); lathe([(0, .10), (.03, .09), (.15, .0), (.16, -.02)], pole, 36, (x_ - s * .42, y_, 2.74)); ball((x_ - s * .42, y_, 2.67), .085, op, 28); lamp("POINT", (x_ - s * .42, y_, 2.62), 24, (1, .56, .24), .08)
     # paper boats, each with its own small fire
     pp = M("paper"); pp = pp.done(pp.n("MixShader", 0, None, i0=.5, i1=pp.n("BsdfDiffuse", 0, None, Color=(.85, .76, .64, 1)), i2=pp.n("BsdfTranslucent", 0, None, Color=(1., .62, .32, 1)))); v = [(-.30, 0, .17), (.30, 0, .17), (-.12, -.085, .0), (.12, -.085, .0), (-.12, .085, 0), (.12, .085, 0), (-.16, -.12, .13), (.16, -.12, .13), (-.16, .12, .13), (.16, .12, .13), (0, 0, .24), (-.10, 0, .02), (.10, 0, .02)]; f = [(2, 3, 7, 6), (5, 4, 8, 9), (0, 2, 6), (3, 1, 7), (0, 8, 4), (1, 5, 9), (2, 4, 5, 3), (0, 4, 2), (1, 3, 5), (11, 12, 10)]; bo = mesh("boat", v, f, pp, loc=(0, 0, -20)); fl = glow("flame", (1, .50, .16), 40)
+    BO = Stir(v=(.01, .05, 0), amp=(.02, .02, .008), f=.27, n=26)
     for i in range(26):
         y_ = 1.6 + 24 * rng.uniform(0, 1) ** 1.3; x_ = rng.choice((-1, 1)) * rng.uniform(.95, 1.5 + .22 * y_); q = rng.uniform(.7, 1.15)
         if abs(x_ - 1.95) < .3 or abs(x_ + 1.95) < .3: continue
-        again(bo, (x_, y_, .012), (0, 0, rng.uniform(0, 6.3)), q); ball((x_, y_, .11 * q), (.014, .014, .028), fl, 12); lamp("POINT", (x_, y_, .20 * q), 1.6, (1, .48, .16), .02)
+        BO.whole([again(bo, (x_, y_, .012), (0, 0, rng.uniform(0, 6.3)), q), ball((x_, y_, .11 * q), (.014, .014, .028), fl, 12)]); lamp("POINT", (x_, y_, .20 * q), 1.6, (1, .48, .16), .02)
     # reeds, a chair somebody carried all the way out here
     rd = plain("reed", (.05, .055, .03), .6); lf = leaf_mesh(1.3, .012, rd, .25, 9); lf.location = (0, 0, -20)
     for cx_, cy_ in ((-2.7, 2.6), (2.9, 4.3), (-3.8, 6.5), (3.6, 9.), (-5, 13)): [again(lf, (cx_ + rng.normal(0, .22), cy_ + rng.normal(0, .3), -.02), (pi / 2 - rng.uniform(.05, .45), 0, rng.uniform(0, 6.3)), rng.uniform(.5, 1.25), 21) for _ in range(46)]

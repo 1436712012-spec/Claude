@@ -19,10 +19,30 @@ def unfold(z, eps=.0035):
     yy, xx = np.mgrid[:h, :w]; V = np.stack([xx + .5, yy + .5, d2], -1).reshape(-1, 3).astype("f4"); used = np.unique(T); mp = np.zeros(h * w, "u4"); mp[used] = np.arange(len(used)); Vr = V.copy(); Vr[:, 2] = dn.ravel(); ur = np.unique(R); mr = np.zeros(h * w, "u4"); mr[ur] = np.arange(len(ur)); return V[used], mp[T], Vr[ur], mr[R]
 
 
+
+def behind(c4, z, ids, still=4, big=8):
+    """What the photograph hides, a quarter of the size: small things that move are taken out and the hole is healed from its rim inwards; under the edges of everything else the far side is carried in a little way."""
+    d = 1. / np.maximum(z, 1e-3); K = np.ones((3, 3), np.uint8); mv = ids >= 30; n_ = np.bincount(ids.ravel(), minlength=256); small = mv & (n_[ids] < .02 * ids.size); dm = np.where(cv2.dilate(mv.astype("u1"), K) > 0, d, cv2.medianBlur(d.astype("f4"), 5)); up = cv2.dilate(dm, np.ones((5, 5), np.uint8)); q = np.s_[1::4, 1::4]
+    B = dm[q].astype("f4").copy(); C = c4[q].astype("f4").copy(); todo = cv2.dilate(small.astype("u1"), np.ones((7, 7), np.uint8))[q] > 0; mv = mv[q]; todo |= (up - dm > np.maximum(.012, .10 * dm))[q]; nb = [(a, b) for a in (-1, 0, 1) for b in (-1, 0, 1) if a or b]
+    for it in range(60):
+        lo = cv2.erode(np.where(todo, 1e9, B).astype("f4"), K); e = np.maximum(.010, .08 * B); m = (todo & (lo < 1e8)) | (~todo & (B - lo > e) & (it < np.where(mv, big, still)))
+        if not m.any(): break
+        y, x = np.nonzero(m); s = np.zeros((len(y), 4), "f4"); w = np.zeros((len(y), 1), "f4"); l_ = lo[m]; e_ = np.maximum(.010, .08 * l_) * .5
+        for a, b in nb: yy = np.clip(y + a, 0, B.shape[0] - 1); xx = np.clip(x + b, 0, B.shape[1] - 1); g = ((B[yy, xx] - l_ < e_) & ~todo[yy, xx])[:, None]; s += C[yy, xx] * g; w += g
+        ok = w[:, 0] > 0; y, x = y[ok], x[ok]; C[y, x] = s[ok] / w[ok]; B[y, x] = l_[ok]; todo[y, x] = False
+    return B, C
+
+
 class Plate:
     def __init__(s, f, p, ev, tint):
-        d = np.load(p); c = f.c; rgb = np.minimum(d["rgb"].astype("f4") * 2 ** ev * np.array(tint, "f4"), 200.); h, w = rgb.shape[:2]; s.size = (w, h); s.tan = (float(d["tan"]) * w / h, float(d["tan"])); s.C = d["C"]; s.at = float(d["at"]); s.tex = c.texture((w, h), 4, np.dstack([rgb, d["hole"].astype("f4") / 255]).astype("f2").tobytes(), dtype="f2"); s.tex.repeat_x = s.tex.repeat_y = False; s.id = c.texture((w, h), 1, d["idx"].tobytes(), alignment=1); s.id.filter = (moderngl.NEAREST,) * 2; s.id.repeat_x = s.id.repeat_y = False; V, T, Vr, R = unfold(d["z"]); s.n = len(T); s.own = [c.buffer(V.tobytes()), c.buffer(T.tobytes()), c.buffer(Vr.tobytes()), c.buffer(R.tobytes())]; s.va = c.vertex_array(f.P["plate"], [(s.own[0], "3f", "aP")], s.own[1]); s.vr = c.vertex_array(f.P["plate"], [(s.own[2], "3f", "aP")], s.own[3])
-    def free(s): [q.release() for q in (s.va, s.vr, s.tex, s.id, *s.own)]
+        d = np.load(p); c = f.c; rgb = np.minimum(d["rgb"].astype("f4") * 2 ** ev * np.array(tint, "f4"), 200.); h, w = rgb.shape[:2]; s.size = (w, h); s.tan = (float(d["tan"]) * w / h, float(d["tan"])); s.C = d["C"]; s.at = float(d["at"]); s.tex = c.texture((w, h), 4, np.dstack([rgb, d["hole"].astype("f4") / 255]).astype("f2").tobytes(), dtype="f2"); s.tex.repeat_x = s.tex.repeat_y = False; ix = d["idx"]; dz = 1. / np.maximum(d["z"], 1e-3); up = cv2.dilate(dz, np.ones((3, 3), np.uint8)); y, x = np.nonzero(up > dz * 1.02); ix = ix.copy(); src_ = ix.copy()
+        for a_ in (-1, 0, 1):
+            for b_ in (-1, 0, 1): yy = np.clip(y + a_, 0, h - 1); xx = np.clip(x + b_, 0, w - 1); g_ = dz[yy, xx] == up[y, x]; ix[y[g_], x[g_]] = src_[yy[g_], xx[g_]]                       # the rim of a thing belongs to the thing
+        s.id = c.texture((w, h), 1, ix.tobytes(), alignment=1); s.id.filter = (moderngl.NEAREST,) * 2; s.id.repeat_x = s.id.repeat_y = False; V, T, Vr, R = unfold(d["z"]); c4 = np.dstack([rgb, d["hole"].astype("f4") / 255]); s.va2 = None; s.more = []; z_, i_, q_ = d["z"], d["idx"], 1
+        if "z2" in d:                                              # a clean photograph, without the things that move, stands behind this one
+            z_ = d["z2"]; hh, ww = z_.shape; q_ = w / ww; c4 = np.dstack([np.minimum(d["rgb2"].astype("f4") * 2 ** ev * np.array(tint, "f4"), 200.), d["hole2"].astype("f4") / 255]); i_ = np.zeros_like(z_, np.uint8); V2, T2, Vr, R = unfold(z_); V2[:, :2] *= (w / ww, h / hh); s.tex2 = c.texture((ww, hh), 4, c4.astype("f2").tobytes(), dtype="f2"); s.tex2.repeat_x = s.tex2.repeat_y = False; b2 = [c.buffer(V2.tobytes()), c.buffer(T2.tobytes())]; s.va2 = c.vertex_array(f.P["plate"], [(b2[0], "3f", "aP")], b2[1]); s.more = [s.tex2, s.va2, *b2]
+        Bb, Cb = behind(c4, z_, i_); Vr[:, 2] = Bb[np.minimum((Vr[:, 1] / 4).astype(int), Bb.shape[0] - 1), np.minimum((Vr[:, 0] / 4).astype(int), Bb.shape[1] - 1)]; Vr[:, :2] *= (w / z_.shape[1], h / z_.shape[0]); s.bg = c.texture(Bb.shape[::-1], 4, Cb.astype("f2").tobytes(), dtype="f2"); s.bg.repeat_x = s.bg.repeat_y = False; s.n = len(T); s.own = [c.buffer(V.tobytes()), c.buffer(T.tobytes()), c.buffer(Vr.tobytes()), c.buffer(R.tobytes())]; s.va = c.vertex_array(f.P["plate"], [(s.own[0], "3f", "aP")], s.own[1]); s.vr = c.vertex_array(f.P["plate"], [(s.own[2], "3f", "aP")], s.own[3])
+    def free(s): [q.release() for q in (s.va, s.vr, s.tex, s.id, s.bg, *s.own, *s.more)]
 
 
 class Flight:
@@ -50,9 +70,12 @@ class Flight:
         return L.st
     def room(s, n, i, z, C, C2, lens, jit, t, k_in, scale):
         """Draw room i as slot n, with slot n+1 already waiting behind its way in."""
-        L = s.r.L[i]; st = s.stops(i); j = int(np.clip(np.searchsorted(st, z, side="right") - 1, 0, len(st) - 1)); two = j + 1 < len(st) and z > st[0]; u = 0. if not two else np.clip((z - st[j]) / (st[j + 1] - st[j]), 0, 1); u = u * u * (3 - 2 * u); P = s.P["plate"]; lv = L.d.get("live", [1.2, .006, .010]); fl = s.flick(L, t)
+        L = s.r.L[i]; st = s.stops(i); j = int(np.clip(np.searchsorted(st, z, side="right") - 1, 0, len(st) - 1)); two = j + 1 < len(st) and z > st[0]; u = 0. if not two else np.clip((z - st[j]) / (st[j + 1] - st[j]), 0, 1); u = u * u * (3 - 2 * u); P = s.P["plate"]; lv = L.d.get("live", [1.2, .006, .010]); gr = L.d.get("stir", []); lt = (t - s.r.t0[i] + s.r.dur / 2) % s.r.dur - s.r.dur / 2
+        for nm, g_ in (("uGa", lambda e: (e["lo"], e["hi"], e["f"], 0.)), ("uGv", lambda e: (*e["v"], 0.)), ("uGm", lambda e: (*e["amp"], 0.)), ("uGk", lambda e: (*e["k"], 0.))): P[nm].value = [tuple(map(float, g_(e))) for e in gr] + [(0.,) * 4] * (8 - len(gr))
+        s.set(P, uNst=len(gr), uLt=float(lt), uStill=(*[float(q) for q in L.X[:3, 3]], float(L.aX)))
+        fl = s.flick(L, t)
         for a, jj in enumerate((j, j + 1) if two else (j,)):
-            p = s.plate(i, jj); f = s.pl[n][a]; f.use(); f.clear(0, 0, 0, 0, depth=1.); s.c.enable(moderngl.DEPTH_TEST); p.tex.use(0); p.id.use(1); s.set(P, uC=s.mat(p.C), uTan=p.tan, uSize=tuple(map(float, p.size)), uV=s.mat(C), uV2=s.mat(C2), uLens=lens, uJit=jit, uTex=0, uId=1, uTime=t, uGain=fl, uLive=(*lv, 0.), uBack=0., uReal=1.); p.va.render(); s.set(P, uBack=.0012, uReal=.004); p.vr.render()
+            p = s.plate(i, jj); f = s.pl[n][a]; f.use(); f.clear(0, 0, 0, 0, depth=1.); s.c.enable(moderngl.DEPTH_TEST); p.tex.use(0); p.id.use(1); s.set(P, uC=s.mat(p.C), uTan=p.tan, uSize=tuple(map(float, p.size)), uV=s.mat(C), uV2=s.mat(C2), uLens=lens, uJit=jit, uTex=0, uId=1, uTime=t, uGain=fl, uLive=(*lv, 0.), uBack=0., uReal=1.); p.va.render(); s.set(P, uNst=0); p.va2 and (p.tex2.use(0), s.set(P, uBack=.004, uReal=.03), p.va2.render()); p.bg.use(0); s.set(P, uBack=.02, uReal=.004, uNst=0); p.vr.render(); s.set(P, uNst=len(gr))
         s.c.disable(moderngl.DEPTH_TEST); M = s.P["merge"]; m = s.mg[n]; m.use(); a, b = s.pl[n]; b = b if two else a; [x.use(q) for q, x in enumerate((*a.color_attachments, *b.color_attachments, *s.mg[min(n + 1, 2)].color_attachments))]
         q = C[:, :3].T @ (L.X[:3, 3] - C[:, 3]); d = max(-q[2], 1e-4); hc = (q[0] / d / lens[0], q[1] / d / lens[1]); hs = (L.aX / d / lens[0], L.b / d / lens[1]); near = float(np.clip((hs[0] - .30) / .75, 0, 1)); near = near * near * (3 - 2 * near); sh = L.d.get("shafts", []); fg = L.d.get("fog", [(.2, .3, .4), 0.]); ms = L.d.get("mist", [0., 1., 1., 0.])
         for nm, g_ in (("uSo", lambda e: e["o"]), ("uSu", lambda e: e["u"]), ("uSv", lambda e: e["v"]), ("uSd", lambda e: e["d"]), ("uSc", lambda e: [*e["c"], e["k"] * fl])): M[nm].value = [tuple(map(float, g_(e))) for e in sh] + [(0.,) * (4 if nm == "uSc" else 3)] * (8 - len(sh))
@@ -64,8 +87,14 @@ class Flight:
         k = 1 / (1 + .5 * p); a = np.array([math.sin(t * 1.31 + 1) + .5 * math.sin(t * 2.9), math.sin(t * 1.07 + 4) + .5 * math.sin(t * 3.3 + 2), .6 * math.sin(t * .83)]) * .0075 * k; o = np.array([math.sin(t * .9), .8 * math.sin(t * 1.3 + 2), 0.]) * .012 * k * sg; cx, sx, cy, sy, cz, sz = *[f(a[0]) for f in (math.cos, math.sin)], *[f(a[1]) for f in (math.cos, math.sin)], *[f(a[2]) for f in (math.cos, math.sin)]; R = np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]]) @ np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]]) @ np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]]); return np.c_[C[:, :3] @ R, C[:, 3] + C[:, :3] @ o]
     def cams(s, t):
         r = s.r; i, z, p = r.where(t); L = r.L[i]; C = L.pose(z); x = float(np.interp(z, L.z, L.at)); near = min(z / .8, (L.T - z) / .8, 1.); C = s.sway(C, t, float(L.sigma(x)) * .3 * max(near, 0.), p); out = [(i, z, C, 1.)]; k = 1.; j = i
-        for _ in range(2): a, R, o = r.sim[j]; Lj = r.L[j]; C = np.c_[R @ C[:, :3], a * R @ C[:, 3] + o]; k /= a; j = (j + 1) % r.n; N = r.L[j]; dz = float(N.E[:3, 2] @ (C[:, 3] - N.E[:3, 3])) / N.aE; out.append((j, -max(dz, 0.), C, k))
-        return out, L.wide(z), p
+        for _ in range(3): a, R, o = r.sim[j]; Lj = r.L[j]; C = np.c_[R @ C[:, :3], a * R @ C[:, 3] + o]; k /= a; j = (j + 1) % r.n; N = r.L[j]; dz = float(N.E[:3, 2] @ (C[:, 3] - N.E[:3, 3])) / N.aE; out.append((j, -max(dz, 0.), C, k))
+        if r.n > 1 and z > L.end() + .30: out = [(i_, z_, C_, k_ / out[1][3]) for i_, z_, C_, k_ in out[1:]]                # nothing of this room is left in the picture: stand in the next one
+        return out[:3], L.wide(z), p
+    def focus(s, V, q=0):
+        """Where the lens is sharp and how wide it is open, in metres of room q. The focus is pulled to the next room while the camera goes through."""
+        i, z, C, k = V[q]; L = s.r.L[i]; X = L.X[:3, 3]; fd = max(float(np.linalg.norm(X - C[:, 3])), L.aX * .6); foc = L.d.get("focus"); fd = fd if foc is None else fd + (foc - fd) * float(np.clip(1 - z / (.5 * L.T), 0, 1)) ** 1.5; ap = L.d.get("bokeh", .010) * min(fd, 3.); w = float(np.clip((z - L.end() + .9) / .9, 0, 1)); w = w * w * (3 - 2 * w)
+        if w > 0 and q + 1 < len(V): f1, a1 = s.focus(V, q + 1); kr = V[q + 1][3] / k; fd = fd ** (1 - w) * (f1 * kr) ** w; ap = ap ** (1 - w) * (a1 * kr) ** w
+        return fd, ap
     def frame(s, t, shutter=.55, warps=None, taps=18):
         s.now = getattr(s, "now", 0) + 1; dt = shutter / route.FPS; A, wide, p = s.cams(t); B_, wide2, _ = s.cams(t + dt); same = A[0][0] == B_[0][0]; e = p * dt; S = warps or int(np.clip(round(3 + e * 34), 4, 14)); s.ac.use(); s.ac.clear(0, 0, 0, 0); rng = np.random.default_rng(int(t * 1000)); jit = [((a + .5) / S, ((a * .618) % 1.), ((a * .7548 + .3) % 1.)) for a in range(S)]
         for a, jx, jy in jit:
@@ -75,7 +104,7 @@ class Flight:
             for q in (0, 1): L = s.r.L[V[q][0]]; X = L.X[:3, 3]; C = V[q][2]; f = C[:, :3].T @ (X - C[:, 3]); d = max(-f[2], 1e-6); on.append(on[-1] and s.r.n > 1 and L.aX / d / lens[1] * s.H * .5 > (4. if q == 0 else 40.) and abs(f[0] / d) < lens[0] + L.aX / d and abs(f[1] / d) < lens[1] + L.b / d)
             for q in (2, 1, 0):
                 if on[q]: i, z, C, k = V[q]; s.room(q, i, z, C, V2[q][2], lens, jt, t0, q < 2 and on[q + 1], V[q + 1][3] / k if q < 2 else 1.)
-            i, z, C, _ = V[0]; L = s.r.L[i]; Q = s.P["lens"]; x = float(np.interp(z, L.z, L.at)); X = L.X[:3, 3]; fd = max(float(np.linalg.norm(X - C[:, 3])), L.aX * .6); foc = L.d.get("focus"); fd = fd if foc is None else fd + (foc - fd) * float(np.clip(1 - z / (.5 * L.T), 0, 1)) ** 1.5; s.ac.use(); s.c.enable(moderngl.BLEND); s.c.blend_func = moderngl.ONE, moderngl.ONE; [x_.use(q) for q, x_ in enumerate(s.mg[0].color_attachments)]; s.set(Q, uC=0, uA=1, uSmear=1.35, uAp=float(L.d.get("bokeh", .010) * min(fd, 3.)), uFocus=fd, uSeed=float(a + (t * 7.3) % 5), uAsp=s.asp, uN=taps); s.q["lens"].render(vertices=3); s.c.disable(moderngl.BLEND)
+            Q = s.P["lens"]; fd, ap = s.focus(V); s.ac.use(); s.c.enable(moderngl.BLEND); s.c.blend_func = moderngl.ONE, moderngl.ONE; [x_.use(q) for q, x_ in enumerate(s.mg[0].color_attachments)]; s.set(Q, uC=0, uA=1, uSmear=1.35, uAp=float(ap), uFocus=fd, uSeed=float(a + (t * 7.3) % 5), uAsp=s.asp, uN=taps); s.q["lens"].render(vertices=3); s.c.disable(moderngl.BLEND)
         s.motes(V, A, B_ if same else None, t, dt, (wide * s.asp, wide), S); return s.finish(t, p, S)
     def motes(s, V, A, B_, t, dt, lens, S):
         """Everything that floats, falls or burns, in the room and in the room beyond."""

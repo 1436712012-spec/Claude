@@ -29,10 +29,12 @@ def build(k):
     # those who ride: a hat where a head would be, shoes together on the floor, a stick, a bunch of lilies
     felt = [cloth("felt1", (.045, .038, .035), 200, .7), cloth("felt2", (.13, .075, .04), 200, .7), cloth("felt3", (.035, .05, .09), 200, .7), cloth("straw", (.46, .33, .16), 160, .2)]; rib = plain("ribbon", (.16, .02, .02), .4)
     shoes = [plain("shoe1", (.012, .010, .010), .16, 0., .2, 0, 6, Coat_Weight=.7), plain("shoe2", (.10, .032, .012), .2, 0., .3, 0, 6, Coat_Weight=.6), plain("shoe3", (.36, .03, .03), .16, 0., .2, 0, 6, Coat_Weight=.7)]; crown = [(0, .115), (.03, .122), (.07, .118), (.088, .10), (.094, .05), (.098, 0), (.13, -.006), (.17, .002), (.175, .006), (.17, .008), (.13, .0)]; bowl = [(0, .115), (.05, .108), (.082, .075), (.095, .02), (.097, 0), (.125, -.008), (.145, .008), (.148, .014), (.125, .0)]
+    H_ = Stir(amp=(.012, .010, .016), f=.36, n=40)
     for i, y in enumerate(np.arange(.77, Y - 1.3, .75)):
         for s in (-1, 1):
             if (i + (s > 0)) % 5 == 4: continue
-            x = s * (W - .30); z = 1.13 + rng.uniform(-.07, .09); j = int(rng.integers(4)); c = lathe(crown if j != 0 else bowl, felt[j], 56, (x, y, z), (rng.normal(0, .06), rng.normal(0, .06) - s * .05, 0), scale=(1.12, 1.25, 1.12)); lathe([(.0965, .006), (.0985, .008), (.0965, .034), (.0945, .036)], rib, 56, (x, y, z), tuple(c.rotation_euler), scale=(1.12, 1.25, 1.12)) if j != 0 else None; sm = shoes[int(rng.integers(3))]
+            H_.__enter__(); x = s * (W - .30); z = 1.13 + rng.uniform(-.07, .09); j = int(rng.integers(4)); c = lathe(crown if j != 0 else bowl, felt[j], 56, (x, y, z), (rng.normal(0, .06), rng.normal(0, .06) - s * .05, 0), scale=(1.12, 1.25, 1.12)); lathe([(.0965, .006), (.0985, .008), (.0965, .034), (.0945, .036)], rib, 56, (x, y, z), tuple(c.rotation_euler), scale=(1.12, 1.25, 1.12)) if j != 0 else None; sm = shoes[int(rng.integers(3))]
+            H_.__exit__()
             for d in (-.05, .05): xs = s * (W - .66); ball((xs, y + d, .045), (.115, .038, .042), sm, 28); box((xs + s * .07, y + d, .02), (.07, .062, .04), sm, .008); ball((xs + s * .055, y + d, .078), (.055, .035, .035), sm, 20)
     tube([(-.88, 2.2, .01), (-1.02, 2.2, .80), (-1.03, 2.2, .87), (-1.00, 2.2, .91), (-.95, 2.2, .90)], .012, oakz, 12); ub = plain("umb", (.02, .03, .05), .5); lathe([(.004, 0), (.03, .10), (.035, .5), (.012, .62), (.008, .8)], ub, 20, (.93, 4.35, .0), (0, .12, 0))
     # the far end: a door that does not open, and somebody's suitcase with a small winter on it

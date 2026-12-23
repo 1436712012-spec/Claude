@@ -49,9 +49,11 @@ def build(k):
     # hands come down out of the dark, holding the strings
     hand = plain("hand", (.30, .24, .20), .5, 0., .25, .15, 5, Subsurface_Weight=.25, Subsurface_Radius=(.05, .02, .01))
     for s in (-1, 1):
-        c_ = np.array((s * 1.42, dy - .35, sz + 4.15)); ball(tuple(c_), (.34, .17, .30), hand, 40, rot=(0, s * .2, 0)); tube([tuple(c_ + (s * .1, .05, .15)), tuple(c_ + (s * .3, .1, .9)), tuple(c_ + (s * .5, .15, 2.4))], [.20, .19, .26], hand, 24)
+        HD = Stir(amp=(.03, 0, .06), f=.31); HD.__enter__(); c_ = np.array((s * 1.42, dy - .35, sz + 4.15)); ball(tuple(c_), (.34, .17, .30), hand, 40, rot=(0, s * .2, 0)); tube([tuple(c_ + (s * .1, .05, .15)), tuple(c_ + (s * .3, .1, .9)), tuple(c_ + (s * .5, .15, 2.4))], [.20, .19, .26], hand, 24)
         for i in range(5):
             x0 = (-.27 + .135 * i) if i < 4 else -s * .34; ln = (.52, .62, .60, .46, .34)[i]; b_ = c_ + np.array((x0, -.02, -.16 if i < 4 else .02)); p = [b_, b_ + (x0 * .12, -.08, -ln * .40), b_ + (x0 * .14, -.05, -ln * .75), b_ + (x0 * .10, .02, -ln)]; tube(np.array(p), [.068, .060, .052, .036], hand, 18); [ball(tuple(p[q]), .066 - .006 * q, hand, 20) for q in (1, 2)]; ball(tuple(p[3]), .036, hand, 20); tip = p[3]; en = np.array((s * (.05 + .13 * i), dy + .02, sz + 2 * db + .2)); tube([tuple(tip), tuple(en)], .0028, sheet, 5)
+        HD.__exit__()
+    Stir(amp=(.012, .007, .004), f=.21, n=80, clean=False).each([o for o in D.objects if o.data in [g.data for g in gs]])
     # light
     world((.02, .008, .010), .5); lamp("SPOT", (2.6, 1.2, 7.8), 5200, (1, .86, .66), .10, look=(0, dy, sz + .9), spot=rad(17), blend=.35); lamp("SPOT", (-2.8, 1.2, 7.8), 2300, (.62, .72, 1.), .10, look=(0, dy, sz + .7), spot=rad(18), blend=.5); lamp("AREA", (0, sy + 1.4, sz + 5.4), 240, (1, .20, .14), 4, sy=2); lamp("AREA", (0, dy - .1, dz), 40, (.9, .35, .22), .8, look=(0, dy - 4, sz), sy=1.8); lamp("AREA", (0, 9.4, 3.4), 90, (1, .42, .24), 5, look=(0, 3, .6), sy=1.5); lamp("AREA", (0, 5, 7.9), 40, (.7, .35, .4), 6)
     beam = lambda o, a, r, c, k_: dict(o=o, u=(r, 0, 0), v=(0, 0, r), d=[float(x) for x in (Vector(a) - Vector(o)).normalized()], c=c, k=k_)

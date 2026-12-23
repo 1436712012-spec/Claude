@@ -24,7 +24,7 @@ def build(k):
     for y in (5.6, 9.6, 13.4):
         r = W - 1.75 - .28; an = np.linspace(0, pi, n); out = [(r * math.cos(a), 2.55 + r * .62 * math.sin(a)) for a in an]; o = [(W, 2.55), (W, H + .1), (-W, H + .1), (-W, 2.55)]; sweep_box(out + [(-r - .5, 2.55), (-W, 2.55), (-W, H + .1), (W, H + .1), (W, 2.55), (r + .5, 2.55)], y - .18, y + .18, white)
     # the far wall is a wall of a slide's mouth: rings of candy plastic going into the dark
-    y = Y - .9; pz = 1.28; R = .92
+    y = yw = Y - .9; pz = 1.28; R = .92
     out = [(R * math.cos(a), pz + R * math.sin(a)) for a in np.linspace(0, 2 * pi, 96, endpoint=False)]; a = np.linspace(0, 2 * pi, 96, endpoint=False); ro = np.minimum(np.where(np.abs(np.cos(a)) > 1e-6, W / np.maximum(np.abs(np.cos(a)), 1e-6), 1e9), np.where(np.sin(a) > 0, (H - pz) / np.maximum(np.sin(a), 1e-6), (pz + 2.5) / np.maximum(-np.sin(a), 1e-6))); v = [(R * math.cos(t), y, pz + R * math.sin(t)) for t in a] + [(r * math.cos(t), y, pz + r * math.sin(t)) for r, t in zip(ro, a)]; mesh("end", v, [(i, 96 + i, 96 + (i + 1) % 96, (i + 1) % 96) for i in range(96)], white)
     pk = [plain("pink", (.85, .24, .32), .16, 0., .10, 0, 3, Subsurface_Weight=.35, Subsurface_Radius=(.10, .03, .03), Coat_Weight=.5), plain("cream", (.86, .74, .50), .16, 0., .10, 0, 3, Subsurface_Weight=.35, Subsurface_Radius=(.10, .06, .03), Coat_Weight=.5)]
     for i in range(7): t = np.linspace(0, 2 * pi, 80, endpoint=False); r = R - .05 - .012 * i; tube(np.stack([r * np.cos(t), np.full(80, y - .05 + .17 * i), pz + r * np.sin(t)], 1), .095 if i else .15, pk[i % 2], 18, 0, True)
@@ -32,8 +32,8 @@ def build(k):
     # what lies about: ladder, rings, a ball, chairs that face the water
     for s in (-1, 1): tube([(-W + 1.35 - .0, 4.3 + s * .24, -1.4), (-W + 1.35, 4.3 + s * .24, .55), (-W + 1.25, 4.3 + s * .24, .78), (-W + 1.02, 4.3 + s * .24, .86), (-W + .80, 4.3 + s * .24, .76), (-W + .74, 4.3 + s * .24, .0)], .022, chrome, 14)
     for i in range(4): tube([(-W + 1.35, 4.06, .1 - .34 * i), (-W + 1.35, 4.54, .1 - .34 * i)], .018, chrome, 12)
-    beach = M("beach"); p = beach.sep(beach.n("TexCoord", "Object")); ang = beach.math("ARCTAN2", p[1], p[0]); beach = beach.done(beach.bsdf(beach.ramp(beach.math("FRACT", beach.math("ADD", beach.math("DIVIDE", ang, 2 * pi), .5)), [(0, (.80, .06, .05)), (.1666, (.82, .80, .74)), (.3333, (.02, .22, .60)), (.5, (.82, .80, .74)), (.6666, (.90, .52, .03)), (.8333, (.82, .80, .74))], "CONSTANT"), .22, 0., None, Coat_Weight=.4, Subsurface_Weight=.1)); ball((1.25, 4.4, wz + .17), .27, beach, 64, rot=(.5, .35, .2))
-    rg = plain("ring", (.90, .42, .05), .22, 0., .08, 0, 3, Coat_Weight=.4); t = np.linspace(0, 2 * pi, 72, endpoint=False); q = tube(np.stack([.30 * np.cos(t), .30 * np.sin(t), 0 * t], 1), .10, rg, 24, 0, True); q.location = (-1.15, 7.4, wz + .03); q.rotation_euler = (.05, .04, 0)
+    beach = M("beach"); p = beach.sep(beach.n("TexCoord", "Object")); ang = beach.math("ARCTAN2", p[1], p[0]); beach = beach.done(beach.bsdf(beach.ramp(beach.math("FRACT", beach.math("ADD", beach.math("DIVIDE", ang, 2 * pi), .5)), [(0, (.80, .06, .05)), (.1666, (.82, .80, .74)), (.3333, (.02, .22, .60)), (.5, (.82, .80, .74)), (.6666, (.90, .52, .03)), (.8333, (.82, .80, .74))], "CONSTANT"), .22, 0., None, Coat_Weight=.4, Subsurface_Weight=.1)); Stir(amp=(.015, .02, .016), f=.31, v=(-.02, .03, 0)).whole([ball((1.25, 4.4, wz + .17), .27, beach, 64, rot=(.5, .35, .2))])
+    rg = plain("ring", (.90, .42, .05), .22, 0., .08, 0, 3, Coat_Weight=.4); t = np.linspace(0, 2 * pi, 72, endpoint=False); q = tube(np.stack([.30 * np.cos(t), .30 * np.sin(t), 0 * t], 1), .10, rg, 24, 0, True); q.location = (-1.15, 7.4, wz + .03); q.rotation_euler = (.05, .04, 0); Stir(amp=(.015, .015, .014), f=.27, v=(.03, .01, 0)).whole([q])
     ch = plain("chair", (.78, .76, .70), .3, 0., .12)
     for y in (3.4, 6.9, 10.6):
         for s in (1,):
@@ -43,6 +43,6 @@ def build(k):
     # light: the sun through the roof, the sky, a lift from the water
     world((.42, .66, .95), .55); sun = Vector((.32, .30, -1.)).normalized(); lamp("SUN", (0, 0, 20), 9.0, (1, .90, .72), rot=sun.to_track_quat("-Z", "Y").to_euler(), angle=rad(.8))
     for c, h in sky: lamp("AREA", (0, c, H + .45), 150 * h, (.62, .84, 1.0), 4.0, sy=2 * h)
-    lamp("AREA", (0, 8, wz - .4), 60, (.12, .85, .85), 6, rot=(pi, 0, 0), sy=14); lamp("POINT", (0, y + .7, pz), 14, (1, .55, .5), .3)
+    lamp("AREA", (0, 8, wz - .4), 60, (.12, .85, .85), 6, rot=(pi, 0, 0), sy=14); lamp("POINT", (0, yw + .7, pz), 14, (1, .55, .5), .3)
     sh = [dict(o=(0, c, H), u=(2.05, 0, 0), v=(0, h, 0), d=[float(x) for x in sun], c=[.95, .90, .72], k=.006) for c, h in sky]
-    return dict(E=frame((.0, .0, 1.35), (0, 1, -.06)), aE=1.0, aspect=.75, exit=way, mid=[((-.55, 6.4, .95), (0, y, 1.10), -.05), ((.12, 12.2, 1.1), (0, y, pz), .02)], ev=-.35, fog=[(.42, .66, .66), .0022], shafts=sh, lens=[.66, .28])
+    return dict(E=frame((.0, .0, 1.35), (0, 1, -.06)), aE=1.0, aspect=.75, exit=way, mid=[((-.55, 6.4, .95), (0, yw, 1.10), -.05), ((.12, 12.2, 1.1), (0, yw, pz), .02)], ev=-.35, fog=[(.42, .66, .66), .0022], shafts=sh, lens=[.66, .28])

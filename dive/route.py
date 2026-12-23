@@ -19,7 +19,7 @@ def look(o, at, roll=0., up=(0, 0, 1)):
 class Layer:
     """entry: frame E and half width aE; exit: frame X and half width aX; between them, places the camera should pass: [x, y, z], [look x, y, z], roll."""
     def __init__(s, d):
-        s.d = d; s.id = d["id"]; s.E = np.array(d["E"], float); s.X = np.array(d["X"], float); s.aE = d["aE"]; s.aX = d["aX"]; s.b = d.get("b", s.aX); s.lens = d.get("lens", [.62, .30]); s.keys()
+        s.d = d; s.id = d["id"]; s.E = np.array(d["E"], float); s.X = np.array(d["X"], float); s.aE = d["aE"]; s.aX = d["aX"]; s.b = d.get("b", s.aX); s.lens = [d.get("lens", [.62, .30])[0], .92 - d.get("lens", [.62, .30])[0]]; s.keys()
         s.z, s.at = s.table()
         s.T = float(s.z[-1])
     def keys(s):

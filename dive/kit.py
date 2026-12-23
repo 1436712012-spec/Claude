@@ -189,5 +189,17 @@ def way_in(fr, a, b, k, shape="rect", strength=1.0, back=.0, name="way", mesh_=N
 AVG = {}
 
 
+STIR = []
+class Stir:
+    """Things that will not keep still. They are photographed with a number on them, and the flight moves them: v drift in metres a second, amp how far they swing, k how the swing travels through the body (radians a metre), f swings a second. clean: a second photograph is taken without them, so that what they hide is known."""
+    def __init__(s, v=(0, 0, 0), amp=(0, 0, 0), k=(0, 0, 0), f=.3, n=1, clean=True): s.lo = STIR[-1]["hi"] + 1 if STIR else 30; s.n = n; s.i = 0; STIR.append(dict(lo=s.lo, hi=s.lo + n - 1, v=list(map(float, v)), amp=list(map(float, amp)), k=list(map(float, k)), f=float(f), clean=clean)); assert s.lo + n < 256 and len(STIR) <= 8
+    def next(s): s.i += 1; return s.lo + (s.i - 1) % s.n
+    def each(s, obs): [setattr(o, "pass_index", s.next()) for o in obs]
+    def whole(s, obs): j = s.next(); [setattr(o, "pass_index", j) for o in obs]
+    def __enter__(s): s.b4 = set(o.name for o in D.objects); return s
+    def __exit__(s, *a): s.whole([o for o in D.objects if o.name not in s.b4 and o.type != "LIGHT"])
+
+
 def reset():
+    STIR.clear()
     bpy.ops.wm.read_factory_settings(use_empty=True); s = bpy.context.scene; s.render.engine = "CYCLES"; c = s.cycles; c.device = "CPU"; c.max_bounces = 7; c.diffuse_bounces = 4; c.glossy_bounces = 4; c.transmission_bounces = 6; c.transparent_max_bounces = 12; c.volume_bounces = 0; c.caustics_reflective = False; c.caustics_refractive = False; c.sample_clamp_indirect = 6.; c.blur_glossy = .5; c.use_light_tree = True; c.use_denoising = True; c.denoiser = "OPENIMAGEDENOISE"; c.denoising_input_passes = "RGB_ALBEDO_NORMAL"; c.denoising_prefilter = "ACCURATE"; c.use_adaptive_sampling = True; c.adaptive_threshold = .03; c.pixel_filter_type = "BLACKMAN_HARRIS"; c.filter_width = 1.3; s.render.use_persistent_data = True; s.view_settings.view_transform = "Raw" if "Raw" in [i.identifier for i in s.view_settings.bl_rna.properties["view_transform"].enum_items] else "Standard"; return s

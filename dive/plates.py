@@ -8,7 +8,16 @@ def arg(n, d, f=float): return f(sys.argv[sys.argv.index(n) + 1]) if n in sys.ar
 
 
 def build(k):
-    s = kit.reset(); f = glob.glob(f"{os.path.dirname(os.path.abspath(__file__))}/scenes/s{k:02d}_*.py")[0]; kit.AVG.update(json.load(open(B + "/avg.json"), object_hook=lambda d: {int(a): b for a, b in d.items()}) if os.path.exists(B + "/avg.json") else {}); m = importlib.import_module("scenes." + os.path.basename(f)[:-3]); d = m.build(k); ex = d.pop("exit"); d.update(id=k, name=os.path.basename(f)[4:-3], E=np.array(d["E"]).tolist(), X=ex["frame"].tolist(), aX=ex["a"], b=ex["b"], shape=ex["shape"]); json.dump(d, open(f"{B}/layers/{k:02d}.json", "w"), indent=1); return s, route.Layer(d), d
+    s = kit.reset(); f = glob.glob(f"{os.path.dirname(os.path.abspath(__file__))}/scenes/s{k:02d}_*.py")[0]; kit.AVG.update(json.load(open(B + "/avg.json"), object_hook=lambda d: {int(a): b for a, b in d.items()}) if os.path.exists(B + "/avg.json") else {}); m = importlib.import_module("scenes." + os.path.basename(f)[:-3]); d = m.build(k); ex = d.pop("exit"); d["stir"] = [dict(e) for e in kit.STIR]; d.update(id=k, name=os.path.basename(f)[4:-3], E=np.array(d["E"]).tolist(), X=ex["frame"].tolist(), aX=ex["a"], b=ex["b"], shape=ex["shape"]); json.dump(d, open(f"{B}/layers/{k:02d}.json", "w"), indent=1); return s, route.Layer(d), d
+def reach(L, z, z1):
+    """How wide the photograph taken at depth z has to be, so that nothing is missing until the next one takes over."""
+    C = L.pose(z); need = L.wide(z)
+    for q in np.linspace(z, z1, 9):
+        V = L.pose(q); w = L.wide(q) + .012; x = float(np.interp(max(q, 0), L.z, L.at))
+        for a in (-1, 0, 1):
+            for b in (-1, 0, 1):
+                for far in (1.5 * float(L.sigma(x)), 6 * float(L.sigma(x)), 500.): P = C[:, :3].T @ (V[:, 3] + V[:, :3] @ (np.array((a * w * .5625, b * w, -1.)) * far) - C[:, 3]); need = max(need, abs(P[1]) / -P[2], abs(P[0]) / -P[2] / .5625) if P[2] < 0 else need
+    return min(need * 1.03, 1.7)
 def setup(s, w, h, spp):
     s.render.resolution_x, s.render.resolution_y, s.render.resolution_percentage = w, h, 100; s.cycles.samples = spp; s.cycles.adaptive_min_samples = max(4, spp // 4); cam = bpy.data.cameras.new("c"); o = bpy.data.objects.new("c", cam); s.collection.objects.link(o); s.camera = o; cam.sensor_fit = "VERTICAL"; cam.sensor_height = 24; cam.clip_start = .004; cam.clip_end = 5000; vl = s.view_layers[0]; vl.use_pass_z = True; vl.use_pass_object_index = True; a = vl.aovs.add(); a.name = "hole"; a.type = "VALUE"; vl.cycles.denoising_store_passes = False; return o
 def shoot(s, cam, C, tan, path, clip=None):
@@ -37,7 +46,13 @@ if __name__ == "__main__":
         import cv2, OpenEXR; cam = setup(s, 90, max(8, int(90 * d.get("aspect", 1.78))), 48); C = L.pose(-2.1); s.render.resolution_y = int(round(90 * d.get("aspect", 1.78))); rgb, dep, hole, _ = shoot(s, cam, C, d.get("aspect", 1.78) / 2.1, f"{B}/spill/_{k:02d}", clip(-2.1)); rgb = np.clip(rgb * 2 ** d.get("ev", 0.), 0, 12); OpenEXR.File({"compression": OpenEXR.ZIP_COMPRESSION, "type": OpenEXR.scanlineimage}, {"RGB": rgb.astype("f4")}).write(f"{B}/spill/{k:02d}.exr"); print("spill", k, rgb.mean((0, 1)).round(3), f"{time.time() - t:.0f}s")
     else:
         out = f"{B}/{arg('--out', 'plates', str)}/{k:02d}"; os.makedirs(out, exist_ok=True); cam = setup(s, w, h, arg("--spp", 48, int)); st = route.stops(L, arg("--step", .65)); json.dump(st, open(out + "/stops.json", "w"))
+        W0, H0 = w, h
+        ids = [(e["lo"], e["hi"]) for e in d["stir"] if e["clean"]]; gone = [o for o in bpy.data.objects if any(a <= o.pass_index <= b for a, b in ids) and not o.hide_render]
         for i, z in enumerate(st):
             p = f"{out}/{i:02d}"
             if os.path.exists(p + ".npz"): continue
-            t1 = time.time(); s.cycles.samples = arg("--spp", 24, int) if i == 2 else int(arg("--spp", 24, int) * .6); tan = max(L.wide(z), L.wide(z + .5 * (st[1 + i] - z) if i + 1 < len(st) else z)) * 1.10 if z >= 0 else max(1.7778, L.d.get("aspect", 1.78)) / 2.1 * 1.06; C = L.pose(z); rgb, dep, hole, idx = shoot(s, cam, C, tan, p, clip(z)); np.savez(p + "_.npz", rgb=rgb.astype("f2"), z=dep.astype("f4"), hole=(hole * 255).astype("u1"), idx=(idx if idx is not None else hole * 0).astype("u1"), C=C, tan=tan, at=z); os.replace(p + "_.npz", p + ".npz"); os.remove(p + ".exr"); print(f"room {k} plate {i}/{len(st) - 1} z={z:.2f} {time.time() - t1:.0f}s", flush=True)
+            t1 = time.time(); slow = next(c for c in route.CUE if c[0] == k)[1] > 2; w, h = (W0 * 3 // 2, H0 * 3 // 2) if i == 2 and slow else (W0, H0); s.render.resolution_x, s.render.resolution_y = w, h; s.cycles.samples = arg("--spp", 24, int) if slow else int(arg("--spp", 24, int) * .85);          # where one stands and looks, the picture is larger
+            tan = reach(L, z, st[i + 1] if i + 1 < len(st) else min(z + .3, L.T)) if z >= 0 else max(1.7778, L.d.get("aspect", 1.78)) / 2.1 * 1.06; C = L.pose(z); rgb, dep, hole, idx = shoot(s, cam, C, tan, p, clip(z)); more = {}
+            if gone:                                                            # the same picture once more without the things that move
+                [setattr(o, "hide_render", True) for o in gone]; s.render.resolution_x, s.render.resolution_y = w // 2, h // 2; r2, d2, h2, _ = shoot(s, cam, C, tan, p, clip(z)); more = dict(rgb2=r2.astype("f2"), z2=d2.astype("f4"), hole2=(h2 * 255).astype("u1")); s.render.resolution_x, s.render.resolution_y = w, h; [setattr(o, "hide_render", False) for o in gone]
+            np.savez(p + "_.npz", **more, rgb=rgb.astype("f2"), z=dep.astype("f4"), hole=(hole * 255).astype("u1"), idx=(idx if idx is not None else hole * 0).astype("u1"), C=C, tan=tan, at=z); os.replace(p + "_.npz", p + ".npz"); os.remove(p + ".exr"); print(f"room {k} plate {i}/{len(st) - 1} z={z:.2f} tan {tan:.2f} {time.time() - t1:.0f}s", flush=True)
