@@ -51,9 +51,17 @@ def behind(c4, z, ids, still=4, big=8):
     return B, C
 
 
+def shutter_up(d, c, z):
+    """A room without windows has no sky: where a crack between two boards looks out of the set there is only a dark board further in."""
+    m = d[z] > 3000.
+    if not m.any(): return
+    q = np.where(m, 0., 1. / np.maximum(d[z], 1e-3)).astype("f4"); w = (~m).astype("f4"); k = max(9, d[z].shape[1] // 14 | 1); x = d[c].astype("f4"); n = cv2.blur(w, (k, k)) + 1e-6; far = cv2.blur(q, (k, k)) / n * .94; col = cv2.blur(x * w[..., None], (k, k)) / n[..., None]; y = np.arange(m.shape[0])[:, None]; g = .16 + .05 * np.sin(y * .9 * 1440 / d[z].shape[1]) * np.sin(y * .23)
+    x[m] = (col * g[..., None])[m]; d[c] = x; d[z] = np.where(m, 1. / np.maximum(far, 1e-3), d[z]).astype("f4")
+
+
 class Plate:
-    def __init__(s, f, p, ev, tint):
-        d = dict(np.load(p)); c = f.c; d["z"], d["idx"] = matte(d["rgb"].astype("f4"), d["z"], d["idx"], d["rgb2"]) if "z2" in d else (d["z"], d["idx"]); dc, _ = calm(d["z"], d["idx"]); zc = 1. / dc; rgb = np.minimum(d["rgb"].astype("f4") * 2 ** ev * np.array(tint, "f4"), 200.); h, w = rgb.shape[:2]; s.size = (w, h); s.tan = (float(d["tan"]) * w / h, float(d["tan"])); s.C = d["C"]; s.at = float(d["at"]); s.tex = c.texture((w, h), 4, np.dstack([rgb, d["hole"].astype("f4") / 255]).astype("f2").tobytes(), dtype="f2"); s.tex.repeat_x = s.tex.repeat_y = False; ix = d["idx"]; dz = dc; up = cv2.dilate(dz, np.ones((3, 3), np.uint8)); y, x = np.nonzero(up > dz * 1.02); ix = ix.copy(); src_ = ix.copy()
+    def __init__(s, f, p, ev, tint, dark=False):
+        d = dict(np.load(p)); c = f.c; [shutter_up(d, *q) for q in ((("rgb", "z"), ("rgb2", "z2")) if dark else ()) if q[1] in d]; d["z"], d["idx"] = matte(d["rgb"].astype("f4"), d["z"], d["idx"], d["rgb2"]) if "z2" in d else (d["z"], d["idx"]); dc, _ = calm(d["z"], d["idx"]); zc = 1. / dc; rgb = np.minimum(d["rgb"].astype("f4") * 2 ** ev * np.array(tint, "f4"), 200.); h, w = rgb.shape[:2]; s.size = (w, h); s.tan = (float(d["tan"]) * w / h, float(d["tan"])); s.C = d["C"]; s.at = float(d["at"]); s.tex = c.texture((w, h), 4, np.dstack([rgb, d["hole"].astype("f4") / 255]).astype("f2").tobytes(), dtype="f2"); s.tex.repeat_x = s.tex.repeat_y = False; ix = d["idx"]; dz = dc; up = cv2.dilate(dz, np.ones((3, 3), np.uint8)); y, x = np.nonzero(up > dz * 1.02); ix = ix.copy(); src_ = ix.copy()
         for a_ in (-1, 0, 1):
             for b_ in (-1, 0, 1): yy = np.clip(y + a_, 0, h - 1); xx = np.clip(x + b_, 0, w - 1); g_ = dz[yy, xx] == up[y, x]; ix[y[g_], x[g_]] = src_[yy[g_], xx[g_]]                       # the rim of a thing belongs to the thing
         s.id = c.texture((w, h), 1, ix.tobytes(), alignment=1); s.id.filter = (moderngl.NEAREST,) * 2; s.id.repeat_x = s.id.repeat_y = False; V, T, Vr, R = unfold(zc); c4 = np.dstack([rgb, d["hole"].astype("f4") / 255]); s.va2 = None; s.more = []; z_, i_, q_ = zc, d["idx"], 1
@@ -79,7 +87,7 @@ class Flight:
     def mat(C): return tuple(float(x) for x in np.asarray(C).T.ravel())
     def plate(s, i, j):
         k = (i, j)
-        if k not in s.have: L = s.r.L[i]; s.have[k] = Plate(s, f"{B}/{s.where}/{L.id:02d}/{j:02d}.npz", L.d.get("ev", 0.), L.d.get("tint", (1, 1, 1)))
+        if k not in s.have: L = s.r.L[i]; s.have[k] = Plate(s, f"{B}/{s.where}/{L.id:02d}/{j:02d}.npz", L.d.get("ev", 0.), L.d.get("tint", (1, 1, 1)), L.d.get("shut", False))
         s.have[k].seen = s.now; return s.have[k]
     def tidy(s): [s.have.pop(k).free() for k in [k for k, p in s.have.items() if p.seen < s.now - 2]]
     def stops(s, i):
@@ -114,7 +122,7 @@ class Flight:
         if w > 0 and q + 1 < len(V): f1, a1 = s.focus(V, q + 1); kr = V[q + 1][3] / k; fd = fd ** (1 - w) * (f1 * kr) ** w; ap = ap ** (1 - w) * (a1 * kr) ** w
         return fd, ap
     def frame(s, t, shutter=.55, warps=None, taps=18):
-        s.now = getattr(s, "now", 0) + 1; dt = shutter / route.FPS; A, wide, p = s.cams(t); B_, wide2, _ = s.cams(t + dt); same = A[0][0] == B_[0][0]; e = p * dt; S = warps or int(np.clip(round(3 + e * 36 * (s.H / 1920) ** .7), 4, 20)); s.ac.use(); s.ac.clear(0, 0, 0, 0); rng = np.random.default_rng(int(t * 1000)); jit = [((a + .5) / S, ((a * .618) % 1.), ((a * .7548 + .3) % 1.)) for a in range(S)]
+        s.now = getattr(s, "now", 0) + 1; dt = shutter / route.FPS; A, wide, p = s.cams(t); B_, wide2, _ = s.cams(t + dt); same = A[0][0] == B_[0][0]; e = p * dt; S = warps or int(np.clip(round(3 + e * 44 * (s.H / 1920) ** .7), 4, 20)); s.ac.use(); s.ac.clear(0, 0, 0, 0); rng = np.random.default_rng(int(t * 1000)); jit = [((a + .5) / S, ((a * .618) % 1.), ((a * .7548 + .3) % 1.)) for a in range(S)]
         for a, jx, jy in jit:
             t0 = t + dt * a; t1 = t0 + dt / S; V, w0, pc = s.cams(t0); V2, w1, _ = s.cams(t1); kick = 1.; lens = (w0 * s.asp, w0); jt = ((jx - .5) * 2.2 / s.W, (jy - .5) * 2.2 / s.H)
             if V2[0][0] != V[0][0]: V2 = [V2[0] and (V[q][0], V[q][1], V[q][2], 1.) for q in range(3)]
