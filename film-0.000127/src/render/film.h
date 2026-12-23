@@ -189,13 +189,14 @@ struct Splatter {
   Splatter(int w, int h) : W(w), H(h), used(LV, 0) { for (int i = 0; i < LV; i++) L.emplace_back((w >> i) + 2, (h >> i) + 2); }
   void clear() { for (int i = 0; i < LV; i++) if (used[i]) { L[i].clear(); used[i] = 0; } }
   // c = total flux (radiance * px^2 at full res); r = radius in full-res px
-  inline void dot(float x, float y, float r, const V3& c) {
+  inline void glow(float x, float y, float r, const V3& c) { dot(x, y, r, c, true); } // smooth (non-disc) kernel at any size
+  inline void dot(float x, float y, float r, const V3& c, bool smooth = false) {
     if (!(r < 4000)) return; if (r < 0.85f) r = 0.85f;
     if (x < -r || y < -r || x > W + r || y > H + r) return;
     int k = 0; float R = r; while (R > RMAX && k < LV - 1) { R *= 0.5f; k++; }
     float s = 1.f / float(1 << k); float X = x * s - 0.5f, Y = y * s - 0.5f; Frame& f = L[k]; used[k] = 1;
     int x0 = std::max(0, int(std::ceil(X - R))), x1 = std::min(f.w - 1, int(std::floor(X + R))), y0 = std::max(0, int(std::ceil(Y - R))), y1 = std::min(f.h - 1, int(std::floor(Y + R)));
-    float iR2 = 1.f / (R * R); bool disc = r > 3.0f; float soft = disc ? clampf((r - 3.f) / 4.f, 0, 1) : 0;
+    float iR2 = 1.f / (R * R); bool disc = r > 3.0f && !smooth; float soft = disc ? clampf((r - 3.f) / 4.f, 0, 1) : 0;
     // normalisation: (1-q)^2 integrates to pi/3 r^2 ; disc-ish kernel approx pi r^2 * .86
     float n = 1.f / (r * r * mix(PI / 3.f, PI * 0.87f, soft)); V3 e = c * n;
     for (int yy = y0; yy <= y1; yy++) {
@@ -247,7 +248,7 @@ struct Look {
   V3 streakTint{0.45f, 0.65f, 1.0f};
   float vignette = 0.32f, contrast = 1.16f, saturation = 1.10f, black = 0.0f, lift = 0.0f;
   V3 shadowTint{0.96f, 1.0f, 1.06f}, highTint{1.03f, 1.0f, 0.96f};
-  float grain = 0.030f, ca = 0.0008f; // lateral chromatic aberration (fraction of half-width)
+  float grain = 0.030f, ca = 0.0004f; // lateral chromatic aberration (fraction of half-width)
   float fade = 1;                // display-referred fade to black
 };
 inline Look mixLook(const Look& a, const Look& b, float t) {
@@ -275,7 +276,8 @@ inline void develop(Frame& f, const Look& K, uint32_t frameNo, std::vector<float
   Frame hal(P[2].w, P[2].h); // halation: red-orange scatter of bright cores through the base
   for (size_t i = 0; i < hal.d.size() / 4; i++) { const float* p = &P[2].d[i * 4]; float l = 0.3f * p[0] + 0.6f * p[1] + 0.1f * p[2]; float b = l > 0.7f ? l - 0.7f : 0; b = b / (1 + 0.10f * b); hal.d[i * 4] = b; hal.d[i * 4 + 1] = b * 0.26f; hal.d[i * 4 + 2] = b * 0.04f; }
   { Frame a((hal.w + 1) / 2, (hal.h + 1) / 2), b((a.w + 1) / 2, (a.h + 1) / 2); downsample(hal, a); downsample(a, b); upsampleAdd(b, a, 0.6f, 0.4f); upsampleAdd(a, hal, 0.8f, 0.2f); }
-  Frame strk; if (K.streak > 0) { strk = P[1]; int w = strk.w, h = strk.h; // anamorphic flare: two-sided recursive blur of highlights
+  Frame strk; if (K.streak > 0) { strk = P[1]; int w = strk.w, h = strk.h; // anamorphic flare: only small, isolated highlights (high-pass) are smeared sideways
+    if (P.size() > 5) { Frame lo(w, h); upsampleAdd(P[4], lo, 1, 0); for (size_t i = 0; i < strk.d.size(); i++) strk.d[i] = std::max(0.f, strk.d[i] - 1.6f * lo.d[i]); }
     for (int y = 0; y < h; y++) { float* r = strk.at(0, y); for (int x = 0; x < w; x++) { float l = std::max(r[x * 4], std::max(r[x * 4 + 1], r[x * 4 + 2])); float k = l > 3.f ? (l - 3.f) / l : 0; for (int c = 0; c < 3; c++) r[x * 4 + c] *= k; }
       std::vector<float> fw(r, r + w * 4); float a = 0.985f; float s[3] = {0, 0, 0}; for (int x = 0; x < w; x++) for (int c = 0; c < 3; c++) { s[c] = s[c] * a + fw[x * 4 + c] * (1 - a); r[x * 4 + c] = s[c]; }
       s[0] = s[1] = s[2] = 0; for (int x = w - 1; x >= 0; x--) for (int c = 0; c < 3; c++) { s[c] = s[c] * a + fw[x * 4 + c] * (1 - a); r[x * 4 + c] += s[c]; } } }

@@ -1,0 +1,9 @@
+#pragma once
+#include "s_origin.h"
+#include "s_butterfly.h"
+#include "s_paper.h"
+#include "s_storm.h"
+#include "s_rain.h"
+#include "s_globe.h"
+#include "s_iris.h"
+#include "s_fire.h"

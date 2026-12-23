@@ -1,0 +1,20 @@
+// s_globe.h — the planet as evidence: 1972 ocean temperatures, the real morning of 26 Sep 1983,
+// and ten million possible fates of one wingbeat carried by the real winds of Nov-Dec 2022.
+#pragma once
+#include "globe.h"
+#include "scene.h"
+namespace film {
+struct RawMap { size_t n = 0; const void* p = nullptr; explicit RawMap(const std::string& name) { std::string s = assetDir() + "/" + name; int fd = ::open(s.c_str(), O_RDONLY); if (fd < 0) { std::fprintf(stderr, "map missing %s\n", s.c_str()); return; } struct stat st; fstat(fd, &st); n = st.st_size; p = mmap(nullptr, n, PROT_READ, MAP_SHARED, fd, 0); ::close(fd); } };
+inline void earthTex(Globe& G) { G.A = &MTex::get("earth_a.fimg"); G.B = &MTex::get("earth_b.fimg"); }
+inline Cam orbit(const Frame& F, float lon, float lat, float dist, float f, float yaw = 0, float pitch = 0, float roll = 0) { Cam c = makeCam(F, f); V3 p = llToV(lon, lat, dist); V3 up(0, 1, 0); V3 Z = norm(-p), X = norm(cross(Z, up)), Y = cross(X, Z); V3 d = norm(Z + X * yaw + Y * pitch); c.look(p, p + d, roll, up); return c; }
+// ---------------------------------------------------------------- 1972
+SHOT(ocean) { double t = C.t; float u = float(t / C.dur); Globe G; earthTex(G); G.C0 = &MTex::get("cl_1983.fimg"); G.cloudAmt = .62f; float mon = mix(1.f, 11.2f, smoother(.03f, .92f, u)); int m0 = int(mon); char b[32]; std::snprintf(b, 32, "sst72_%02d.fimg", m0); G.S0 = &MTex::get(b); std::snprintf(b, 32, "sst72_%02d.fimg", std::min(13, m0 + 1)); G.S1 = &MTex::get(b); G.smix = mon - m0; G.sst = 1.15f * sstep(.02f, .22f, u);
+  float lon = mix(-158.f, -99.f, smoother(0.f, 1.f, u)), lat = mix(8.f, -7.f, smoother(0.f, 1.f, u)), dist = mix(2.75f, 1.62f, smoother(0.f, 1.f, u)); G.sun = llToV(lon - 72, 14); G.sunI = 1.05f; G.night = .9f; G.moon = .008f; Cam cam = orbit(F, lon, lat, dist, 1.75f, 0, mix(.0f, .05f, u), -.10f + .10f * u); Splatter S(F.w, F.h); stars(S, cam, .30f * F.h / 860.f); S.resolve(F); G.render(F, cam); K.exposure = 1.25f; K.saturation = 1.12f; K.bloom = .075f; K.vignette = .4f; K.fade = sstep(0.f, .6f, t); }
+// ---------------------------------------------------------------- 1983: the morning after
+inline void sunGlare(Frame& F, float sx, float sy, float vis, const V3& core, const V3& veil, float size = .020f) { float hh = F.h * .5f; if (vis <= 0) return; // disc + 1/r^2 veiling glare of a real lens
+  for (int y = 0; y < F.h; y++) for (int x = 0; x < F.w; x++) { float dx = (x + .5f - sx) / hh, dy = (y + .5f - sy) / hh, r2 = dx * dx + dy * dy, r = std::sqrt(r2); float a = std::atan2(dy, dx); float ray = 1 + .22f * std::cos(a * 6 + .5f) + .10f * std::cos(a * 22 + 1.f); float g = .0060f / (r2 + .0009f) * ray + .016f / (r + .10f); float d = 1 - sstep(size * .85f, size * 1.15f, r); F.add(x, y, (core * (d * 40.f) + veil * g) * vis); } }
+SHOT(dawn) { double t = C.t; float u = float(t / C.dur); Globe G; earthTex(G); G.C0 = &MTex::get("cl_1983.fimg"); // the sun really is here at 02:40 UTC on the equinox morning
+  G.sun = sunDirection(269, 2.70); G.sunI = 3.2f; G.night = 1.1f; float q = smoother(-.15f, 1.15f, u); float lon = mix(-6.f, 20.f, q), lat = 47.f; const float R0 = 1.15f; V3 p = llToV(lon, lat, R0); Cam cam = makeCam(F, 1.7f); V3 up = norm(p); V3 sd = norm(G.sun - up * dot(G.sun, up)); float dip = std::acos(1 / R0); V3 look = norm(sd * std::cos(dip * .95f) - up * std::sin(dip * mix(1.02f, .93f, u))); cam.look(p, p + look, mix(-.13f, -.05f, u), up); Splatter S(F.w, F.h); stars(S, cam, .32f * F.h / 860.f * (1 - .85f * sstep(.35f, .7f, u))); S.resolve(F);
+  float bb = dot(cam.pos, G.sun), pr = std::sqrt(std::max(0.f, dot(cam.pos, cam.pos) - bb * bb)); float vis = bb > 0 ? 1.f : sstep(.9995f, 1.0045f, pr); float sx = 0, sy = 0, k; float z = cam.project(cam.pos + G.sun * 50.f, sx, sy, k); G.render(F, cam); if (z > 0) { float low = sstep(1.0f, 1.03f, pr); sunGlare(F, sx, sy, vis, mix(V3(1.f, .55f, .22f), V3(1.f, .86f, .66f), low), mix(V3(1.f, .45f, .16f), V3(1.f, .76f, .50f), low) * mix(.7f, 1.1f, low)); }
+  K.exposure = mix(1.7f, .80f, sstep(.30f, .75f, u)); K.bloom = .08f; K.vignette = .28f; K.halation = .05f; K.fade = sstep(0.f, 1.6f, t); }
+} // namespace film
