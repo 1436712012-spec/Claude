@@ -1,7 +1,12 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body>
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
 <title>墨池</title>
+<meta name="claude:search" content="墨池是一间水墨画室：在宣纸上用毛笔、清水、吹墨、弹墨作画，再题字盖印。墨在纸上怎样洇开、积边、飞白，由显卡实时计算流体得出；一支看得见的毛笔随手提按、倾倒、拖锋。画完可以回放整幅画的生长过程，装裱成立轴或手卷，挂上画廊，或压成一段画卷码发给别人重演。Chinese ink wash painting studio, sumi-e, calligraphy brush, fluid simulation, rice paper, scroll mounting.">
+<meta name="description" content="水墨物理画室：在显卡上实时模拟墨在宣纸纤维里的洇染、积墨与飞白，画完可以装裱、回放和分享。">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="description" content="实时水墨物理画室：GPU 格子玻尔兹曼流体模拟墨在宣纸纤维中的洇染、积墨与飞白。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Liu+Jian+Mao+Cao&family=Ma+Shan+Zheng&family=Noto+Serif+SC:wght@400;600;900&family=Zhi+Mang+Xing&display=swap">
@@ -87,8 +92,8 @@ button { cursor: pointer; }
 .sheet { position: relative; box-shadow: 0 1px 1px rgba(0,0,0,.12), 0 14px 34px -8px var(--sheet-shadow), 0 2px 8px -2px var(--sheet-shadow); }
 .sheet canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
 .sheet::after { content: ""; position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 0 1px rgba(80, 60, 30, .12); }
-.hint { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); margin: 0; max-width: min(92%, 640px); text-align: center;
-  font-size: 12px; letter-spacing: .06em; color: var(--ui-soft); pointer-events: none; text-wrap: balance; }
+.hint { position: absolute; top: 4px; left: 0; right: 0; margin: 0; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-size: 12px; letter-spacing: .06em; color: var(--ui-soft); pointer-events: none; }
 
 .panel { position: absolute; top: 28px; right: 6px; width: 236px; padding: 12px 14px; border-radius: 10px; background: var(--panel);
   border: 1px solid var(--line); backdrop-filter: blur(8px); display: grid; gap: 10px; font-size: 13px; z-index: 3; }
@@ -121,7 +126,7 @@ button { cursor: pointer; }
 .help dd { margin: 0; }
 
 /* ---- inkstone ---- */
-.inkstone { display: flex; align-items: center; gap: 10px 22px; flex-wrap: wrap; margin-top: 8px;
+.inkstone { display: flex; align-items: center; gap: 10px 20px; flex-wrap: wrap; margin-top: 8px;
   padding-block: 10px calc(10px + env(safe-area-inset-bottom, 0px));
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
   background: linear-gradient(180deg, var(--stone-hi), var(--stone)); color: var(--stone-text);
@@ -158,21 +163,57 @@ canvas.dial { display: block; }
 .status { margin-left: auto; display: grid; justify-items: end; gap: 2px; font-size: 12px; letter-spacing: .08em; color: var(--stone-soft); font-variant-numeric: tabular-nums; }
 .status #wetOut { color: var(--stone-text); }
 
+@media (max-width: 1200px) { .status, .tilt span { display: none; } .inkstone { gap: 10px 14px; justify-content: space-between; } }
 @media (max-width: 860px) {
   .actions { margin-left: 0; }
   .bar { gap: 8px 12px; }
   .papers { order: 3; width: 100%; overflow-x: auto; }
   .papers button { flex: 1 0 auto; }
   .stage { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: 6px; }
-  .tools { flex-direction: row; justify-content: center; align-self: auto; order: 2; flex-wrap: wrap; }
-  .tool { width: 50px; padding: 5px 0; }
+  .tools { display: grid; grid-template-columns: repeat(6, minmax(0, 60px)); justify-content: center; gap: 2px; align-self: auto; order: 2; }
+  .tool { width: 100%; padding: 5px 0; }
   .tool b { font-size: 22px; }
-  .tool kbd { display: none; }
+  .tool kbd, .hint { display: none; }
   .tool[aria-pressed="true"]::after { left: 50%; top: auto; bottom: -5px; width: 22px; height: 3px; margin: 0 0 0 -11px; }
   .panel { top: auto; bottom: 8px; right: 50%; transform: translateX(50%); width: min(300px, 94%); }
+  .inkstone { gap: 10px 18px; justify-content: center; }
+}
+/* phones: the paper comes first, so both bars shrink to what a thumb needs */
+@media (max-width: 560px) {
+  .bar { flex-wrap: wrap; gap: 6px 10px; padding-block: 6px 4px; padding-left: max(10px, env(safe-area-inset-left, 0px)); padding-right: max(10px, env(safe-area-inset-right, 0px)); }
+  .brand canvas { width: 34px; height: 34px; }
+  .brand-text { display: none; }
+  .actions { flex: 1; min-width: 0; flex-wrap: nowrap; overflow-x: auto; gap: 5px; scrollbar-width: none; }
+  .actions .act { flex: none; padding: 5px 9px; letter-spacing: .06em; }
+  .actions .act-round { padding: 5px 0; }
+  #bNew { order: -1; } #bUndo { order: -2; } #bMount, #bHall { order: -1; }
+  .papers { scrollbar-width: none; }
+  .papers button { padding: 4px 7px; letter-spacing: .04em; }
+  .stage { padding-left: 10px; padding-right: 10px; }
+  .inkstone { gap: 8px; margin-top: 6px; padding-block: 8px calc(8px + env(safe-area-inset-bottom, 0px)); padding-left: 10px; padding-right: 10px; justify-content: space-between; }
+  .wells { gap: 3px; } .well { width: 30px; font-size: 0; gap: 0; } .well i { width: 27px; height: 27px; }
+  .shades { gap: 3px; padding: 3px; } .shade { width: 27px; height: 27px; font-size: 15px; }
+  .sliders { width: 100%; grid-template-columns: 1fr 1fr; gap: 12px; } .sliders label { grid-template-columns: auto minmax(0, 1fr) 1.6em; gap: 6px; letter-spacing: 0; }
+  .toggles { order: 1; } .pose { order: 0; } .tilt { order: 2; }
+  .chips { display: flex; gap: 5px; } .chip { padding: 3px 8px; letter-spacing: 0; white-space: nowrap; }
+  .meter { display: none; }
+  .dial { width: 38px; height: 38px; }
+}
+@media (max-width: 380px) { .well { width: 26px; } .well i { width: 24px; height: 24px; } .shade { width: 25px; height: 25px; font-size: 14px; } }
+/* a phone on its side: one row above, one row below, tools in two columns */
+@media (max-height: 480px) {
+  .brand { flex: none; }
+  .bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-block: 5px 3px; gap: 10px; }
+  .brand-text p { display: none; } .brand canvas { width: 28px; height: 28px; } .brand h1 { font-size: 22px; white-space: nowrap; }
+  .papers { order: 0; width: auto; flex: none; } .actions { flex: none; flex-wrap: nowrap; }
+  .act { padding: 3px 9px; } .papers button { padding: 3px 8px; white-space: nowrap; }
+  .stage { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .tools { order: 0; grid-template-columns: 46px 46px; align-self: center; }
+  .tool[aria-pressed="true"]::after { display: none; }
   .hint { display: none; }
-  .inkstone { gap: 10px 14px; overflow-x: auto; flex-wrap: wrap; justify-content: center; }
-  .status { margin-left: 0; }
+  .inkstone { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; gap: 14px; padding-block: 5px; margin-top: 4px; scrollbar-width: none; }
+  .inkstone > * { flex: none; } .well { font-size: 0; gap: 0; } .chips { display: flex; gap: 5px; } .chip { white-space: nowrap; }
+  .sliders { grid-template-columns: auto; width: auto; gap: 0; } .sliders label { grid-template-columns: 2.6em 90px 2em; }
 }
 /* ---- modals: mounting room and gallery ---- */
 .modal { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 16px;
@@ -204,7 +245,7 @@ body.modal-open .app { filter: saturate(.85); }
 .hangrow input { flex: 1; }
 .gnote { margin: 0; font-size: 12px; color: var(--ui-soft); letter-spacing: .06em; }
 .glist { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 22px 16px; }
-.glist li { display: grid; gap: 3px; align-content: end; justify-items: center; text-align: center; min-width: 0; }
+.glist li { display: grid; gap: 3px; align-content: start; justify-items: center; text-align: center; min-width: 0; }
 .glist b { font: 400 20px/1.2 var(--font-brush); margin-top: 8px; overflow-wrap: anywhere; }
 .glist span { font-size: 12px; color: var(--ui-soft); }
 .glist .row { justify-content: center; margin-top: 4px; }
@@ -212,12 +253,12 @@ body.modal-open .app { filter: saturate(.85); }
 .hung { position: relative; margin: 20px 9px 0; width: calc(100% - 18px); max-width: 190px; filter: drop-shadow(3px 7px 7px rgba(20, 16, 12, .32)); }
 .hung::before { content: ""; position: absolute; left: 50%; bottom: 100%; width: 34%; height: 18px; margin-left: -17%; background:
   linear-gradient(to top right, transparent 47%, #6b5038 47% 53%, transparent 53%) left / 50% 100% no-repeat, linear-gradient(to top left, transparent 47%, #6b5038 47% 53%, transparent 53%) right / 50% 100% no-repeat; }
-.hung .silk { padding: 40px 9px 24px; border-top: 4px solid #8296a4; background:
-  linear-gradient(#e4ecf0, #e4ecf0) 34% 0 / 5px 34px no-repeat, linear-gradient(#e4ecf0, #e4ecf0) 66% 0 / 5px 34px no-repeat,
-  repeating-linear-gradient(45deg, rgba(255,255,255,.12) 0 2px, transparent 2px 7px), repeating-linear-gradient(-45deg, rgba(255,255,255,.12) 0 2px, transparent 2px 7px), #a9bcc8; }
+.hung .silk { padding: 40px 9px 24px; border-top: 4px solid var(--lo); background:
+  linear-gradient(var(--hi), var(--hi)) 34% 0 / 5px 34px no-repeat, linear-gradient(var(--hi), var(--hi)) 66% 0 / 5px 34px no-repeat,
+  repeating-linear-gradient(45deg, rgba(255,255,255,.12) 0 2px, transparent 2px 7px), repeating-linear-gradient(-45deg, rgba(255,255,255,.12) 0 2px, transparent 2px 7px), var(--k); }
 .hung .silk::after { content: ""; position: absolute; left: -8px; right: -8px; bottom: -5px; height: 9px; border-radius: 2px; background:
-  linear-gradient(90deg, #4b2a20 8px, transparent 8px calc(100% - 8px), #4b2a20 calc(100% - 8px)), linear-gradient(#dfe8ed, #8fa4b2 45%, #5d717e); }
-.hung img, .hung .nothumb { display: block; width: 100%; background: #efe8d8; outline: 4px solid #d3dfe6; }
+  linear-gradient(90deg, var(--kn) 8px, transparent 8px calc(100% - 8px), var(--kn) calc(100% - 8px)), linear-gradient(var(--hi), var(--k) 45%, var(--lo)); }
+.hung img, .hung .nothumb { display: block; width: 100%; background: #efe8d8; outline: 4px solid var(--hi); }
 .codes { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
 .codes .row input { flex: 1; }
 
@@ -232,6 +273,8 @@ body.modal-open .app { filter: saturate(.85); }
 @media (prefers-reduced-motion: reduce) { .toast, .well i, .meter i { transition: none; } }
 
 </style>
+</head>
+<body>
 <div class="app" id="app">
   <header class="bar">
     <div class="brand">
@@ -3294,6 +3337,21 @@ class BrushView {
     return t;
   }
 
+  /* The handle's shadow, prepared once: tight and dark where it leaves the tuft, wide and faint
+     towards the raised end. */
+  _shadow() {
+    if (this.sh) return this.sh;
+    const w = 160, h = 56, c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d'), d = g.createImageData(w, h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const u = x / (w - 1), v = (y + 0.5) / h * 2 - 1, s = lerp(0.26, 0.5, u), o = (y * w + x) * 4;
+      d.data[o] = 28; d.data[o + 1] = 24; d.data[o + 2] = 20;
+      d.data[o + 3] = 255 * lerp(0.34, 0.05, Math.sqrt(u)) * Math.exp(-v * v / (s * s)) * smooth(0, 0.04, u) * smooth(1, 0.8, u);
+    }
+    g.putImageData(d, 0, 0);
+    return this.sh = c;
+  }
+
   draw(P) {
     const g = this.g, S = BV.size, D = Math.min(window.devicePixelRatio || 1, 2);
     if (this.cv.width !== S * D) { this.cv.width = this.cv.height = S * D; }
@@ -3305,17 +3363,18 @@ class BrushView {
     const F = [lx * stand, ly * stand, z0 + hz * stand];                 // where the hair leaves the handle
     const E = [F[0] + lx * BV.handle, F[1] + ly * BV.handle, F[2] + hz * BV.handle];
 
-    // shadow: darkest and tightest at the paper, softer the higher the handle rises
+    // shadow: darkest and tightest at the paper, softer the higher the handle rises. The tuft's is cast by a
+    // shape parked off the canvas.
     const shade = (a, b, w0, w1, blur, alpha) => {
       const o = 4000, n = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / n, ny = (b[0] - a[0]) / n;
       g.save(); g.shadowColor = `rgba(28,24,20,${alpha})`; g.shadowBlur = blur * D; g.shadowOffsetX = o * D; g.fillStyle = '#000';
       g.beginPath(); g.moveTo(a[0] - o + nx * w0, a[1] + ny * w0); g.lineTo(b[0] - o + nx * w1, b[1] + ny * w1); g.lineTo(b[0] - o - nx * w1, b[1] - ny * w1); g.lineTo(a[0] - o - nx * w0, a[1] - ny * w0); g.closePath(); g.fill();
       g.restore();
     };
-    const sF = sd(...F), sE = sd(...E), sM = [lerp(sF[0], sE[0], 0.45), lerp(sF[1], sE[1], 0.45)], s0 = sd(0, 0, z0);
+    const sF = sd(...F), sE = sd(...E), s0 = sd(0, 0, z0), sl = Math.hypot(sE[0] - sF[0], sE[1] - sF[1]);
     shade(s0, sF, Math.max(1, P.r * 0.7), Math.max(hw, P.r * 0.8), 3 + z0 * 0.2, 0.3);
-    shade(sF, sM, hw, hw * 0.95, 7 + z0 * 0.2, 0.24);
-    shade(sM, sE, hw * 0.95, hw * 0.8, 15, 0.13);
+    g.save(); g.translate(sF[0], sF[1]); g.rotate(Math.atan2(sE[1] - sF[1], sE[0] - sF[0]));
+    g.drawImage(this._shadow(), -hw, -hw * 3.2, sl + hw, hw * 6.4); g.restore();
 
     // tuft: from the ferrule down to the belly, then out along the paper to the tip
     const T = [P.q[0], P.q[1], z0], a = pj(...F), d = pj(...T);
@@ -3735,7 +3794,8 @@ class Hall {
     L.innerHTML = this.items.map(it => {
       const mine = it.author === this.me, who = this.names.get(it.author) || (mine ? '我' : '佚名');
       const when = it.at ? new Date(it.at).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' }) : '';
-      return `<li data-id="${it.id}"><figure class="hung"><div class="silk">${it.thumb ? `<img src="${it.thumb}" alt="${esc(it.title)}" style="aspect-ratio:${it.aspect}">` : `<div class="nothumb" style="aspect-ratio:${it.aspect}"></div>`}</div></figure>
+      const k = SILKS[[...it.id].reduce((a, c) => a + c.charCodeAt(0), 0) % SILKS.length].c, kn = KNOBS[it.id.charCodeAt(0) % KNOBS.length].c;
+      return `<li data-id="${it.id}"><figure class="hung" style="--k:${rgba(k)};--hi:${rgba(light(k, 0.45))};--lo:${rgba(dark(k, 0.35))};--kn:${rgba(kn)}"><div class="silk">${it.thumb ? `<img src="${it.thumb}" alt="${esc(it.title)}" style="aspect-ratio:${it.aspect}">` : `<div class="nothumb" style="aspect-ratio:${it.aspect}"></div>`}</div></figure>
         <b>${esc(it.title)}</b><span>${esc(who)}，${PAPERS[it.paper].label}，${it.strokes} 笔${when ? `，${when}` : ''}</span>
         <div class="row"><button class="act act-strong" data-act="open">展卷</button>${mine || this.canEdit ? '<button class="act" data-act="del">取下</button>' : ''}</div></li>`;
     }).join('');
@@ -3806,27 +3866,29 @@ class Hall {
 /* ---------- 80 · opening piece: 墨梅 ----------
  * A ghost hand paints through the same pointer pipeline a person uses: mist washes, an angular
  * plum trunk with the brush laid over so its belly drags out rough bark, quick upright twigs with
- * lifted tails, rouge petals set down with the loaded tip towards the heart of the flower, stamens,
- * an inscription and a seal. Every run grows a different branch from its seed.
+ * lifted tails, blossoms set down petal by petal with the loaded tip towards the heart, stamens,
+ * an inscription and a seal. Every seed grows a different branch.
  */
 class Demo {
   constructor(studio, ui) { this.s = studio; this.ui = ui; this.q = []; this.cur = null; this.on = false; }
 
   plan(seed) {
-    const rng = mulberry32(seed), A = [];
-    const asp = this.s.paper.aspect;
-    const P = (u, v) => [u, v];
+    const rng = mulberry32(seed), A = [], P = (u, v) => [u, v];
+    const asp = this.s.paper.aspect, box = this.s.cv.getBoundingClientRect(), portrait = asp < 1;
     // brush sizes were composed for a ~900px sheet; scale them to this one
-    const sc = clamp(this.s.cv.getBoundingClientRect().width / 900, 0.4, 1.3);
-    const set = (o) => A.push({ k: 'set', o: o.size ? { ...o, size: o.size * sc } : o });
-    const line = (pts, ms, gap = 120, o) => A.push({ k: 'line', pts, ms, gap, o });
-    // 1 · mist: pale broad washes behind everything
+    const sc = clamp(box.width / 900, 0.4, 1.3);
+    // petals have to stay wider than the bleeding of the paper: small sheets get fewer, larger flowers
+    const fl = clamp(0.85 / this.s.cellsPerCss(), sc, sc * 1.8);
+    const set = o => A.push({ k: 'set', o: o.size ? { ...o, size: o.size * sc } : o });
+    const line = (pts, ms, gap = 120, lift = false) => A.push({ k: 'line', pts, ms, gap, lift });
+    const off = (p, a, d) => P(p[0] + Math.cos(a) * d * fl / box.width, p[1] + Math.sin(a) * d * fl / box.height);   // a point d flower-units away
     const upright = [...POSES.zhong], laid = [...POSES.ce];
+
+    // 1 · mist: pale broad washes behind everything
     set({ tool: 'brush', hue: 0, shade: 4, size: 34, moisture: 1, tipped: false, lean: upright });
     line([P(0.05, 0.16), P(0.3, 0.1), P(0.55, 0.14)], 1500, 200);
     line([P(0.5, 0.92), P(0.75, 0.87), P(0.98, 0.92)], 1100, 250);
     // 2 · trunk: angular zig-zag (plum wood bends abruptly), laid over with a tipped load, slow
-    const portrait = asp < 1;
     let x = portrait ? 0.1 : 0.02, y = 0.99, ang = portrait ? -1.25 : -0.55;
     const trunk = [P(x, y)];
     const segs = portrait ? 7 : 6;
@@ -3843,7 +3905,7 @@ class Demo {
     set({ size: 8, shade: 0, tipped: false, moisture: 0.22, lean: upright });
     line(trunk.slice(4), 650, 150);
     // 3 · branches and twigs
-    const tips = [trunk[trunk.length - 1]];
+    const tips = [{ p: trunk[trunk.length - 1], a: ang }], joints = [];
     const branch = (o, a, len, size, depth) => {
       const pts = [o]; let [bx, by] = o;
       const n = 2 + (rng() * 2 | 0);
@@ -3853,8 +3915,9 @@ class Demo {
         pts.push(P(bx, by));
       }
       set({ size, shade: 0, moisture: 0.25 + rng() * 0.1 });
-      line(pts, 220 + len * 1500, 60);
-      tips.push(pts[pts.length - 1]);
+      line(pts, 220 + len * 1500, 60, true);
+      tips.push({ p: pts[pts.length - 1], a });
+      pts.slice(1, -1).forEach(p => joints.push({ p, a }));
       if (depth < 1) for (let k = 1; k < pts.length; k++) if (rng() < 0.55) branch(pts[k], a + (rng() < 0.5 ? -1 : 1) * (0.6 + rng() * 0.5), len * 0.5, size * 0.55, depth + 1);
     };
     for (let i = 1; i < trunk.length - 1; i++) {
@@ -3869,32 +3932,43 @@ class Demo {
       const d = P(t[0] + (rng() - 0.5) * 0.03, t[1] + (rng() - 0.5) * 0.03);
       line([d, P(d[0] + 0.002, d[1])], 90, 20);
     }
-    // 5 · blossoms in rouge: five dabs around a centre, with buds in between
-    const flowers = [];
-    tips.forEach(t => { if (rng() < 0.85) flowers.push(t); });
-    for (let i = 0; i < 6; i++) { const t = trunk[1 + (rng() * (trunk.length - 1) | 0)]; flowers.push(P(t[0] + (rng() - 0.5) * 0.06, t[1] + (rng() - 0.5) * 0.06)); }
-    const pr = 0.016;
-    flowers.forEach((c, fi) => {
-      const bud = rng() < 0.28;
-      set({ tool: 'brush', hue: 1, shade: bud ? 2 : 3, size: bud ? 5.5 : 6.6, moisture: 0.7, tipped: true, lean: upright });
-      if (bud) { line([c, P(c[0] + 0.002, c[1] + 0.002)], 260, 60); flowers[fi] = null; return; }
-      const rot = rng() * TAU;
-      for (let k = 0; k < 5; k++) {
-        const a = rot + k / 5 * TAU;
-        const p = P(c[0] + Math.cos(a) * pr / asp, c[1] + Math.sin(a) * pr);
-        set({ lean: [Math.cos(a) * 0.44, Math.sin(a) * 0.44] });      // handle leans out, tip points in
-        line([p, P(p[0] + Math.cos(a) * 0.002, p[1] + Math.sin(a) * 0.002)], 120, 15);
-      }
+    // 5 · blossoms in rouge. One press of a half-dry brush is one petal: the handle leans outwards,
+    //     so the loaded tip lies at the heart and the pale belly rounds off the edge.
+    const flowers = [], onSheet = p => p[0] > 0.02 && p[0] < 0.97 && p[1] > 0.04 && p[1] < 0.96;
+    const room = (p, d) => flowers.every(f => Math.hypot((p[0] - f.c[0]) * box.width, (p[1] - f.c[1]) * box.height) > (d + f.d) * fl);
+    const grow = (c, kind, dir) => { const d = kind === 'open' ? 21 : kind === 'side' ? 15 : 8; if (onSheet(c) && room(c, d)) flowers.push({ c, kind, dir, d, tone: rng() < 0.45 ? 2 : 3, size: 0.9 + rng() * 0.25 }); };
+    // ink swallows rouge, so open flowers sit past the tip of a twig or beside the wood, not on it
+    tips.forEach(t => { const k = rng(); k < 0.42 ? grow(off(t.p, t.a, 17), 'open', t.a) : grow(t.p, k < 0.78 ? 'side' : 'bud', t.a); });
+    joints.forEach(j => { const side = j.a + (rng() < 0.5 ? 1.5 : -1.5), k = rng(); if (k < 0.4) grow(off(j.p, side, 23), 'open', side); else if (k < 0.75) grow(off(j.p, side, 4), 'bud', side); });
+    for (let i = 0; i < 8; i++) {
+      const k = 1 + (rng() * (trunk.length - 2) | 0), f = rng(), a = Math.atan2((trunk[k + 1][1] - trunk[k][1]) * box.height, (trunk[k + 1][0] - trunk[k][0]) * box.width);
+      const on = P(lerp(trunk[k][0], trunk[k + 1][0], f), lerp(trunk[k][1], trunk[k + 1][1], f)), out = a + (rng() < 0.65 ? -1 : 1) * Math.PI / 2;
+      grow(off(on, out, 25 + rng() * 10), 'open', out);
+    }
+    const petal = (c, a, size, tone, reach = 1.55) => {
+      A.push({ k: 'set', o: { shade: tone, size: size * fl, lean: [Math.cos(a) * 0.44, Math.sin(a) * 0.44] } });
+      const p = off(c, a, size * reach);
+      line([p, off(p, a, 1)], 130, 25);
+    };
+    set({ tool: 'brush', hue: 1, moisture: 0.05, tipped: true });
+    flowers.forEach(f => {
+      const R = 10 * f.size;
+      if (f.kind === 'open') { const rot = rng() * TAU; for (let k = 0; k < 5; k++) petal(f.c, rot + k * 2 / 5 * TAU, R * (0.93 + rng() * 0.14), f.tone); }
+      else if (f.kind === 'side') { petal(f.c, f.dir, R, f.tone); petal(f.c, f.dir - 0.95, R * 0.85, f.tone); petal(f.c, f.dir + 0.95, R * 0.85, f.tone); }
+      else petal(f.c, f.dir, R * 0.72, 2, 0.8);
     });
-    // 6 · stamens and calyx dots in burnt ink
-    set({ hue: 0, shade: 0, size: 1.3, moisture: 0.15, tipped: false, lean: upright });
-    flowers.filter(Boolean).forEach(c => {
-      const n = 4 + (rng() * 3 | 0);
-      for (let k = 0; k < n; k++) {
-        const a = rng() * TAU, L = 0.008 + rng() * 0.006;
-        const e = P(c[0] + Math.cos(a) * L / (asp / 1.5), c[1] + Math.sin(a) * L);
-        line([P(c[0] + Math.cos(a) * 0.002, c[1] + Math.sin(a) * 0.002), e], 90, 10);
-        A.push({ k: 'dot', p: e });
+    // 6 · stamens in the open flowers, calyxes under the others, in burnt ink
+    const fine = size => A.push({ k: 'set', o: { size: Math.max(0.75, size * fl) } });
+    set({ hue: 0, shade: 0, moisture: 0.12, tipped: false, lean: upright });
+    flowers.forEach(f => {
+      if (f.kind === 'open') {
+        const n = 6 + (rng() * 3 | 0), rot = rng() * TAU, ends = [];
+        fine(0.75);
+        for (let k = 0; k < n; k++) { const a = rot + (k + (rng() - 0.5) * 0.5) / n * TAU, e = off(f.c, a, (6 + rng() * 4.5) * f.size); line([off(f.c, a, 1.5), e], 90, 8); ends.push(e); }
+        ends.forEach(e => A.push({ k: 'dot', p: e, size: Math.max(0.9, 1.25 * fl) }));
+      } else {
+        fine(2.1);
+        for (const d of f.kind === 'side' ? [-0.7, 0, 0.7] : [-0.45, 0.45]) line([off(f.c, f.dir + Math.PI, 1.5), off(f.c, f.dir + d, 4)], 80, 8);
       }
     });
     // 7 · inscription and seal in the open sky
@@ -3904,7 +3978,7 @@ class Demo {
     return A;
   }
 
-  async start(seed = 20260214) {
+  async start(seed = 42) {
     const s = this.s;
     await Promise.all([ensureFont(FONTS.xing.css, '疏影横斜水清浅'), ensureFont(SEAL_FONT, '墨池', 900)]);
     this.saved = { tool: s.tool, hue: s.hue, shade: s.shade, size: s.size, moisture: s.moisture, tipped: s.tipped, lean: [...s.lean], textOpt: { ...s.textOpt }, sealOpt: { ...s.sealOpt } };
@@ -3943,8 +4017,8 @@ class Demo {
     const s = this.s;
     if (this.cur) {
       const c = this.cur, f = clamp((now - c.t0) / c.ms, 0, 1);
-      // ease: press slowly, travel, decelerate into the turn
-      const e = f < 0.5 ? 2 * f * f : 1 - Math.pow(-2 * f + 2, 2) / 2;
+      // wood is pressed in, travels and settles into the turn; twigs keep gathering speed and lift off the paper
+      const e = c.lift ? Math.pow(f, 1.5) : f < 0.5 ? 2 * f * f : 1 - Math.pow(-2 * f + 2, 2) / 2;
       const pts = c.pts, sidx = e * (pts.length - 1), i = Math.min(Math.floor(sidx), pts.length - 2), t = sidx - i;
       const m = this.ev(lerp(pts[i][0], pts[i + 1][0], t), lerp(pts[i][1], pts[i + 1][1], t), now);
       s.move(m);
@@ -3956,13 +4030,12 @@ class Demo {
       const a = this.q.shift();
       if (a.k === 'set') { Object.assign(s, a.o); continue; }
       if (a.k === 'line') {
-        if (a.o) Object.assign(s, a.o);
         this.ui.view.fly = null;
         s.down(this.ev(a.pts[0][0], a.pts[0][1], now), true);
-        this.cur = { pts: a.pts, ms: a.ms, gap: a.gap, t0: now };
+        this.cur = { pts: a.pts, ms: a.ms, gap: a.gap, lift: a.lift, t0: now };
         return;
       }
-      if (a.k === 'dot') { s.size = Math.max(1, 1.8 * clamp(s.cv.getBoundingClientRect().width / 900, 0.4, 1.3)); const m = this.ev(a.p[0], a.p[1], now); s.down(m, true); s.up({ pointerId: 99 }); this.at = [m.clientX, m.clientY]; continue; }
+      if (a.k === 'dot') { s.size = a.size; const m = this.ev(a.p[0], a.p[1], now); s.down(m, true); s.up({ pointerId: 99 }); this.at = [m.clientX, m.clientY]; continue; }
       if (a.k === 'wait') { this.next = now + a.ms; return; }
       if (a.k === 'text') {
         const [x, y] = s.toCells(...Object.values(this.ev(a.p[0], a.p[1], now)).slice(0, 2));
@@ -4034,5 +4107,5 @@ class Demo {
 })();
 
 </script>
-
-</body></html>
+</body>
+</html>

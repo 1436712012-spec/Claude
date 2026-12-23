@@ -139,6 +139,21 @@ class BrushView {
     return t;
   }
 
+  /* The handle's shadow, prepared once: tight and dark where it leaves the tuft, wide and faint
+     towards the raised end. */
+  _shadow() {
+    if (this.sh) return this.sh;
+    const w = 160, h = 56, c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d'), d = g.createImageData(w, h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const u = x / (w - 1), v = (y + 0.5) / h * 2 - 1, s = lerp(0.26, 0.5, u), o = (y * w + x) * 4;
+      d.data[o] = 28; d.data[o + 1] = 24; d.data[o + 2] = 20;
+      d.data[o + 3] = 255 * lerp(0.34, 0.05, Math.sqrt(u)) * Math.exp(-v * v / (s * s)) * smooth(0, 0.04, u) * smooth(1, 0.8, u);
+    }
+    g.putImageData(d, 0, 0);
+    return this.sh = c;
+  }
+
   draw(P) {
     const g = this.g, S = BV.size, D = Math.min(window.devicePixelRatio || 1, 2);
     if (this.cv.width !== S * D) { this.cv.width = this.cv.height = S * D; }
@@ -150,17 +165,18 @@ class BrushView {
     const F = [lx * stand, ly * stand, z0 + hz * stand];                 // where the hair leaves the handle
     const E = [F[0] + lx * BV.handle, F[1] + ly * BV.handle, F[2] + hz * BV.handle];
 
-    // shadow: darkest and tightest at the paper, softer the higher the handle rises
+    // shadow: darkest and tightest at the paper, softer the higher the handle rises. The tuft's is cast by a
+    // shape parked off the canvas.
     const shade = (a, b, w0, w1, blur, alpha) => {
       const o = 4000, n = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / n, ny = (b[0] - a[0]) / n;
       g.save(); g.shadowColor = `rgba(28,24,20,${alpha})`; g.shadowBlur = blur * D; g.shadowOffsetX = o * D; g.fillStyle = '#000';
       g.beginPath(); g.moveTo(a[0] - o + nx * w0, a[1] + ny * w0); g.lineTo(b[0] - o + nx * w1, b[1] + ny * w1); g.lineTo(b[0] - o - nx * w1, b[1] - ny * w1); g.lineTo(a[0] - o - nx * w0, a[1] - ny * w0); g.closePath(); g.fill();
       g.restore();
     };
-    const sF = sd(...F), sE = sd(...E), sM = [lerp(sF[0], sE[0], 0.45), lerp(sF[1], sE[1], 0.45)], s0 = sd(0, 0, z0);
+    const sF = sd(...F), sE = sd(...E), s0 = sd(0, 0, z0), sl = Math.hypot(sE[0] - sF[0], sE[1] - sF[1]);
     shade(s0, sF, Math.max(1, P.r * 0.7), Math.max(hw, P.r * 0.8), 3 + z0 * 0.2, 0.3);
-    shade(sF, sM, hw, hw * 0.95, 7 + z0 * 0.2, 0.24);
-    shade(sM, sE, hw * 0.95, hw * 0.8, 15, 0.13);
+    g.save(); g.translate(sF[0], sF[1]); g.rotate(Math.atan2(sE[1] - sF[1], sE[0] - sF[0]));
+    g.drawImage(this._shadow(), -hw, -hw * 3.2, sl + hw, hw * 6.4); g.restore();
 
     // tuft: from the ferrule down to the belly, then out along the paper to the tip
     const T = [P.q[0], P.q[1], z0], a = pj(...F), d = pj(...T);

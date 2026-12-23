@@ -368,7 +368,8 @@ class Hall {
     L.innerHTML = this.items.map(it => {
       const mine = it.author === this.me, who = this.names.get(it.author) || (mine ? '我' : '佚名');
       const when = it.at ? new Date(it.at).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' }) : '';
-      return `<li data-id="${it.id}"><figure class="hung"><div class="silk">${it.thumb ? `<img src="${it.thumb}" alt="${esc(it.title)}" style="aspect-ratio:${it.aspect}">` : `<div class="nothumb" style="aspect-ratio:${it.aspect}"></div>`}</div></figure>
+      const k = SILKS[[...it.id].reduce((a, c) => a + c.charCodeAt(0), 0) % SILKS.length].c, kn = KNOBS[it.id.charCodeAt(0) % KNOBS.length].c;
+      return `<li data-id="${it.id}"><figure class="hung" style="--k:${rgba(k)};--hi:${rgba(light(k, 0.45))};--lo:${rgba(dark(k, 0.35))};--kn:${rgba(kn)}"><div class="silk">${it.thumb ? `<img src="${it.thumb}" alt="${esc(it.title)}" style="aspect-ratio:${it.aspect}">` : `<div class="nothumb" style="aspect-ratio:${it.aspect}"></div>`}</div></figure>
         <b>${esc(it.title)}</b><span>${esc(who)}，${PAPERS[it.paper].label}，${it.strokes} 笔${when ? `，${when}` : ''}</span>
         <div class="row"><button class="act act-strong" data-act="open">展卷</button>${mine || this.canEdit ? '<button class="act" data-act="del">取下</button>' : ''}</div></li>`;
     }).join('');
