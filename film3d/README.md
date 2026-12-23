@@ -33,3 +33,5 @@
     python compose.py a 帧目录 a.wav 成片.mp4
 
 576×1024、每帧 8 次采样加降噪，4 核 CPU 上一支 9 秒约 15–20 分钟。`fishball.py` 和 `alarm.py` 用法相同。
+
+`alarm.py` 的小样是用 504×896 渲的（缩放 0.875），另外两支是 576×1024。
