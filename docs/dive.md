@@ -1,6 +1,6 @@
 # 《往里》第二版：加速
 
-竖屏 9:16，29.5 秒，30 帧，首尾相接的环。16 个房间，每一个都装在上一个里面。镜头从不剪断。
+竖屏 9:16，1440×2560（2K），29.5 秒，30 帧，首尾相接的环。每一张底图也都是 2K，包括冲刺穿越的部分。16 个房间，每一个都装在上一个里面。镜头从不剪断。
 
 ## 导演阐述
 
@@ -35,8 +35,8 @@
 python -m venv bl && bl/bin/pip install bpy OpenEXR && export BL=$PWD/bl/bin/python
 cd dive
 for k in $(seq 1 16); do $BL plates.py $k spill; done        # 入口透出的光，两遍收敛
-printf '%s\n' $(seq 1 16) > ../build/dive/queue && ./shoot.sh 4   # 母版，4 核约 3 小时，可续拍
-./reel.sh $PWD/../build/dive/reel 1080x1920 plates 4          # 飞行，可续跑
+printf '%s\n' $(seq 1 16) > ../build/dive/queue && ./shoot.sh 4   # 母版，全部 2K，4 核约 5 小时，可续拍
+./reel.sh $PWD/../build/dive/reel 1440x2560 plates 4          # 飞行，可续跑
 python3 check.py ../build/dive/reel/film.mkv                  # 逐帧查跳变、平面帧、静止帧
 python3 music.py ../build/dive/score.wav
 eval "$(../film/finish/fonts.sh)" && python3 finish.py ../build/dive/reel/film.mkv ../build/dive/score.wav out.mp4 --cut A

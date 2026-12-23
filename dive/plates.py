@@ -40,7 +40,7 @@ if __name__ == "__main__":
     clip = lambda z: L.aE * -z * .999 + .004 if z < 0 else None
     if mode == "look":
         import cv2; cam = setup(s, w, h, arg("--spp", 24, int)); zs = [float(x) for x in arg("--z", "0,1.2", str).split(",")]; ims = []
-        for z in zs: rgb, dep, hole, _ = shoot(s, cam, L.pose(z), L.wide(z), f"{B}/look_{k:02d}", clip(z)); fg = d.get("fog", [(0, 0, 0), 0]); e = d.get("ev", 0.); rgb = rgb * np.array(d.get("tint", (1, 1, 1))) * 2 ** e; f = 1 - np.exp(-fg[1] * np.minimum(dep, 300)[..., None]) * np.where(dep > 1500, .08, 1.)[..., None]; rgb = rgb + (np.array(fg[0]) - rgb) * f; ims.append(film(rgb))
+        for z in zs: rgb, dep, hole, _ = shoot(s, cam, L.pose(z), L.wide(z), f"{B}/look_{k:02d}", clip(z)); fg = d.get("fog", [(0, 0, 0), 0]); e = d.get("ev", 0.); rgb = rgb * np.array(d.get("tint", (1, 1, 1))) * 2 ** e; f = (1 - np.exp(-fg[1] * np.minimum(dep, 300)[..., None])) * np.where(dep > 1500, .08, 1.)[..., None]; rgb = rgb + (np.array(fg[0]) - rgb) * f; ims.append(film(rgb))
         cv2.imwrite(f"{B}/look_{k:02d}.png", np.hstack(ims)[..., ::-1] * 255); print(f"room {k} {d['name']}: built {tb:.1f}s, shot {(time.time() - t - tb) / len(zs):.1f}s each; depth {L.T:.2f}, ends {L.end():.2f}; objects {len(bpy.data.objects)}")
     elif mode == "spill":
         import cv2, OpenEXR; cam = setup(s, 90, max(8, int(90 * d.get("aspect", 1.78))), 48); C = L.pose(-2.1); s.render.resolution_y = int(round(90 * d.get("aspect", 1.78))); rgb, dep, hole, _ = shoot(s, cam, C, d.get("aspect", 1.78) / 2.1, f"{B}/spill/_{k:02d}", clip(-2.1)); rgb = np.clip(rgb * 2 ** d.get("ev", 0.), 0, 12); OpenEXR.File({"compression": OpenEXR.ZIP_COMPRESSION, "type": OpenEXR.scanlineimage}, {"RGB": rgb.astype("f4")}).write(f"{B}/spill/{k:02d}.exr"); print("spill", k, rgb.mean((0, 1)).round(3), f"{time.time() - t:.0f}s")
@@ -50,10 +50,10 @@ if __name__ == "__main__":
         ids = [(e["lo"], e["hi"]) for e in d["stir"] if e["clean"]]; gone = [o for o in bpy.data.objects if any(a <= o.pass_index <= b for a, b in ids) and not o.hide_render]
         for i, z in enumerate(st):
             p = f"{out}/{i:02d}"
-            slow = next(c for c in route.CUE if c[0] == k)[1] > 2; hd = slow and i in ((2, 3, 4) if k == 15 else (2, 3)); w, h = (W0 * 2, H0 * 2) if hd else (W0, H0); have = np.load(p + ".npz") if os.path.exists(p + ".npz") else None          # where one stands and looks, the picture is four times as large
+            slow = next(c for c in route.CUE if c[0] == k)[1] > 2; hd = slow and i in ((2, 3, 4) if k == 15 else (2, 3)); w, h = W0, H0; have = np.load(p + ".npz") if os.path.exists(p + ".npz") else None          # every picture is as large as the film
             keep = have is not None and have["rgb"].shape[1] == w
             if keep and (not gone or "z2" in have): continue
-            t1 = time.time(); n_ = arg("--spp", 24, int); s.render.resolution_x, s.render.resolution_y = w, h; s.cycles.samples = int(n_ * .66) if hd or slow else int(n_ * .85)          # the others are only seen in a rush
+            t1 = time.time(); n_ = arg("--spp", 24, int); s.render.resolution_x, s.render.resolution_y = w, h; s.cycles.samples = n_ if hd else max(4, int(n_ * .62))          # where one stands and looks there is more light; the rest is seen in a rush
             tan = reach(L, z, st[i + 1] if i + 1 < len(st) else min(z + .3, L.T)) if z >= 0 else max(1.7778, L.d.get("aspect", 1.78)) / 2.1 * 1.06; C = L.pose(z); more = {}
             if keep: rgb, dep, hole, idx, tan = have["rgb"], have["z"], have["hole"] / 255., have["idx"], float(have["tan"]); C = have["C"]          # only the clean picture is missing
             else: rgb, dep, hole, idx = shoot(s, cam, C, tan, p, clip(z))

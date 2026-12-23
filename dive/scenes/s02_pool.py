@@ -4,7 +4,7 @@ from props import *
 
 def build(k):
     rng = np.random.default_rng(2); W = 4.6; Y = 17.; H = 5.2; wz = -.30
-    white = tile("white", (.74, .78, .74), (.42, .47, .45), .15, .07, stain=.45, vary=.06, tint2=(.60, .74, .72)); aqua = tile("aqua", (.13, .46, .46), (.32, .45, .43), .10, .06, stain=.4, vary=.20, tint2=(.05, .30, .34)); band = tile("band", (.03, .20, .24), (.30, .38, .36), .10, .06, vary=.25); chrome = metal("chrome", (.82, .82, .80), .12, .35)
+    white = tile("white", (.40, .54, .53), (.22, .30, .30), .15, .07, stain=.45, vary=.06, tint2=(.26, .47, .49)); aqua = tile("aqua", (.13, .46, .46), (.32, .45, .43), .10, .06, stain=.4, vary=.20, tint2=(.05, .30, .34)); band = tile("band", (.03, .20, .24), (.30, .38, .36), .10, .06, vary=.25); chrome = metal("chrome", (.82, .82, .80), .12, .35)
     # the basin: a walk on both sides, steps going down, a floor that sinks out of sight
     box((0, Y / 2, -2.6), (2 * W, Y + 2, .2), aqua, 0); [box((s * (W - .55), Y / 2, -1.25), (1.1, Y + 2, 2.5), white, .02) for s in (-1, 1)]; box((0, Y + .4, -1.25), (2 * W, 1.0, 2.5), white, .02)
     [box((s * (W - 1.115), Y / 2, -.12), (.03, Y + 2, .20), band, .0) for s in (-1, 1)]
@@ -41,8 +41,9 @@ def build(k):
     # the shape under the water: far too long, and it has an eye
     sk = plain("skin", (.012, .022, .03), .5); s_ = np.linspace(0, 1, 40); body = tube(np.stack([-.1 + .9 * np.sin(s_ * 3.6), 5.4 + 7.4 * s_, wz - .95 - .25 * np.sin(s_ * 3)], 1), .62 * np.sin(np.clip(s_ * 1.08 + .03, 0, 1) ** .55 * pi) ** .8 + .01, sk, 32)
     # light: the sun through the roof, the sky, a lift from the water
-    world((.42, .66, .95), .55); sun = Vector((.32, .30, -1.)).normalized(); lamp("SUN", (0, 0, 20), 9.0, (1, .90, .72), rot=sun.to_track_quat("-Z", "Y").to_euler(), angle=rad(.8))
-    for c, h in sky: lamp("AREA", (0, c, H + .45), 150 * h, (.62, .84, 1.0), 4.0, sy=2 * h)
+    world((.42, .66, .95), .30); sun = Vector((.32, .30, -1.)).normalized(); lamp("SUN", (0, 0, 20), 11.0, (1, .90, .72), rot=sun.to_track_quat("-Z", "Y").to_euler(), angle=rad(.8))
+    for c, h in sky: lamp("AREA", (0, c, H + .45), 85 * h, (.52, .80, 1.0), 4.0, sy=2 * h)
     lamp("AREA", (0, 8, wz - .4), 60, (.12, .85, .85), 6, rot=(pi, 0, 0), sy=14); lamp("POINT", (0, yw + .7, pz), 14, (1, .55, .5), .3)
-    sh = [dict(o=(0, c, H), u=(2.05, 0, 0), v=(0, h, 0), d=[float(x) for x in sun], c=[.95, .90, .72], k=.006) for c, h in sky]
-    return dict(E=frame((.0, .0, 1.35), (0, 1, -.06)), aE=1.0, aspect=.75, exit=way, mid=[((-.55, 6.4, .95), (0, yw, 1.10), -.05), ((.12, 12.2, 1.1), (0, yw, pz), .02)], ev=-.72, fog=[(.24, .46, .47), .0040], shafts=sh, lens=[.66, .28])
+    [ripples((sx, c + 1.7, wz + .03), 1500 * h, scale=4.2, sharp=7., floor=.03, seed=c, look=(sx - .5, c + 2.6, 5)) for (c, h), sx in zip([(.6, 1.3)] + sky, (1.7, 1.5, 1.3, 1.5, 1.2))]          # the sun, thrown back up by the water
+    sh = [dict(o=(0, c, H), u=(2.05, 0, 0), v=(0, h, 0), d=[float(x) for x in sun], c=[1.0, .88, .62], k=.012) for c, h in sky]
+    return dict(E=frame((.0, .0, 1.35), (0, 1, -.06)), aE=1.0, aspect=.75, exit=way, mid=[((-.55, 6.4, .95), (0, yw, 1.10), -.05), ((.12, 12.2, 1.1), (0, yw, pz), .02)], ev=-.42, fog=[(.24, .46, .47), .0040], shafts=sh, lens=[.66, .28])

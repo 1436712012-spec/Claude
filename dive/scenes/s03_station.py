@@ -42,7 +42,8 @@ def build(k):
         if x > 1.2 and y > ty - .5: continue
         if -2.2 < x < pe + .1: continue
         g_ = rng.uniform(.3, 1.15) * (1.15 if x > pe else .75); q = again(lf, (x, y, z - .36 * g_), (pi / 2 - rng.uniform(.0, .35), 0, rng.uniform(0, 6.3)), g_, 21)          # rooted: a blade leaves the ground where it is already wide
-    rock = ball((0, 0, -50), .3, concrete("rock", (.14, .16, .13)), 32); displace(rock, .18, .25); [again(rock, (rng.uniform(1.3, 4), rng.uniform(1, 11), -1.1), tuple(rng.uniform(0, 6, 3)), rng.uniform(.3, 1.4)) for _ in range(40)]; [again(rock, (rng.uniform(pw, -2.2), rng.uniform(1, 18), 0.), tuple(rng.uniform(0, 6, 3)), rng.uniform(.15, .7)) for _ in range(26)]
+    rock = ball((0, 0, -50), .2, concrete("rock", (.14, .16, .13)), 48); displace(rock, .16, .16); [again(rock, (rng.uniform(1.3, 4), rng.uniform(1, 11), -1.1), tuple(rng.uniform(0, 6, 3)), rng.uniform(.3, 1.4)) for _ in range(40)]; [again(rock, (rng.uniform(pw, -2.2), rng.uniform(1, 18), 0.), tuple(rng.uniform(0, 6, 3)), rng.uniform(.15, .7)) for _ in range(26)]
+    [ripples((x_, y_, 3.35), e_, (.45, .95, 1.), 5.6, look=(x_ + .1, y_ + 1.2, 0), spot=140, sharp=7., seed=y_, floor=.02) for x_, y_, e_ in ((-1.2, 1.2, 420), (-.6, 5.2, 420), (-1.4, 9.6, 380))]          # the surface is somewhere above the roof
     pink = (1., .22, .42); amb = (1., .46, .14); lil = (.55, .35, 1.)
     JL = Stir(v=(0, 0, .03), amp=(.04, .03, .075), k=(0, 0, 2.2), f=.33, n=12); FS = Stir(v=(.10, .05, 0), amp=(.10, .22, .05), f=.21, n=60)
     for c, r, col, g in (((-.45, 3.4, 2.35), .27, pink, 2.2), ((.95, 4.9, 1.45), .20, amb, 2.2), ((-2.5, 6.4, 2.5), .42, lil, 1.8), ((.55, 7.8, 2.75), .52, pink, 2.0), ((1.75, 9.4, 1.95), .17, amb, 2.2), ((-1.0, 11.0, 1.9), .32, amb, 1.8), ((-3.0, 12.6, 2.2), .6, pink, 1.6), ((3.2, 7.2, 1.2), .22, lil, 2.2), ((.1, 15, 2.6), .5, lil, 1.6), ((-1.9, 2.4, 1.2), .12, amb, 2.4)):

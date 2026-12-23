@@ -168,6 +168,20 @@ def lamp(kind, loc, energy, col=(1, 1, 1), size=.1, rot=(0, 0, 0), sy=None, spot
     else: l.shadow_soft_size = size
     if kind == "SPOT": l.spot_size = spot or rad(45); l.spot_blend = blend
     o.visible_camera = not hide; return o
+def ripples(loc, energy, col=(.72, 1., .94), scale=5., look=None, spot=150, sharp=5., seed=0., floor=.10):
+    """Light that has touched moving water: a net of bright threads thrown on whatever is above it."""
+    o = lamp("SPOT", loc, energy, col, .03, spot=rad(spot), blend=.7, look=look or (loc[0], loc[1] + .001, loc[2] + 5)); l = o.data; l.use_nodes = True; t = l.node_tree; t.nodes.clear(); N = t.nodes.new; K = t.links.new
+    co = N("ShaderNodeTexCoord"); sp = N("ShaderNodeSeparateXYZ"); K(co.outputs["Normal"], sp.inputs[0]); z = N("ShaderNodeMath"); z.operation = "ABSOLUTE"; K(sp.outputs[2], z.inputs[0]); z2 = N("ShaderNodeMath"); z2.operation = "MAXIMUM"; K(z.outputs[0], z2.inputs[0]); z2.inputs[1].default_value = .15; cb = N("ShaderNodeCombineXYZ"); cb.inputs[2].default_value = seed
+    for i in (0, 1): d = N("ShaderNodeMath"); d.operation = "DIVIDE"; K(sp.outputs[i], d.inputs[0]); K(z2.outputs[0], d.inputs[1]); K(d.outputs[0], cb.inputs[i])
+    nz = N("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = scale * .45; nz.inputs["Detail"].default_value = 1.; K(cb.outputs[0], nz.inputs["Vector"]); mx = N("ShaderNodeVectorMath"); mx.operation = "MULTIPLY_ADD"; K(nz.outputs["Color"], mx.inputs[0]); mx.inputs[1].default_value = (.55, .55, 0.); K(cb.outputs[0], mx.inputs[2]); tot = None
+    for sc, a in ((scale, 1.), (scale * 1.9, .45)):
+        v = N("ShaderNodeTexVoronoi"); v.feature = "DISTANCE_TO_EDGE"; v.inputs["Scale"].default_value = sc; K(mx.outputs[0], v.inputs["Vector"]); e = N("ShaderNodeMath"); e.operation = "MULTIPLY_ADD"; K(v.outputs["Distance"], e.inputs[0]); e.inputs[1].default_value = -2.2; e.inputs[2].default_value = 1.; e.use_clamp = True; p = N("ShaderNodeMath"); p.operation = "POWER"; K(e.outputs[0], p.inputs[0]); p.inputs[1].default_value = sharp; g = N("ShaderNodeMath"); g.operation = "MULTIPLY_ADD"; K(p.outputs[0], g.inputs[0]); g.inputs[1].default_value = a
+        if tot is None: g.inputs[2].default_value = floor
+        else: K(tot.outputs[0], g.inputs[2])
+        tot = g
+    em = N("ShaderNodeEmission"); K(tot.outputs[0], em.inputs["Strength"]); ou = N("ShaderNodeOutputLight"); K(em.outputs[0], ou.inputs[0]); return o
+
+
 def world(col=(.05, .06, .08), k=1.0, sky=None, seen=None):
     w = D.worlds.new("w"); bpy.context.scene.world = w; w.use_nodes = True; t = w.node_tree; t.nodes.clear(); bg = t.nodes.new("ShaderNodeBackground"); o = t.nodes.new("ShaderNodeOutputWorld"); t.links.new(bg.outputs[0], o.inputs[0]); bg.inputs[1].default_value = k
     if sky: s = t.nodes.new("ShaderNodeTexSky"); s.sky_type = "MULTIPLE_SCATTERING"; [setattr(s, a, b) for a, b in sky.items()]; t.links.new(s.outputs[0], bg.inputs[0])
@@ -176,6 +190,13 @@ def world(col=(.05, .06, .08), k=1.0, sky=None, seen=None):
 
 
 # ---------------------------------------------------------------- frames, and the way in
+def night(stops, stars=1., cloud=((.10, .09, .16), (.5, .3, .35)), k=1., seed=0.):
+    """A sky after dark: colour by height, stars of two sizes, thin cloud with a lit edge."""
+    wd = world((0, 0, 0), 1.); t = wd.node_tree; g = M.__new__(M); g.t = t; bg = next(n for n in t.nodes if n.type == "BACKGROUND"); d = g.n("TexCoord", "Generated"); x, y, z = g.sep(d); up = g.math("MAXIMUM", z, 0.); c = g.ramp(up, stops)
+    for sc, hi, lo_, q in ((150, .050, .012, 1.6), (62, .034, .010, 3.2)): v = g.voro(sc, d); c = g.mix(1., c, g.mix(g.mul(g.ss(v, hi, lo_), g.ss(g.noise(3.1, 2, .5, d), .36, .62)), (0, 0, 0), (.85 * q * stars, .90 * q * stars, 1.05 * q * stars)), "ADD")
+    pv = g.xyz(g.math("DIVIDE", x, g.add(up, .20)), g.math("DIVIDE", y, g.add(up, .20)), seed); cl = g.ss(g.noise(1.3, 9, .60, pv, .5), .48, .72); cl2 = g.ss(g.noise(1.3, 9, .60, g.n("VectorMath", 0, dict(operation="ADD"), i0=pv, i1=(-.08, -.10, 0)), .5), .48, .72); c = g.mix(g.mul(cl, .8), c, cloud[0]); c = g.mix(g.mul(g.math("SUBTRACT", cl, cl2, clamp=True), 1.5), c, cloud[1]); t.links.new(c, bg.inputs[0]); bg.inputs[1].default_value = k; return wd
+
+
 def frame(o, fwd, up=(0, 0, 1)): f = Vector(fwd).normalized(); r = f.cross(Vector(up)).normalized(); u = r.cross(f); m = Matrix.Identity(4); [m.__setitem__(i, (r[i], u[i], -f[i], o[i])) for i in range(3)]; return m
 def way_in(fr, a, b, k, shape="rect", strength=1.0, back=.0, name="way", mesh_=None):
     """The surface the next world is seen through. It shines with that world's own picture, so its light falls into this room; the AOV marks it so that the living picture can be put there."""
