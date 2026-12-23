@@ -29,6 +29,29 @@ def calm(z, ids=None):
     return np.where(ok, m, d), k
 
 
+def fill(x, w, n=8):
+    """Spread what is known into what is not, coarse before fine."""
+    P = [(x * w[..., None], w)]
+    for _ in range(n): X, W_ = P[-1]; P.append((cv2.pyrDown(X), cv2.pyrDown(W_))); P[-1] = (P[-1][0].reshape(*P[-1][1].shape, -1), P[-1][1])
+    y = P[-1][0] / (P[-1][1][..., None] + 1e-6)
+    for X, W_ in P[-2::-1]: u = cv2.resize(y, W_.shape[::-1], interpolation=cv2.INTER_LINEAR).reshape(X.shape); k = np.clip(W_ * 3., 0, 1)[..., None]; y = k * X / (W_[..., None] + 1e-6) + (1 - k) * u
+    return y
+
+
+def mend(d, c):
+    """Two faces in exactly the same place come out black. Small black spots with hard edges take the colour around them."""
+    x = d[c].astype("f4"); m = (x.max(-1) < 2e-4).astype("u1"); n, lab, st, _ = cv2.connectedComponentsWithStats(m, connectivity=8); u = x.shape[1] / 1440; ok = np.zeros(n, bool); ok[1:] = (st[1:, 4] > 30 * u * u) & (st[1:, 4] < 6000 * u * u)
+    if ok.any(): b = cv2.dilate(ok[lab].astype("u1"), np.ones((9, 9), np.uint8)) > 0; f = fill(x, (~b).astype("f4"), 6); x[b] = f[b]; d[c] = x
+    return int(ok.sum())
+
+
+def relight(d):
+    """Without the living thing the sun falls where its shadow was. The clean photograph gets the light of the real one, so that no brighter room looks out from behind it."""
+    b = d["rgb2"].astype("f4"); h, w = b.shape[:2]; a = cv2.resize(d["rgb"].astype("f4"), (w, h), interpolation=cv2.INTER_AREA); z = cv2.resize(d["z"], (w, h), interpolation=cv2.INTER_NEAREST); i = cv2.resize(d["idx"], (w, h), interpolation=cv2.INTER_NEAREST)
+    away = cv2.erode((i < 25).astype("u1"), np.ones((9, 9), np.uint8)) > 0; k = (away & (np.abs(z / np.maximum(d["z2"], 1e-3) - 1) < .02)).astype("f4"); e = .004; R = np.clip(np.log((a + e) / (b + e)), -3.5, 1.); R = np.stack([cv2.medianBlur(R[..., c], 5) for c in range(3)], -1); q = 4; kk = cv2.resize(k, (w // q, h // q), interpolation=cv2.INTER_AREA); Rq = cv2.resize(R * k[..., None], (w // q, h // q), interpolation=cv2.INTER_AREA) / (kk[..., None] + 1e-6); up = lambda x: cv2.resize(x, (w, h), interpolation=cv2.INTER_LINEAR)
+    g = up(cv2.GaussianBlur(fill(Rq, kk), (0, 0), 1.2)); o = (b + e) * np.exp(g) - e; L = lambda x: np.log(np.maximum(x @ np.array((.25, .65, .10), "f4"), 1e-3)); T = up(cv2.resize(fill((cv2.resize(L(a) * k, (w // q, h // q), interpolation=cv2.INTER_AREA) / (kk + 1e-6))[..., None], kk), (w // q, h // q))); hid = 1 - cv2.GaussianBlur(k, (0, 0), 2.); l = L(np.maximum(o, 0)); o = np.maximum(o, 0) * np.exp((np.clip(l, T - .7, T + .28) - l) * hid)[..., None]; d["rgb2"] = o
+
+
 def matte(rgb, z, ids, rgb2):
     """Hair, threads and antlers are finer than a pixel, and the distance picture gives half of them to the wall behind. Whatever near a living thing does not look like the clean photograph belongs to the thing."""
     h, w = z.shape; m = ids >= 30
@@ -60,8 +83,8 @@ def shutter_up(d, c, z):
 
 
 class Plate:
-    def __init__(s, f, p, ev, tint, dark=False):
-        d = dict(np.load(p)); c = f.c; [shutter_up(d, *q) for q in ((("rgb", "z"), ("rgb2", "z2")) if dark else ()) if q[1] in d]; d["z"], d["idx"] = matte(d["rgb"].astype("f4"), d["z"], d["idx"], d["rgb2"]) if "z2" in d else (d["z"], d["idx"]); dc, _ = calm(d["z"], d["idx"]); zc = 1. / dc; rgb = np.minimum(d["rgb"].astype("f4") * 2 ** ev * np.array(tint, "f4"), 200.); h, w = rgb.shape[:2]; s.size = (w, h); s.tan = (float(d["tan"]) * w / h, float(d["tan"])); s.C = d["C"]; s.at = float(d["at"]); s.tex = c.texture((w, h), 4, np.dstack([rgb, d["hole"].astype("f4") / 255]).astype("f2").tobytes(), dtype="f2"); s.tex.repeat_x = s.tex.repeat_y = False; ix = d["idx"]; dz = dc; up = cv2.dilate(dz, np.ones((3, 3), np.uint8)); y, x = np.nonzero(up > dz * 1.02); ix = ix.copy(); src_ = ix.copy()
+    def __init__(s, f, p, ev, tint, dark=False, mended=False):
+        d = dict(np.load(p)); c = f.c; [shutter_up(d, *q) for q in ((("rgb", "z"), ("rgb2", "z2")) if dark else ()) if q[1] in d]; mended and [mend(d, q) for q in ("rgb", "rgb2") if q in d]; "z2" in d and relight(d); d["z"], d["idx"] = matte(d["rgb"].astype("f4"), d["z"], d["idx"], d["rgb2"]) if "z2" in d else (d["z"], d["idx"]); dc, _ = calm(d["z"], d["idx"]); zc = 1. / dc; rgb = np.minimum(d["rgb"].astype("f4") * 2 ** ev * np.array(tint, "f4"), 200.); h, w = rgb.shape[:2]; s.size = (w, h); s.tan = (float(d["tan"]) * w / h, float(d["tan"])); s.C = d["C"]; s.at = float(d["at"]); s.tex = c.texture((w, h), 4, np.dstack([rgb, d["hole"].astype("f4") / 255]).astype("f2").tobytes(), dtype="f2"); s.tex.repeat_x = s.tex.repeat_y = False; ix = d["idx"]; dz = dc; up = cv2.dilate(dz, np.ones((3, 3), np.uint8)); y, x = np.nonzero(up > dz * 1.02); ix = ix.copy(); src_ = ix.copy()
         for a_ in (-1, 0, 1):
             for b_ in (-1, 0, 1): yy = np.clip(y + a_, 0, h - 1); xx = np.clip(x + b_, 0, w - 1); g_ = dz[yy, xx] == up[y, x]; ix[y[g_], x[g_]] = src_[yy[g_], xx[g_]]                       # the rim of a thing belongs to the thing
         s.id = c.texture((w, h), 1, ix.tobytes(), alignment=1); s.id.filter = (moderngl.NEAREST,) * 2; s.id.repeat_x = s.id.repeat_y = False; V, T, Vr, R = unfold(zc); c4 = np.dstack([rgb, d["hole"].astype("f4") / 255]); s.va2 = None; s.more = []; z_, i_, q_ = zc, d["idx"], 1
@@ -87,7 +110,7 @@ class Flight:
     def mat(C): return tuple(float(x) for x in np.asarray(C).T.ravel())
     def plate(s, i, j):
         k = (i, j)
-        if k not in s.have: L = s.r.L[i]; s.have[k] = Plate(s, f"{B}/{s.where}/{L.id:02d}/{j:02d}.npz", L.d.get("ev", 0.), L.d.get("tint", (1, 1, 1)), L.d.get("shut", False))
+        if k not in s.have: L = s.r.L[i]; s.have[k] = Plate(s, f"{B}/{s.where}/{L.id:02d}/{j:02d}.npz", L.d.get("ev", 0.), L.d.get("tint", (1, 1, 1)), L.d.get("shut", False), L.d.get("mend", False))
         s.have[k].seen = s.now; return s.have[k]
     def tidy(s): [s.have.pop(k).free() for k in [k for k, p in s.have.items() if p.seen < s.now - 2]]
     def stops(s, i):
