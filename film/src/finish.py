@@ -1,5 +1,5 @@
 """最终合成：成片帧 → （4K：Lanczos 放大 + 锐化 + 4K 新颗粒）→ 原生分辨率字幕 → 编码。
-用法：vpy finish.py 输出.mp4 --k 1|2 [--a 0 --b 172] [--audio mix.wav] [--clean 无字] [--crf 15] [--preset slow] [--draft 缺帧用黑/最近帧]"""
+用法：vpy finish.py 输出.mp4 --k 1|2 [--a 0 --b 172] [--audio mix.wav] [--clean 无字] [--clear 看得懂版：补说明字] [--crf 15] [--preset slow] [--draft 缺帧用黑/最近帧]"""
 import sys, os, argparse, subprocess, time; HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path.join(HERE, 'engine')]
 import numpy as np, cv2; from concurrent.futures import ThreadPoolExecutor; import cut, titles
 FIN = os.path.join(HERE, '..', 'cache', 'final'); W, H = 1920, 804; MISS = []
@@ -25,7 +25,7 @@ def frame(f, k, clean, draft):
         im = cv2.resize(im, (int(W * k), int(H * k)), interpolation=cv2.INTER_LANCZOS4); b = cv2.GaussianBlur(im, (0, 0), 1.5); im = cv2.addWeighted(im, 1.42, b, -.42, 0); im = grain4k(im, f, k)
     return im if clean else titles.overlay(np.ascontiguousarray(im), t, float(k))
 def main():
-    p = argparse.ArgumentParser(); p.add_argument('out'); p.add_argument('--k', type=int, default=1); p.add_argument('--a', type=float, default=0.); p.add_argument('--b', type=float, default=cut.END); p.add_argument('--audio'); p.add_argument('--clean', action='store_true'); p.add_argument('--draft', action='store_true'); p.add_argument('--crf', default='15'); p.add_argument('--preset', default='slow'); p.add_argument('--thr', type=int, default=3); p.add_argument('--maxrate', default=''); o = p.parse_args()
+    p = argparse.ArgumentParser(); p.add_argument('out'); p.add_argument('--k', type=int, default=1); p.add_argument('--a', type=float, default=0.); p.add_argument('--b', type=float, default=cut.END); p.add_argument('--audio'); p.add_argument('--clean', action='store_true'); p.add_argument('--clear', action='store_true'); p.add_argument('--draft', action='store_true'); p.add_argument('--crf', default='15'); p.add_argument('--preset', default='slow'); p.add_argument('--thr', type=int, default=3); p.add_argument('--maxrate', default=''); o = p.parse_args(); titles.CLEAR = o.clear
     f0, f1 = round(o.a * 24), round(o.b * 24); w, h = W * o.k, H * o.k; mr = ['-maxrate', o.maxrate, '-bufsize', o.maxrate.replace('M', '') + 'M'] if o.maxrate else []
     cmd = ['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{w}x{h}', '-r', '24', '-i', '-'] + (['-ss', str(o.a), '-t', str(o.b - o.a), '-i', o.audio] if o.audio else []) + ['-vf', 'scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv420p', '-c:v', 'libx264', '-preset', o.preset, '-crf', o.crf, *mr, '-profile:v', 'high', '-tune', 'film', '-x264-params', 'aq-mode=3:deblock=-1,-1:keyint=48', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'] + (['-c:a', 'aac', '-b:a', '320k', '-ar', '48000'] if o.audio else []) + ['-movflags', '+faststart', o.out]
     e = subprocess.Popen(cmd, stdin=subprocess.PIPE); q = time.time(); n = 0
