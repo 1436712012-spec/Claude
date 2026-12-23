@@ -370,14 +370,14 @@ def _key(f):
 
 def bake(pose, frames, cuts=()):
     """frames：要渲染的帧号。只给它们和后一帧打关键帧，抽帧预览也很快。"""
-    cutf = {round(c * FPS) for c in cuts}
+    cutf = {math.ceil(c * FPS - 1e-6): c for c in cuts}   # 新镜头的第一帧 → 切点时刻
     done = set()
     for f in sorted(frames):
         for g in (f, f + 1):
             if g in done:
                 continue
             if g in cutf and g == f + 1:
-                pose((g - 0.03) / FPS)
+                pose(cutf[g] - 1e-4)
                 _key(g - 0.03)
             pose(g / FPS + 1e-6)
             _key(g)
@@ -398,14 +398,15 @@ def render(frames, outdir, threads=0):
         sc.frame_set(f)
         for fn in LIVE:
             fn(f / FPS + 1e-6)
-        sc.render.filepath = p + ".part.png"
+        part = f"{p}.{os.getpid()}.part.png"
+        sc.render.filepath = part
         bpy.ops.render.render(write_still=True)
-        os.replace(p + ".part.png", p)
+        os.replace(part, p)
         print("帧", f, round(time.time() - t0, 1), "秒", flush=True)
 
 
 def cli(build, dur, start=0.0):
-    """python 片子.py 输出目录 帧列表 [缩放] [线程]；帧列表：all、2/3（三份里的第二份）、或秒数 0.5,1.2"""
+    """python 片子.py 输出目录 帧列表 [缩放] [线程]；帧列表：all、2/3（三份里的第二份）、2/3r（同上，倒着渲）、或秒数 0.5,1.2"""
     import sys
     out, which = sys.argv[1], sys.argv[2]
     k = float(sys.argv[3]) if len(sys.argv) > 3 else 1.0
@@ -414,8 +415,10 @@ def cli(build, dur, start=0.0):
     if which == "all":
         fr = list(range(n0, n))
     elif "/" in which:
-        a, b = map(int, which.split("/"))
+        a, b = map(int, which.rstrip("r").split("/"))
         fr = list(range(n0, n))[a - 1::b]
+        if which.endswith("r"):          # 从后往前，和另一个进程对着渲
+            fr.reverse()
     else:
         fr = [round(float(x) * FPS) for x in which.split(",")]
     pose, cuts = build(k)
