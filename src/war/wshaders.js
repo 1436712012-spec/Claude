@@ -90,7 +90,7 @@ void main(){ vec3 P=vW,d=uCam-P; float dist=length(d); vec3 v=d/dist; vec2 p=P.x
   gN=n; gV=v; gA=alb; gR=max(ro,.09); gM=0.; gNV=max(dot(n,v),.02); gF=vec3(mix(.035,.05,pu));
   vec4 L=lm(p); vec3 col=lit(uSun,uSunCol*sh)+alb*(mix(uSkyH,uSkyZ,.5)*uAmb+L.rgb*1.05)+lights(P);
   float wet=max(uWet*.45*(1.-sn),pu); if(wet>.01){ vec3 r=reflect(-v,n); r.y=abs(r.y); vec2 s=gl_FragCoord.xy/uRes+n.xz*vec2(.9,1.6)*mix(.16,.05,pu); float bl=ro*3.2; vec4 q=textureLod(uRefl,s,bl); vec3 en=skyB(normalize(r))*(.4+.6*sh)*(1.-q.a)+q.rgb; float F=gF.x+(max(1.-ro,gF.x)-gF.x)*pow(1.-gNV,5.); col+=en*F*wet*mix(1.,1.7,pu)+q.rgb*.05*wet; }
-  if(uWave.w>0.){ float r=length(p-uWave.xy),q=r-uWave.z; col+=uWaveC*(exp(-q*q/(uWave.w*uWave.w))*(.7+1.2*c.g)+step(q,0.)*exp(q*.018)*(.05+.35*smoothstep(.10,.0,abs(fract(r*.055-uTime*1.4)-.5)))*.5); }
+  if(uWave.w>0.){ float r=length(p-uWave.xy),q=r-uWave.z; col+=uWaveC*(exp(-min(q*q/(uWave.w*uWave.w),60.))*(.7+1.2*c.g)+step(q,0.)*exp(min(q,0.)*.018)*(.05+.35*smoothstep(.10,.0,abs(fract(r*.055-uTime*1.4)-.5)))*.5); }
   col=mix(col,alb*mix(.62,1.05,sh)*1.35,uFlat);
   if(uGrid.w>0.){ vec2 q=abs(fract(p/uGrid.x+.5)-.5)*uGrid.x,w=fwidth(p)*1.1+.02; float l=max(smoothstep(w.x,0.,q.x),smoothstep(w.y,0.,q.y)); col+=vec3(.15,1.3,.35)*l*uGrid.w*smoothstep(uGrid.z,uGrid.z*.6,length(p-vec2(0.,uGrid.y))); }
   if(uSelA>0.){ vec2 lo=min(uSel.xy,uSel.zw),hi=max(uSel.xy,uSel.zw),q=max(lo-p,p-hi); float D=max(q.x,q.y),w=min(max(fwidth(p.x),fwidth(p.y))*1.5+.10,1.6); float l=smoothstep(w,w*.35,abs(D))+.10*exp(-abs(D)/(w*3.)); col+=vec3(.22,3.4,.62)*l*uSelA*exp(-dist/900.); if(D<0.) col+=vec3(.004,.034,.010)*uSelA; }
