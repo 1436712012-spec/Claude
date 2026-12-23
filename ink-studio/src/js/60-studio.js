@@ -26,11 +26,13 @@ class Studio {
   emit(ev, v) { (this.listeners[ev] || []).forEach(f => f(v)); }
 
   /* ---- sheet ---- */
-  newSheet(type, seed, cssW, cssH, budget) {
+  newSheet(type, seed, cssW, cssH, budget, lat) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const aspect = cssW / cssH;
     const k = Math.min(Math.sqrt(budget / (cssW * cssH)), dpr);
-    const W = Math.round(cssW * k), H = Math.round(W / aspect);
+    // a shared scroll keeps its original lattice when this device can afford it, so it re-grows identically
+    const fits = lat && lat.W * lat.H <= budget * 1.25;
+    const W = fits ? lat.W : Math.round(cssW * k), H = fits ? lat.H : Math.round(W / aspect);
     const dW = Math.min(2048, Math.round(cssW * dpr)), dH = Math.round(dW / aspect);
     this.sim.allocate(W, H, dW, dH);
     this.sim.setPaper(generatePaper(type, seed, dW, dH, W, H));
@@ -310,6 +312,32 @@ class Studio {
     const w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
     if (this.cv.width !== w || this.cv.height !== h) { this.cv.width = w; this.cv.height = h; }
     this.sim.render(w, h, this.light, 1);
+  }
+
+  /* A still of the sheet at full display-texture resolution under a fixed lamp (for mounting
+     and thumbnails). The canvas is resized, drawn, copied and restored within one task, so
+     nothing flickers on screen. */
+  still(maxW = 4096) {
+    const sim = this.sim, cv = this.cv;
+    const w = Math.min(maxW, sim.dW), h = Math.round(w * sim.dH / sim.dW);
+    const ow = cv.width, oh = cv.height;
+    cv.width = w; cv.height = h;
+    sim.render(w, h, [-0.32, 0.42, 0.85], 0.6);
+    const out = document.createElement('canvas');
+    out.width = w; out.height = h;
+    out.getContext('2d').drawImage(cv, 0, 0);
+    cv.width = ow; cv.height = oh;
+    this.draw();
+    return out;
+  }
+
+  /* ---- shared scrolls ---- */
+  /* Load a decoded scroll onto the current (freshly made) sheet and let it grow as a replay. */
+  playScroll(obj, onDone) {
+    this.log = deserializeLog(obj, this.sim.W);
+    this.applyIdx = 0;
+    this.step = Math.max(obj.end, this.log.length ? this.log[this.log.length - 1].s + 1 : 0);
+    return this.startReplay(3, onDone);
   }
 
   /* ---- time-lapse ---- */

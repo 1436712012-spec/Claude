@@ -119,16 +119,16 @@ class UI {
     sh.style.width = Math.floor(w) + 'px'; sh.style.height = Math.floor(h) + 'px';
     this.s.dirty = true;
   }
-  newSheet(type = this.paperType, seed = (Math.random() * 2 ** 31) | 0) {
+  newSheet(type = this.paperType, seed = (Math.random() * 2 ** 31) | 0, aspect = 0, lat = null) {
     this.paperType = type;
     const sh = $('sheet');
     sh.style.width = sh.style.height = '';
     this.s.paper = null;
-    const a = this.pickAspect(), b = this.deskBox();
+    const a = aspect || this.pickAspect(), b = this.deskBox();
     let w = b.w, h = w / a;
     if (h > b.h) { h = b.h; w = h * a; }
     sh.style.width = Math.floor(w) + 'px'; sh.style.height = Math.floor(h) + 'px';
-    this.s.newSheet(type, seed, Math.floor(w), Math.floor(h), this.budget);
+    this.s.newSheet(type, seed, Math.floor(w), Math.floor(h), this.budget, lat);
     this.s.paper.aspect = Math.floor(w) / Math.floor(h);
     this.refresh();
   }
@@ -232,7 +232,8 @@ class UI {
 
     const held = new Set();
     window.addEventListener('keydown', e => {
-      if (e.target.closest && e.target.closest('input')) return;
+      if (e.target.closest && e.target.closest('input, textarea')) return;
+      if (document.body.classList.contains('modal-open')) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); $('bUndo').click(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const k = e.key;

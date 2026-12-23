@@ -19,9 +19,10 @@
     return;
   }
   demo = new Demo(studio, ui);
+  const hall = new Hall(studio, ui);
   ui.emitDemoStop = () => demo.stop();
   studio.on('interrupt', () => demo.stop());
-  window.inkStudio = { studio, ui, demo };
+  window.inkStudio = { studio, ui, demo, hall };
 
   // brand mark: the app's own seal, carved by the same routine the seal tool uses
   ensureFont(SEAL_FONT, '墨池', 900).then(() => drawSealPreview(document.getElementById('logo'), carveSeal('墨池', 'bai', 'square', 3)));
@@ -31,5 +32,8 @@
   const step = now => { demo.tick(now); studio.tick(now); };
   if (q.get('manual')) window.inkStep = step;           // test harness drives frames itself
   else { const frame = now => { step(now); requestAnimationFrame(frame); }; requestAnimationFrame(frame); }
-  if (q.get('demo') !== '0') demo.start();
+  // a scroll code in the address (standalone page) opens that painting instead of the demo
+  const code = decodeURIComponent(location.hash.slice(1));
+  if (code.startsWith(CODE_TAG)) hall.openCode(code);
+  else if (q.get('demo') !== '0') demo.start();
 })();

@@ -170,6 +170,52 @@ input[type="range"] { accent-color: var(--accent); width: 100%; margin: 0; }
   .inkstone { gap: 10px 14px; overflow-x: auto; flex-wrap: wrap; justify-content: center; }
   .status { margin-left: 0; }
 }
+/* ---- modals: mounting room and gallery ---- */
+.modal { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 16px;
+  background: rgba(14, 11, 12, .58); backdrop-filter: blur(6px); }
+.modal-card { position: relative; background: var(--panel); color: var(--ui); border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: 0 30px 70px -20px rgba(0,0,0,.6); max-height: 100%; }
+.modal h2 { margin: 0; font: 400 28px/1.1 var(--font-brush); letter-spacing: .04em; }
+.modal h3 { margin: 0 0 4px; font: 400 20px/1.2 var(--font-brush); }
+.modal .fine { margin: 0; color: var(--ui-soft); font-size: 12px; line-height: 1.7; }
+.modal label { display: grid; gap: 5px; color: var(--ui-soft); font-size: 12px; letter-spacing: .1em; }
+.modal input[type="text"], .modal textarea { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: var(--r); padding: 7px 9px;
+  background: transparent; color: var(--ui); font-size: 14px; letter-spacing: .06em; }
+.modal textarea { font: 11px/1.4 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0; resize: vertical; word-break: break-all; }
+.modal .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+body.modal-open .app { filter: saturate(.85); }
+
+.mount { width: min(1180px, 100%); height: min(860px, 100%); display: grid; grid-template-columns: minmax(0, 1fr) 270px; overflow: hidden; }
+.mstage { min-width: 0; min-height: 0; display: grid; place-items: center; background: radial-gradient(circle at 50% 40%, #3a3433, #191516); }
+.mstage canvas { display: block; }
+.mside { display: flex; flex-direction: column; gap: 14px; padding: 22px 20px; overflow-y: auto; border-left: 1px solid var(--line); }
+.mside .close { margin-top: auto; align-self: flex-start; }
+.swatches { flex-wrap: wrap; }
+.swatches button { flex: 1 0 30%; display: flex; align-items: center; justify-content: center; gap: 5px; }
+.swatches i { width: 11px; height: 11px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
+
+.hall { width: min(760px, 100%); max-height: min(860px, 100%); overflow-y: auto; padding: 20px 22px; display: grid; gap: 12px; align-content: start; }
+.hall > header { display: flex; align-items: center; justify-content: space-between; }
+.hangrow input { flex: 1; }
+.gnote { margin: 0; font-size: 12px; color: var(--ui-soft); letter-spacing: .06em; }
+.glist { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.glist li { display: grid; gap: 8px; padding: 8px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,.04); }
+.glist figure { margin: 0; display: grid; gap: 6px; }
+.glist img, .glist .nothumb { width: 100%; aspect-ratio: 3 / 2; object-fit: contain; border-radius: 4px; background: #e9e3d6; box-shadow: 0 2px 8px -3px rgba(0,0,0,.4); }
+.glist figcaption { display: grid; gap: 2px; }
+.glist figcaption b { font: 400 19px/1.2 var(--font-brush); }
+.glist figcaption span { font-size: 11px; color: var(--ui-soft); letter-spacing: .04em; }
+.glist .row .act { padding: 4px 10px; }
+.codes { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.codes .row input { flex: 1; }
+
+@media (max-width: 760px) {
+  .modal { padding: 8px; }
+  .mount { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; height: 100%; }
+  .mside { border-left: 0; border-top: 1px solid var(--line); padding: 14px 16px; gap: 10px; max-height: 46vh; }
+  .mside > .fine { display: none; }
+  .hall { padding: 16px; }
+}
 @media (prefers-reduced-motion: reduce) { .toast, .well i, .meter i { transition: none; } }
 
 </style>
@@ -185,6 +231,8 @@ input[type="range"] { accent-color: var(--accent); width: 100%; margin: 0; }
       <button id="bReplay" class="act" title="从第一笔开始重演整幅画 (R)">回放</button>
       <button id="bSave" class="act" title="保存为 PNG">存图</button>
       <button id="bVideo" class="act" title="回放并录制延时视频">录像</button>
+      <button id="bMount" class="act" title="装裱成立轴或手卷">装裱</button>
+      <button id="bHall" class="act" title="画廊与画卷码：分享整幅画的生长过程">画廊</button>
       <button id="bNew" class="act act-strong" title="换一张新纸 (N)">新纸</button>
       <button id="bHelp" class="act act-round" aria-label="快捷键与说明" title="快捷键与说明">?</button>
     </div>
@@ -243,6 +291,37 @@ input[type="range"] { accent-color: var(--accent); width: 100%; margin: 0; }
     </div>
     <div class="status" id="status"><span id="wetOut">纸面已干</span><span id="stepOut"></span></div>
   </footer>
+</div>
+<div class="modal" id="mountDlg" hidden role="dialog" aria-modal="true" aria-labelledby="mHead">
+  <div class="modal-card mount">
+    <div class="mstage" id="mStage"><canvas id="mCanvas" aria-label="装裱预览"></canvas></div>
+    <aside class="mside">
+      <h2 id="mHead">装裱阁</h2>
+      <p class="fine">绫纹、惊燕、轴头皆按程序织造车旋；保存时画心保持原分辨率。</p>
+      <label>形制<div class="seg" id="mFormat"></div></label>
+      <label>绫色<div class="seg swatches" id="mSilk"></div></label>
+      <label>轴头<div class="seg" id="mKnob"></div></label>
+      <label id="mTitleRow" for="mTitle">引首题名<input type="text" id="mTitle" maxlength="6" placeholder="墨池清韵"></label>
+      <div class="row"><button class="act" id="mReplay">重新展卷</button><button class="act act-strong" id="mSave">保存装裱图</button></div>
+      <button class="act close" data-close="mountDlg" aria-label="关闭">关闭</button>
+    </aside>
+  </div>
+</div>
+<div class="modal" id="hallDlg" hidden role="dialog" aria-modal="true" aria-labelledby="gHead">
+  <div class="modal-card hall">
+    <header><h2 id="gHead">墨池画廊</h2><button class="act" data-close="hallDlg">关闭</button></header>
+    <p class="fine">挂上墙的不是图片，而是一幅画的全部笔迹：别人展卷时，同一套流体在他的纸上从第一笔重新生长。</p>
+    <div class="row hangrow" id="gHangRow" hidden><input type="text" id="gTitle" maxlength="24" placeholder="题名（可留空）"><button class="act act-strong" id="gHang">挂上画廊</button></div>
+    <p class="gnote" id="gNote"></p>
+    <ul class="glist" id="gList"></ul>
+    <section class="codes">
+      <h3>画卷码</h3>
+      <p class="fine">把当前画作压成一段文字，贴给任何人；对方粘贴后即可展卷重演。</p>
+      <div class="row"><button class="act" id="gCopy">生成并复制画卷码</button><span class="fine" id="gCodeSize"></span></div>
+      <textarea id="gCode" readonly hidden rows="3" aria-label="当前画作的画卷码"></textarea>
+      <div class="row"><input type="text" id="gPaste" placeholder="粘贴画卷码 MOCHI1.…" aria-label="粘贴画卷码"><button class="act act-strong" id="gOpen">展卷</button></div>
+    </section>
+  </div>
 </div>
 <script>
 "use strict";
@@ -1420,11 +1499,13 @@ class Studio {
   emit(ev, v) { (this.listeners[ev] || []).forEach(f => f(v)); }
 
   /* ---- sheet ---- */
-  newSheet(type, seed, cssW, cssH, budget) {
+  newSheet(type, seed, cssW, cssH, budget, lat) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const aspect = cssW / cssH;
     const k = Math.min(Math.sqrt(budget / (cssW * cssH)), dpr);
-    const W = Math.round(cssW * k), H = Math.round(W / aspect);
+    // a shared scroll keeps its original lattice when this device can afford it, so it re-grows identically
+    const fits = lat && lat.W * lat.H <= budget * 1.25;
+    const W = fits ? lat.W : Math.round(cssW * k), H = fits ? lat.H : Math.round(W / aspect);
     const dW = Math.min(2048, Math.round(cssW * dpr)), dH = Math.round(dW / aspect);
     this.sim.allocate(W, H, dW, dH);
     this.sim.setPaper(generatePaper(type, seed, dW, dH, W, H));
@@ -1706,6 +1787,32 @@ class Studio {
     this.sim.render(w, h, this.light, 1);
   }
 
+  /* A still of the sheet at full display-texture resolution under a fixed lamp (for mounting
+     and thumbnails). The canvas is resized, drawn, copied and restored within one task, so
+     nothing flickers on screen. */
+  still(maxW = 4096) {
+    const sim = this.sim, cv = this.cv;
+    const w = Math.min(maxW, sim.dW), h = Math.round(w * sim.dH / sim.dW);
+    const ow = cv.width, oh = cv.height;
+    cv.width = w; cv.height = h;
+    sim.render(w, h, [-0.32, 0.42, 0.85], 0.6);
+    const out = document.createElement('canvas');
+    out.width = w; out.height = h;
+    out.getContext('2d').drawImage(cv, 0, 0);
+    cv.width = ow; cv.height = oh;
+    this.draw();
+    return out;
+  }
+
+  /* ---- shared scrolls ---- */
+  /* Load a decoded scroll onto the current (freshly made) sheet and let it grow as a replay. */
+  playScroll(obj, onDone) {
+    this.log = deserializeLog(obj, this.sim.W);
+    this.applyIdx = 0;
+    this.step = Math.max(obj.end, this.log.length ? this.log[this.log.length - 1].s + 1 : 0);
+    return this.startReplay(3, onDone);
+  }
+
   /* ---- time-lapse ---- */
   startReplay(speed = 2, onDone) {
     if (this.mode !== 'live' || !this.log.length) return false;
@@ -1742,6 +1849,556 @@ class Studio {
     this.emit('replay', 1);
     if (R.onDone) R.onDone();
   }
+}
+
+/* ---------- 65 · scroll codes: the event log as a portable string ----------
+ * A painting is shared as its event log, never as pixels: whoever opens it re-runs the same
+ * physics from the first stroke. Segment data are quantized to fixed point, delta-coded against
+ * the previous segment of the same stroke (consecutive capsules share endpoints, so most deltas
+ * are zero), then deflated and written as base64url behind a short tag.
+ */
+const CODE_TAG = 'MOCHI1.';
+const SEG_Q = [8, 8, 8, 8, 16, 16, 200, 200, 200, 200, 50, 50];   // fixed-point scale per segment field
+
+const r4 = v => Math.round(v * 1e4) / 1e4;
+
+async function deflateBytes(bytes, inflate) {
+  const s = new Blob([bytes]).stream().pipeThrough(inflate ? new DecompressionStream('deflate-raw') : new CompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(s).arrayBuffer());
+}
+function toB64u(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function fromB64u(str) {
+  const s = atob(str.replace(/-/g, '+').replace(/_/g, '/'));
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+
+/* Segments: each field quantized; x1,y1 are coded against the previous segment's x2,y2 and every
+   other field against the same field of the previous segment. */
+function packSegs(d) {
+  const out = [], prev = new Array(12).fill(0);
+  for (let i = 0; i < d.length; i += 12) {
+    for (let f = 0; f < 12; f++) {
+      const q = Math.round(d[i + f] * SEG_Q[f]);
+      const ref = f < 2 ? prev[f + 2] : prev[f];
+      out.push(q - ref);
+      prev[f] = q;
+    }
+  }
+  return out;
+}
+function unpackSegs(a, scale) {
+  const n = a.length / 12 | 0, d = new Float32Array(n * 12), prev = new Array(12).fill(0);
+  for (let s = 0; s < n; s++) {
+    for (let f = 0; f < 12; f++) {
+      const ref = f < 2 ? prev[f + 2] : prev[f];
+      const q = a[s * 12 + f] + ref;
+      prev[f] = q;
+      d[s * 12 + f] = q / SEG_Q[f] * (f < 6 ? scale : 1);
+    }
+  }
+  return d;
+}
+
+function serializeLog(studio) {
+  const ev = [];
+  let last = 0;
+  for (const e of studio.log) {
+    const ds = e.s - last; last = e.s;
+    switch (e.t) {
+      case 'stroke': { const p = e.p; ev.push(['k', ds, p.pig.map(r4), r4(p.mix), r4(p.dryK), r4(p.tipAmt), r4(p.tipConc), p.seed]); break; }
+      case 'segs': ev.push(['g', ds, packSegs(e.d)]); break;
+      case 'blow': { const b = e.b; ev.push(['b', ds, b ? [b.x, b.y, b.dx, b.dy, b.r, b.s].map(r4) : 0]); break; }
+      case 'tilt': ev.push(['t', ds, e.g.map(r4)]); break;
+      case 'text': { const d = { ...e.d, pig: e.d.pig.map(r4) }; ev.push(['x', ds, d]); break; }
+      case 'seal': ev.push(['s', ds, { ...e.d }]); break;
+    }
+  }
+  const P = studio.paper;
+  return { v: 1, paper: P.type, seed: P.seed, aspect: r4(P.aspect), W: studio.sim.W, H: studio.sim.H, end: studio.step, ev };
+}
+
+/* Rebuild a log for a lattice of width W2 (coordinates and radii rescale; steps are kept). */
+function deserializeLog(obj, W2) {
+  const k = W2 / obj.W, log = [];
+  let s = 0;
+  for (const it of obj.ev) {
+    s += it[1];
+    const v = it[2];
+    switch (it[0]) {
+      case 'k': log.push({ t: 'stroke', s, p: { pig: v, mix: it[3], dryK: it[4], tipAmt: it[5], tipConc: it[6], tipDir: TIP_DIR, seed: it[7] } }); break;
+      case 'g': log.push({ t: 'segs', s, d: unpackSegs(v, k) }); break;
+      case 'b': log.push({ t: 'blow', s, b: v ? { x: v[0] * k, y: v[1] * k, dx: v[2], dy: v[3], r: v[4] * k, s: v[5] } : null }); break;
+      case 't': log.push({ t: 'tilt', s, g: v }); break;
+      case 'x': log.push({ t: 'text', s, d: { ...v, x: Math.round(v.x * k), y: Math.round(v.y * k), cell: Math.max(4, Math.round(v.cell * k)) } }); break;
+      case 's': log.push({ t: 'seal', s, d: { ...v } }); break;
+    }
+  }
+  return log;
+}
+
+async function encodeScroll(studio) {
+  const json = JSON.stringify(serializeLog(studio));
+  return CODE_TAG + toB64u(await deflateBytes(new TextEncoder().encode(json)));
+}
+async function decodeScroll(code) {
+  const m = String(code).trim().match(/MOCHI1\.([A-Za-z0-9_-]+)/);
+  if (!m) throw new Error('不是墨池画卷码');
+  const obj = JSON.parse(new TextDecoder().decode(await deflateBytes(fromB64u(m[1]), true)));
+  if (obj.v !== 1 || !PAPERS[obj.paper] || !Array.isArray(obj.ev)) throw new Error('画卷码无法识别');
+  return obj;
+}
+/* Fonts used by inscriptions and seals must be loaded before the replay reaches them. */
+function scrollFonts(log) {
+  return Promise.all(log.map(e => e.t === 'text' ? ensureFont(FONTS[e.d.font].css, e.d.text)
+    : e.t === 'seal' ? ensureFont(SEAL_FONT, e.d.text, 900) : null).filter(Boolean));
+}
+
+/* ---------- 67 · mounting (装裱) ----------
+ * Composes the finished sheet into a mounted scroll, entirely procedurally:
+ *   立轴 hanging scroll — 天头 / 地头 in figured silk (绫), a lighter 圈档 frame, two 惊燕 strips
+ *        hanging free from the top rod, a hanging cord, and a turned bottom rod with end knobs.
+ *   手卷 handscroll — laid on a desk and unrolled from right to left: 天杆 and ribbon with jade
+ *        clasp, 天头, 隔水, an 引首 frontispiece written in large characters, the painting, and a
+ *        拖尾 colophon dated in the sexagenary calendar, ending in the still-rolled scroll.
+ * Each mount is produced in three layers (background, mounted body, roller) so the preview can
+ * animate the scroll unrolling; the export composites them in their final positions.
+ */
+const SILKS = [
+  { id: 'yuebai', name: '月白', c: [208, 216, 212] },
+  { id: 'mihuang', name: '米黄', c: [214, 196, 156] },
+  { id: 'huqing', name: '湖青', c: [138, 164, 158] },
+  { id: 'zhehe', name: '赭褐', c: [128, 94, 70] },
+  { id: 'zangqing', name: '藏青', c: [50, 64, 84] },
+];
+const KNOBS = [
+  { id: 'zitan', name: '紫檀', c: [70, 32, 26], hi: [156, 92, 72], grain: 0.12 },
+  { id: 'baiyu', name: '白玉', c: [206, 212, 194], hi: [255, 255, 248], grain: 0, jade: true },
+  { id: 'niujiao', name: '牛角', c: [40, 28, 20], hi: [168, 118, 64], grain: 0.05 },
+];
+const ROD_WOOD = { c: [92, 58, 38], hi: [170, 122, 86] };
+
+const mixc = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+const rgba = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+const light = (c, t) => mixc(c, [255, 255, 255], t);
+const dark = (c, t) => mixc(c, [0, 0, 0], t);
+
+/* 如意云 cloud head: three lobes meeting in notched cusps over a pointed base, centred on the
+   origin and about s across. */
+function cloudPath(g, s) {
+  const P = Math.PI;
+  g.beginPath();
+  g.moveTo(0, s * 0.44);
+  g.quadraticCurveTo(-s * 0.2, s * 0.24, -s * 0.33, s * 0.1);
+  g.arc(-s * 0.25, -s * 0.06, s * 0.18, 0.62 * P, 1.62 * P);
+  g.arc(0, -s * 0.22, s * 0.19, 1.08 * P, 1.92 * P);
+  g.arc(s * 0.25, -s * 0.06, s * 0.18, 1.38 * P, 2.38 * P);
+  g.quadraticCurveTo(s * 0.2, s * 0.24, 0, s * 0.44);
+  g.closePath();
+}
+function curl(g, x, y, r, dir) {
+  g.beginPath();
+  for (let i = 0; i <= 30; i++) {
+    const t = i / 30, a = dir * (t * Math.PI * 2.2 + 0.4), rr = r * (1 - t * 0.8);
+    const px = x + Math.cos(a) * rr, py = y + Math.sin(a) * rr;
+    i ? g.lineTo(px, py) : g.moveTo(px, py);
+  }
+  g.stroke();
+}
+function cloudMotif(g, x, y, s, fill, line, lw) {
+  g.save(); g.translate(x, y);
+  cloudPath(g, s);
+  g.fillStyle = fill; g.fill();
+  g.strokeStyle = line; g.lineWidth = lw; g.stroke();
+  g.lineWidth = lw * 0.9;
+  curl(g, -s * 0.25, -s * 0.06, s * 0.1, 1);
+  curl(g, s * 0.25, -s * 0.06, s * 0.1, -1);
+  curl(g, 0, -s * 0.22, s * 0.11, 1);
+  g.beginPath();                                  // the trailing tail
+  g.moveTo(-s * 0.02, s * 0.44);
+  g.bezierCurveTo(s * 0.12, s * 0.62, s * 0.38, s * 0.5, s * 0.5, s * 0.68);
+  g.moveTo(s * 0.06, s * 0.44);
+  g.bezierCurveTo(s * 0.2, s * 0.56, s * 0.4, s * 0.44, s * 0.56, s * 0.58);
+  g.stroke();
+  g.restore();
+}
+
+/* Figured silk: a twill ground with a staggered field of cloud heads woven in a sheen tone.
+   Returned as a repeating pattern; the tile is seamless because motifs sit on its corners too. */
+function silkPattern(g, c, s) {
+  const T = Math.max(24, Math.round(86 * s));
+  const t = document.createElement('canvas'); t.width = t.height = T;
+  const x = t.getContext('2d');
+  x.fillStyle = rgba(c); x.fillRect(0, 0, T, T);
+  const step = Math.max(2, Math.round(2.6 * s));
+  x.lineWidth = Math.max(0.6, 0.8 * s);
+  for (let i = -T; i < T; i += step) {
+    x.strokeStyle = rgba(light(c, 0.5), 0.07);
+    x.beginPath(); x.moveTo(i, 0); x.lineTo(i + T, T); x.stroke();
+    x.strokeStyle = rgba(dark(c, 0.5), 0.05);
+    x.beginPath(); x.moveTo(i + step / 2, 0); x.lineTo(i + step / 2 + T, T); x.stroke();
+  }
+  const fill = rgba(light(c, 0.3), 0.3), line = rgba(light(c, 0.55), 0.4), lw = Math.max(0.8, 1.2 * s);
+  const ms = T * 0.42;
+  cloudMotif(x, T / 2, T / 2, ms, fill, line, lw);
+  for (const [cx, cy] of [[0, 0], [T, 0], [0, T], [T, T]]) cloudMotif(x, cx, cy, ms, fill, line, lw);
+  return g.createPattern(t, 'repeat');
+}
+
+/* Silk panel with a soft sheen that runs across the weave. */
+function silkRect(g, x, y, w, h, pat, c, vertical) {
+  g.fillStyle = pat; g.fillRect(x, y, w, h);
+  const gr = vertical ? g.createLinearGradient(x, y, x + w, y + h * 0.15) : g.createLinearGradient(x, y, x + w * 0.15, y + h);
+  gr.addColorStop(0, rgba(light(c, 0.6), 0.10));
+  gr.addColorStop(0.45, rgba(c, 0));
+  gr.addColorStop(0.7, rgba(light(c, 0.7), 0.08));
+  gr.addColorStop(1, rgba(dark(c, 0.4), 0.10));
+  g.fillStyle = gr; g.fillRect(x, y, w, h);
+}
+
+function paperRect(g, x, y, w, h, base, rng, s) {
+  g.fillStyle = rgba(base); g.fillRect(x, y, w, h);
+  const n = Math.round(w * h / (260 * s * s));
+  g.lineCap = 'round';
+  for (let i = 0; i < n; i++) {
+    const px = x + rng() * w, py = y + rng() * h, a = rng() * Math.PI, L = (4 + rng() * 22) * s;
+    g.strokeStyle = rng() < 0.5 ? rgba(dark(base, 0.5), 0.05) : rgba(light(base, 0.8), 0.12);
+    g.lineWidth = (0.4 + rng() * 0.7) * s;
+    g.beginPath(); g.moveTo(px, py); g.quadraticCurveTo(px + Math.cos(a + 0.5) * L * 0.5, py + Math.sin(a + 0.5) * L * 0.5, px + Math.cos(a) * L, py + Math.sin(a) * L); g.stroke();
+  }
+}
+
+/* A turned cylinder lying along x (horizontal) or y, lit from the upper left. */
+function cylinder(g, x, y, w, h, wood, horizontal, rng, grain = 0.1) {
+  const gr = horizontal ? g.createLinearGradient(0, y, 0, y + h) : g.createLinearGradient(x, 0, x + w, 0);
+  gr.addColorStop(0, rgba(dark(wood.c, 0.35)));
+  gr.addColorStop(0.22, rgba(wood.hi));
+  gr.addColorStop(0.4, rgba(wood.c));
+  gr.addColorStop(0.85, rgba(dark(wood.c, 0.4)));
+  gr.addColorStop(1, rgba(dark(wood.c, 0.6)));
+  g.fillStyle = gr; g.fillRect(x, y, w, h);
+  if (!grain) return;
+  g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+  const L = horizontal ? w : h, T = horizontal ? h : w;
+  for (let i = 0; i < T * 0.8; i++) {
+    const o = rng() * T, a = rng() * L;
+    g.strokeStyle = rgba(rng() < 0.6 ? dark(wood.c, 0.5) : wood.hi, grain * (0.4 + rng()));
+    g.lineWidth = 0.5 + rng();
+    g.beginPath();
+    if (horizontal) { g.moveTo(x + a, y + o); g.lineTo(x + a + L * (0.1 + rng() * 0.4), y + o + (rng() - 0.5) * 2); }
+    else { g.moveTo(x + o, y + a); g.lineTo(x + o + (rng() - 0.5) * 2, y + a + L * (0.1 + rng() * 0.4)); }
+    g.stroke();
+  }
+  g.restore();
+}
+
+/* Roller knob (轴头): a short turned cap with a rounded end face. `dir` is +1/-1 along the axis. */
+function knob(g, cx, cy, len, dia, horizontal, dir, k, rng) {
+  g.save();
+  g.translate(cx, cy);
+  if (!horizontal) g.rotate(Math.PI / 2);
+  if (dir < 0) g.scale(-1, 1);
+  const r = dia / 2;
+  // collar
+  cylinder(g, 0, -r * 0.82, len * 0.16, r * 1.64, { c: dark(k.c, 0.15), hi: k.hi }, true, rng, 0);
+  // body
+  g.beginPath();
+  g.moveTo(len * 0.14, -r); g.lineTo(len * 0.82, -r);
+  g.quadraticCurveTo(len, -r, len, 0); g.quadraticCurveTo(len, r, len * 0.82, r);
+  g.lineTo(len * 0.14, r); g.closePath();
+  const gr = g.createLinearGradient(0, -r, 0, r);
+  gr.addColorStop(0, rgba(dark(k.c, 0.25)));
+  gr.addColorStop(0.24, rgba(k.hi));
+  gr.addColorStop(0.45, rgba(k.c));
+  gr.addColorStop(1, rgba(dark(k.c, k.jade ? 0.25 : 0.55)));
+  g.fillStyle = gr; g.fill();
+  if (k.jade) {   // jade: a cloudy inner glow and faint veins
+    g.save(); g.clip();
+    for (let i = 0; i < 5; i++) {
+      const rg = g.createRadialGradient(len * (0.3 + rng() * 0.5), (rng() - 0.5) * r, 0, len * 0.5, 0, r * 1.2);
+      rg.addColorStop(0, 'rgba(255,255,240,.25)'); rg.addColorStop(1, 'rgba(160,180,150,0)');
+      g.fillStyle = rg; g.fillRect(0, -r, len, dia);
+    }
+    g.strokeStyle = 'rgba(150,140,100,.18)'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(len * 0.2, -r * 0.3); g.bezierCurveTo(len * 0.4, r * 0.2, len * 0.6, -r * 0.4, len * 0.9, r * 0.1); g.stroke();
+    g.restore();
+  } else if (k.grain) {
+    g.save(); g.clip();
+    for (let i = 0; i < dia * 0.6; i++) {
+      g.strokeStyle = rgba(rng() < 0.5 ? k.hi : dark(k.c, 0.5), k.grain * rng());
+      const o = (rng() - 0.5) * dia;
+      g.beginPath(); g.moveTo(len * 0.14, o); g.lineTo(len, o + (rng() - 0.5) * 3); g.stroke();
+    }
+    g.restore();
+  }
+  // specular glint
+  g.fillStyle = 'rgba(255,255,255,.28)';
+  g.beginPath(); g.ellipse(len * 0.55, -r * 0.5, len * 0.3, r * 0.1, 0, 0, Math.PI * 2); g.fill();
+  g.restore();
+}
+
+/* Chinese numerals for counts up to 9999 (二百四十一). */
+function cnNum(n) {
+  const D = '零一二三四五六七八九', U = ['', '十', '百', '千'];
+  n = Math.max(0, Math.min(9999, Math.round(n)));
+  if (n === 0) return D[0];
+  const ds = String(n).split('').map(Number), L = ds.length;
+  let out = '', zero = false;
+  ds.forEach((d, i) => {
+    const u = U[L - 1 - i];
+    if (d === 0) { zero = true; return; }
+    if (zero && out) out += D[0];
+    zero = false;
+    out += (d === 1 && u === '十' && i === 0 ? '' : D[d]) + u;
+  });
+  return out;
+}
+
+function ganzhiDate(d = new Date()) {
+  const S = '甲乙丙丁戊己庚辛壬癸', B = '子丑寅卯辰巳午未申酉戌亥';
+  const y = d.getFullYear(), M = ['正', '二', '三', '四', '五', '六', '七', '八', '九', '十', '冬', '腊'];
+  return `${S[(y - 4) % 10]}${B[(y - 4) % 12]}${M[d.getMonth()]}月`;
+}
+
+function sealImage(text, style, shape, seed, px) {
+  const c = document.createElement('canvas');
+  drawSealPreview(c, carveSeal(text, style, shape, seed), '#b3352a');
+  const o = document.createElement('canvas');
+  o.width = o.height = Math.max(8, Math.round(px));
+  const g = o.getContext('2d'); g.globalAlpha = 0.9; g.drawImage(c, 0, 0, o.width, o.height);
+  return o;
+}
+
+/* Text written in ink on paper: a faint bleed halo under crisp strokes. */
+function inkText(g, ch, x, y, size, font) {
+  g.font = `${size}px ${font}`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.save();
+  g.shadowColor = 'rgba(20,16,14,.35)'; g.shadowBlur = size * 0.04;
+  g.fillStyle = 'rgba(24,20,18,.92)'; g.fillText(ch, x, y);
+  g.restore();
+}
+
+/*
+ * opts: { format: 'li'|'juan', silk, knob, title, font, seal: {text, style, shape}, paperBase,
+ *         paperLabel, strokes }
+ * returns { w, h, bg, body, roller, roll: {from, to, axis}, final(canvas) }
+ */
+function mountScroll(paint, opts) {
+  const silk = SILKS.find(s => s.id === opts.silk) || SILKS[0];
+  const kb = KNOBS.find(k => k.id === opts.knob) || KNOBS[0];
+  return opts.format === 'juan' ? mountHandscroll(paint, opts, silk, kb) : mountHanging(paint, opts, silk, kb);
+}
+
+function layerCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+
+function mountHanging(paint, opts, silk, kb) {
+  const P = paint.width, Ph = paint.height, s = P / 900, rng = mulberry32(opts.seed || 7);
+  const m1 = Math.round(P * 0.04), sb = Math.round(P * 0.075);
+  const B = P + 2 * (m1 + sb);
+  const th = Math.round(B * 0.62), dh = Math.round(B * 0.34);
+  const bodyH = th + Ph + 2 * m1 + dh;
+  const dr = Math.round(B * 0.05), kl = Math.round(B * 0.07), kd = Math.round(dr * 1.4);
+  const padX = Math.round(B * 0.16) + kl, top = Math.round(B * 0.3), bottom = Math.round(B * 0.14);
+  const W = B + 2 * padX, H = top + bodyH + dr + bottom;
+  const x0 = padX, y0 = top;
+
+  // wall
+  const bg = layerCanvas(W, H), b = bg.getContext('2d');
+  const wall = [233, 228, 218];
+  const wg = b.createRadialGradient(W * 0.45, H * 0.18, 0, W * 0.5, H * 0.45, Math.max(W, H) * 0.9);
+  wg.addColorStop(0, rgba(light(wall, 0.35))); wg.addColorStop(1, rgba(dark(wall, 0.2)));
+  b.fillStyle = wg; b.fillRect(0, 0, W, H);
+  for (let i = 0; i < W * H / 900; i++) { b.fillStyle = rgba(rng() < 0.5 ? [255, 255, 255] : [120, 110, 96], 0.05 * rng()); b.fillRect(rng() * W, rng() * H, 2 * s, 2 * s); }
+  // nail and cord
+  const nailY = Math.round(top * 0.3), cordW = Math.max(1.5, B * 0.0035);
+  const ex1 = x0 + B * 0.27, ex2 = x0 + B * 0.73, ey = y0 - Math.round(B * 0.012);
+  b.strokeStyle = 'rgba(70,52,36,.95)'; b.lineWidth = cordW; b.lineCap = 'round';
+  for (const ex of [ex1, ex2]) { b.beginPath(); b.moveTo(ex, ey); b.quadraticCurveTo((ex + W / 2) / 2, (ey + nailY) / 2 + B * 0.01, W / 2, nailY); b.stroke(); }
+  b.strokeStyle = 'rgba(160,130,90,.5)'; b.lineWidth = cordW * 0.35; b.setLineDash([cordW * 1.2, cordW * 1.6]);
+  for (const ex of [ex1, ex2]) { b.beginPath(); b.moveTo(ex, ey); b.quadraticCurveTo((ex + W / 2) / 2, (ey + nailY) / 2 + B * 0.01, W / 2, nailY); b.stroke(); }
+  b.setLineDash([]);
+  const ng = b.createRadialGradient(W / 2 - cordW, nailY - cordW, 0, W / 2, nailY, cordW * 3);
+  ng.addColorStop(0, '#d8d2c4'); ng.addColorStop(1, '#4a4236');
+  b.fillStyle = ng; b.beginPath(); b.arc(W / 2, nailY, cordW * 2.6, 0, Math.PI * 2); b.fill();
+
+  // mounted body (transparent around)
+  const body = layerCanvas(W, H), g = body.getContext('2d');
+  const pat = silkPattern(g, silk.c, s), inner = light(silk.c, 0.3), patIn = silkPattern(g, inner, s * 0.8);
+  silkRect(g, x0, y0, B, bodyH, pat, silk.c, true);
+  // 圈档 frame and the painting
+  const fx = x0 + sb, fy = y0 + th, fw = P + 2 * m1, fh = Ph + 2 * m1;
+  silkRect(g, fx, fy, fw, fh, patIn, inner, true);
+  g.strokeStyle = rgba(dark(silk.c, 0.4), 0.35); g.lineWidth = Math.max(1, s);
+  g.strokeRect(fx + 0.5, fy + 0.5, fw - 1, fh - 1);
+  g.drawImage(paint, fx + m1, fy + m1);
+  g.strokeStyle = 'rgba(40,30,20,.28)'; g.strokeRect(fx + m1 + 0.5, fy + m1 + 0.5, P - 1, Ph - 1);
+  // paper-thickness edge light along the body
+  g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(x0, y0, Math.max(1, s), bodyH);
+  g.fillStyle = 'rgba(0,0,0,.12)'; g.fillRect(x0 + B - Math.max(1, s), y0, Math.max(1, s), bodyH);
+  // 惊燕: two strips hanging free from the top rod
+  const je = Math.round(B * 0.024), jl = Math.round(th * 0.94);
+  for (const jx of [x0 + B * 0.36 - je / 2, x0 + B * 0.64 - je / 2]) {
+    g.save();
+    g.shadowColor = 'rgba(30,24,18,.35)'; g.shadowBlur = 5 * s; g.shadowOffsetX = 1.5 * s; g.shadowOffsetY = 2 * s;
+    g.fillStyle = patIn; g.fillRect(jx, y0, je, jl);
+    g.restore();
+    g.strokeStyle = rgba(dark(inner, 0.35), 0.4); g.lineWidth = Math.max(1, s * 0.8);
+    g.beginPath(); g.moveTo(jx + je * 0.18, y0); g.lineTo(jx + je * 0.18, y0 + jl); g.moveTo(jx + je * 0.82, y0); g.lineTo(jx + je * 0.82, y0 + jl); g.stroke();
+  }
+  // top rod (天杆): flat half-round strip
+  const tr = Math.round(B * 0.022);
+  cylinder(g, x0 - Math.round(B * 0.004), y0 - Math.round(tr * 0.55), B + Math.round(B * 0.008), tr, ROD_WOOD, true, rng, 0.08);
+  g.fillStyle = '#c8b58c';
+  for (const ex of [ex1, ex2]) { g.beginPath(); g.arc(ex, ey, cordW * 1.6, 0, Math.PI * 2); g.fill(); }
+
+  // roller (地杆 with 轴头) on its own layer, centred on a horizontal line at y = dr
+  const roller = layerCanvas(W, dr * 2 + kd), r = roller.getContext('2d');
+  const rc = Math.round(roller.height / 2);
+  r.save(); r.shadowColor = 'rgba(30,22,16,.35)'; r.shadowBlur = 8 * s; r.shadowOffsetY = 4 * s;
+  cylinder(r, x0, rc - dr / 2, B, dr, ROD_WOOD, true, rng, 0.1);
+  r.restore();
+  cylinder(r, x0, rc - dr / 2, B, dr, ROD_WOOD, true, rng, 0.1);
+  knob(r, x0, rc, kl, kd, true, -1, kb, rng);
+  knob(r, x0 + B, rc, kl, kd, true, 1, kb, rng);
+
+  return finishLayers({ w: W, h: H, bg, body, roller, axis: 'y', from: y0 + tr, to: y0 + bodyH, rollerOff: rc, shadow: [B * 0.012, B * 0.02, B * 0.03] });
+}
+
+function mountHandscroll(paint, opts, silk, kb) {
+  const P = paint.width, Ph = paint.height, s = Ph / 600, rng = mulberry32(opts.seed || 11);
+  const eb = Math.round(Ph * 0.045), Hb = Ph + 2 * eb;
+  const L1 = Math.round(Ph * 0.42), gw = Math.round(Ph * 0.07), L2 = Math.round(Ph * 1.05), L3 = Math.round(Ph * 0.85);
+  const Lb = L1 + gw + L2 + gw + P + gw + L3;
+  const rd = Math.round(Ph * 0.17), kl = Math.round(Ph * 0.07), kd = Math.round(rd * 0.62), ts = Math.round(Ph * 0.035);
+  const padL = Math.round(Ph * 0.16), padR = Math.round(Ph * 0.75), padY = Math.round(Ph * 0.2) + kl;
+  const W = padL + rd + Lb + ts + padR, H = padY * 2 + Hb;
+  const xL = padL + rd, xR = xL + Lb, y0 = padY;        // body spans [xL, xR]; the right end is the start
+
+  // desk: dark lacquered wood
+  const bg = layerCanvas(W, H), b = bg.getContext('2d');
+  const desk = [58, 38, 28];
+  const dg = b.createLinearGradient(0, 0, 0, H);
+  dg.addColorStop(0, rgba(light(desk, 0.06))); dg.addColorStop(1, rgba(dark(desk, 0.3)));
+  b.fillStyle = dg; b.fillRect(0, 0, W, H);
+  for (let i = 0; i < H * 0.7; i++) {
+    const y = rng() * H, x = rng() * W;
+    b.strokeStyle = rgba(rng() < 0.5 ? [20, 12, 8] : [110, 76, 52], 0.12 * rng());
+    b.lineWidth = 0.6 + rng() * 1.6 * s;
+    b.beginPath(); b.moveTo(x, y); b.bezierCurveTo(x + W * 0.1, y + (rng() - 0.5) * 6 * s, x + W * 0.2, y + (rng() - 0.5) * 6 * s, x + W * (0.3 + rng() * 0.4), y + (rng() - 0.5) * 4 * s); b.stroke();
+  }
+  const lamp = b.createRadialGradient(W * 0.55, H * 0.35, 0, W * 0.55, H * 0.4, W * 0.6);
+  lamp.addColorStop(0, 'rgba(255,220,170,.14)'); lamp.addColorStop(1, 'rgba(0,0,0,.28)');
+  b.fillStyle = lamp; b.fillRect(0, 0, W, H);
+
+  const body = layerCanvas(W, H), g = body.getContext('2d');
+  const pat = silkPattern(g, silk.c, s), inner = light(silk.c, 0.3), patIn = silkPattern(g, inner, s * 0.8);
+  const paper = opts.paperBase && opts.paperBase[0] > 200 && opts.paperBase[1] > 180 ? opts.paperBase : [240, 233, 218];
+  silkRect(g, xL, y0, Lb, Hb, pat, silk.c, false);
+  let x = xR;
+  const section = (len, fn) => { x -= len; fn(x, len); };
+  section(L1, () => {});                                                // 天头: the silk itself
+  section(gw, (sx, l) => silkRect(g, sx, y0 + eb, l, Ph, patIn, inner, false));     // 隔水
+  section(L2, (sx, l) => {                                               // 引首
+    paperRect(g, sx, y0 + eb, l, Ph, paper, rng, s);
+    const t = [...(opts.title || '墨池清韵')].slice(0, 6), n = t.length;
+    const fs = Math.min(Ph * 0.44, l * 0.82 / n);
+    const fam = (FONTS[opts.font] || FONTS.xing).css;
+    t.forEach((ch, i) => inkText(g, ch, sx + l - l * 0.09 - fs * (i + 0.5) * (l * 0.82 / n / fs), y0 + eb + Ph * 0.47, fs, fam));
+    const si = sealImage(opts.seal.text, opts.seal.style, opts.seal.shape, 5, Ph * 0.11);
+    g.save(); g.globalCompositeOperation = 'multiply'; g.drawImage(si, sx + l * 0.06, y0 + eb + Ph * 0.8 - si.height); g.restore();
+  });
+  section(gw, (sx, l) => silkRect(g, sx, y0 + eb, l, Ph, patIn, inner, false));
+  section(P, sx => {                                                     // 画心
+    g.drawImage(paint, sx, y0 + eb);
+    g.strokeStyle = 'rgba(40,30,20,.3)'; g.lineWidth = Math.max(1, s); g.strokeRect(sx + 0.5, y0 + eb + 0.5, P - 1, Ph - 1);
+  });
+  section(gw, (sx, l) => silkRect(g, sx, y0 + eb, l, Ph, patIn, inner, false));
+  section(L3, (sx, l) => {                                               // 拖尾 colophon
+    paperRect(g, sx, y0 + eb, l, Ph, paper, rng, s);
+    const fs = Ph * 0.06, fam = (FONTS[opts.font] || FONTS.xing).css;
+    const cols = [
+      `${opts.title || '墨池清韵'}`,
+      `${opts.paperLabel || '宣纸'}上作凡${cnNum(opts.strokes || 1)}笔`,
+      `${ganzhiDate()}记于墨池`,
+    ];
+    cols.forEach((col, ci) => {
+      const cx = sx + l * 0.78 - ci * fs * 1.7;
+      [...col].forEach((ch, i) => inkText(g, ch, cx, y0 + eb + Ph * 0.12 + i * fs * 1.08, fs, fam));
+    });
+    const si = sealImage(opts.seal.text, opts.seal.style, opts.seal.shape, 9, Ph * 0.09);
+    g.save(); g.globalCompositeOperation = 'multiply';
+    g.drawImage(si, sx + l * 0.78 - 2 * fs * 1.7 - si.width / 2, y0 + eb + Ph * 0.12 + ([...cols[2]].length + 0.6) * fs * 1.08); g.restore();
+  });
+  // seams between panels
+  g.fillStyle = 'rgba(0,0,0,.08)';
+  let sx2 = xR; for (const l of [L1, gw, L2, gw, P, gw]) { sx2 -= l; g.fillRect(sx2, y0 + eb, Math.max(1, s), Ph); }
+  // 天杆 at the right end, with ribbon and jade clasp lying on the desk
+  cylinder(g, xR, y0 - Math.round(eb * 0.2), ts, Hb + Math.round(eb * 0.4), ROD_WOOD, false, rng, 0.08);
+  const ry = y0 + Hb * 0.5, rw = Math.max(4, Ph * 0.034);
+  g.save();
+  g.shadowColor = 'rgba(0,0,0,.4)'; g.shadowBlur = 6 * s; g.shadowOffsetY = 3 * s;
+  g.strokeStyle = rgba(dark(silk.c, 0.2)); g.lineWidth = rw; g.lineCap = 'round';
+  const rx0 = xR + ts, rx1 = xR + ts + padR * 0.62;
+  g.beginPath(); g.moveTo(rx0, ry);
+  g.bezierCurveTo(rx0 + padR * 0.25, ry - Ph * 0.12, rx0 + padR * 0.2, ry + Ph * 0.28, rx1, ry + Ph * 0.22);
+  g.stroke();
+  g.strokeStyle = rgba(light(silk.c, 0.25), 0.5); g.lineWidth = rw * 0.3;
+  g.beginPath(); g.moveTo(rx0, ry - rw * 0.2);
+  g.bezierCurveTo(rx0 + padR * 0.25, ry - Ph * 0.12 - rw * 0.2, rx0 + padR * 0.2, ry + Ph * 0.28 - rw * 0.2, rx1, ry + Ph * 0.22 - rw * 0.2);
+  g.stroke();
+  // jade clasp (玉别子)
+  const jx = rx1 + Ph * 0.04, jy = ry + Ph * 0.22, jr = Ph * 0.045;
+  const jg = g.createLinearGradient(jx - jr, jy - jr, jx + jr, jy + jr);
+  jg.addColorStop(0, '#eef2e2'); jg.addColorStop(0.5, '#bccab0'); jg.addColorStop(1, '#8a9a80');
+  g.fillStyle = jg;
+  g.beginPath(); g.ellipse(jx, jy, jr * 1.25, jr * 0.62, -0.35, 0, Math.PI * 2); g.fill();
+  g.restore();
+  g.strokeStyle = 'rgba(90,110,80,.35)'; g.lineWidth = Math.max(1, s);
+  g.beginPath(); g.ellipse(jx, jy, jr * 0.6, jr * 0.24, -0.35, 0, Math.PI * 2); g.stroke();
+
+  // the still-rolled end on its own layer: a vertical cylinder centred on x = rd/2 + kl
+  const roller = layerCanvas(rd + 2 * kl, H), r = roller.getContext('2d');
+  const rc = Math.round(roller.width / 2);
+  r.save(); r.shadowColor = 'rgba(0,0,0,.45)'; r.shadowBlur = 12 * s; r.shadowOffsetX = 5 * s; r.shadowOffsetY = 6 * s;
+  cylinder(r, rc - rd / 2, y0, rd, Hb, { c: dark(paper, 0.12), hi: light(paper, 0.4) }, false, rng, 0);
+  r.restore();
+  cylinder(r, rc - rd / 2, y0, rd, Hb, { c: dark(paper, 0.12), hi: light(paper, 0.4) }, false, rng, 0);
+  // silk edge bands and layer lines at both ends of the roll
+  for (const yy of [y0, y0 + Hb - eb]) {
+    r.save(); r.globalAlpha = 0.85; cylinder(r, rc - rd / 2, yy, rd, eb, { c: silk.c, hi: light(silk.c, 0.4) }, false, rng, 0); r.restore();
+  }
+  r.strokeStyle = 'rgba(60,45,30,.25)'; r.lineWidth = 1;
+  for (let i = 1; i < 7; i++) { const yy = y0 + eb + 1 + i * 0.6 * s; r.beginPath(); r.moveTo(rc - rd / 2, yy); r.lineTo(rc + rd / 2, yy); r.stroke(); }
+  knob(r, rc, y0, kl, kd, false, -1, kb, rng);
+  knob(r, rc, y0 + Hb, kl, kd, false, 1, kb, rng);
+
+  return finishLayers({ w: W, h: H, bg, body, roller, axis: 'x', from: xR, to: xL, rollerOff: rc, shadow: [Ph * 0.01, Ph * 0.018, Ph * 0.03] });
+}
+
+/* Composite the three layers with the roller at position `t` (0 = rolled up, 1 = fully open). */
+function finishLayers(m) {
+  m.compose = (g, t, k = 1) => {
+    const pos = m.from + (m.to - m.from) * t;
+    g.drawImage(m.bg, 0, 0, m.w * k, m.h * k);
+    g.save();
+    g.beginPath();
+    if (m.axis === 'y') g.rect(0, 0, m.w * k, pos * k);
+    else g.rect(pos * k, 0, (m.w - pos) * k, m.h * k);
+    g.clip();
+    g.shadowColor = 'rgba(30,22,14,.38)'; g.shadowOffsetX = m.shadow[0] * k; g.shadowOffsetY = m.shadow[1] * k; g.shadowBlur = m.shadow[2] * k;
+    g.drawImage(m.body, 0, 0, m.w * k, m.h * k);
+    g.restore();
+    if (m.axis === 'y') g.drawImage(m.roller, 0, (pos - m.rollerOff) * k, m.roller.width * k, m.roller.height * k);
+    else g.drawImage(m.roller, (pos - m.rollerOff) * k, 0, m.roller.width * k, m.roller.height * k);
+  };
+  m.final = () => { const c = layerCanvas(m.w, m.h); m.compose(c.getContext('2d'), 1); return c; };
+  return m;
 }
 
 /* ---------- 70 · interface ---------- */
@@ -1865,16 +2522,16 @@ class UI {
     sh.style.width = Math.floor(w) + 'px'; sh.style.height = Math.floor(h) + 'px';
     this.s.dirty = true;
   }
-  newSheet(type = this.paperType, seed = (Math.random() * 2 ** 31) | 0) {
+  newSheet(type = this.paperType, seed = (Math.random() * 2 ** 31) | 0, aspect = 0, lat = null) {
     this.paperType = type;
     const sh = $('sheet');
     sh.style.width = sh.style.height = '';
     this.s.paper = null;
-    const a = this.pickAspect(), b = this.deskBox();
+    const a = aspect || this.pickAspect(), b = this.deskBox();
     let w = b.w, h = w / a;
     if (h > b.h) { h = b.h; w = h * a; }
     sh.style.width = Math.floor(w) + 'px'; sh.style.height = Math.floor(h) + 'px';
-    this.s.newSheet(type, seed, Math.floor(w), Math.floor(h), this.budget);
+    this.s.newSheet(type, seed, Math.floor(w), Math.floor(h), this.budget, lat);
     this.s.paper.aspect = Math.floor(w) / Math.floor(h);
     this.refresh();
   }
@@ -1978,7 +2635,8 @@ class UI {
 
     const held = new Set();
     window.addEventListener('keydown', e => {
-      if (e.target.closest && e.target.closest('input')) return;
+      if (e.target.closest && e.target.closest('input, textarea')) return;
+      if (document.body.classList.contains('modal-open')) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); $('bUndo').click(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const k = e.key;
@@ -2003,6 +2661,263 @@ class UI {
     let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => this.layout(), 60); });
   }
   setLoad(v) { $('loadFill').style.height = Math.round(clamp(v, 0, 1) * 100) + '%'; }
+}
+
+/* ---------- 75 · mounting room, gallery and scroll codes ----------
+ * 装裱阁: preview the sheet mounted as a hanging scroll or handscroll, with an unrolling
+ *        animation, and save the mounted image.
+ * 画廊:   a shared wall (artifact db). Each entry stores a thumbnail plus the painting's
+ *        compressed event log, so opening one re-grows the painting on the viewer's own sheet.
+ * 画卷码: the same compressed log as text, for anywhere the gallery is not available.
+ */
+class Hall {
+  constructor(studio, ui) {
+    this.s = studio; this.ui = ui;
+    this.mountOpt = { format: 'li', silk: 'yuebai', knob: 'zitan', title: '', font: 'xing' };
+    this.db = null; this.user = null; this.me = null; this.items = []; this.names = {};
+    this.armed = null;
+    if (window.claude && window.claude.use) {
+      window.claude.use('db').then(db => { this.db = db; this.renderGallery(); if (this.wantGallery) this.subscribe(); }).catch(() => {});
+      window.claude.use('user').then(async u => { this.user = u; if (u) { this.me = await u.id().catch(() => null); this.canEdit = await u.canEdit().catch(() => false); this.renderGallery(); } }).catch(() => {});
+    }
+    this.bind();
+  }
+  open(id) { $(id).hidden = false; document.body.classList.add('modal-open'); }
+  close(id) { $(id).hidden = true; if (!document.querySelector('.modal:not([hidden])')) document.body.classList.remove('modal-open'); if (id === 'mountDlg') cancelAnimationFrame(this.raf); }
+  isOpen() { return !!document.querySelector('.modal:not([hidden])'); }
+
+  bind() {
+    $('bMount').onclick = () => this.openMount();
+    $('bHall').onclick = () => this.openGallery();
+    document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => this.close(b.dataset.close); });
+    document.querySelectorAll('.modal').forEach(m => m.addEventListener('pointerdown', e => { if (e.target === m) this.close(m.id); }));
+    window.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.modal:not([hidden])').forEach(m => this.close(m.id)); });
+
+    // mounting controls
+    $('mFormat').innerHTML = `<button data-v="li">立轴</button><button data-v="juan">手卷</button>`;
+    $('mSilk').innerHTML = SILKS.map(s => `<button data-v="${s.id}" title="${s.name}绫"><i style="background:rgb(${s.c.join(',')})"></i>${s.name}</button>`).join('');
+    $('mKnob').innerHTML = KNOBS.map(k => `<button data-v="${k.id}">${k.name}</button>`).join('');
+    const pick = (id, key) => {
+      const el = $(id);
+      el.onclick = e => { const b = e.target.closest('button'); if (!b) return; this.mountOpt[key] = b.dataset.v; this.syncMount(); this.buildMount(true); };
+    };
+    pick('mFormat', 'format'); pick('mSilk', 'silk'); pick('mKnob', 'knob');
+    let tt; $('mTitle').oninput = e => { this.mountOpt.title = e.target.value.trim(); clearTimeout(tt); tt = setTimeout(() => this.buildMount(false), 350); };
+    $('mReplay').onclick = () => this.animate();
+    $('mSave').onclick = () => this.saveMount();
+
+    // gallery and codes
+    $('gHang').onclick = () => this.hang();
+    $('gCopy').onclick = () => this.copyCode();
+    $('gOpen').onclick = () => this.openCode($('gPaste').value);
+    $('gList').onclick = e => {
+      const b = e.target.closest('button'); if (!b) return;
+      const id = b.closest('[data-id]').dataset.id;
+      if (b.dataset.act === 'open') this.openEntry(id, b);
+      if (b.dataset.act === 'del') this.removeEntry(id, b);
+    };
+  }
+
+  /* ---------------- 装裱 ---------------- */
+  openMount() {
+    if (this.s.mode !== 'live') this.s.finishReplayFast();
+    if (!this.s.log.length) { this.ui.toast('纸上还没有落墨，先画一笔再装裱'); return; }
+    const a = this.s.paper.aspect;
+    if (!this._fmtChosen) this.mountOpt.format = a > 1.15 ? 'juan' : 'li';
+    if (!this.mountOpt.title) this.mountOpt.title = this.s.textOpt.text.slice(0, 4);
+    $('mTitle').value = this.mountOpt.title;
+    this.open('mountDlg');
+    this.paint = this.s.still(2048);
+    this.syncMount();
+    this.buildMount(true);
+  }
+  syncMount() {
+    const o = this.mountOpt;
+    for (const [id, key] of [['mFormat', 'format'], ['mSilk', 'silk'], ['mKnob', 'knob']])
+      $(id).querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === o[key]));
+    $('mTitleRow').hidden = o.format !== 'juan';
+    this._fmtChosen = true;
+  }
+  async buildMount(animate) {
+    const o = this.mountOpt, s = this.s;
+    await Promise.all([ensureFont(FONTS[o.font].css, (o.title || '墨池清韵') + '上作凡笔记于墨池甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥正二三四五六七八九十冬腊月' + PAPERS[s.paper.type].label + '0123456789'), ensureFont(SEAL_FONT, s.sealOpt.text, 900)]);
+    // the mounted image is built at a working size; the painting itself keeps full resolution
+    const maxSide = 1400;
+    let paint = this.paint;
+    if (Math.max(paint.width, paint.height) > maxSide) {
+      const k = maxSide / Math.max(paint.width, paint.height), c = document.createElement('canvas');
+      c.width = Math.round(paint.width * k); c.height = Math.round(paint.height * k);
+      c.getContext('2d').drawImage(paint, 0, 0, c.width, c.height);
+      paint = c;
+    }
+    this.mount = mountScroll(paint, this.mountOptions());
+    this.fitPreview();
+    if (animate) this.animate(); else this.drawPreview(1);
+  }
+  mountOptions() {
+    const o = this.mountOpt, s = this.s;
+    return {
+      ...o, seal: { text: s.sealOpt.text, style: s.sealOpt.style, shape: s.sealOpt.shape },
+      paperBase: PAPERS[s.paper.type].base, paperLabel: PAPERS[s.paper.type].label,
+      strokes: s.log.filter(e => e.t === 'stroke').length, seed: s.paper.seed,
+    };
+  }
+  fitPreview() {
+    const m = this.mount, box = $('mStage').getBoundingClientRect(), cv = $('mCanvas');
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const k = Math.min((box.width - 16) / m.w, (box.height - 16) / m.h);
+    cv.style.width = Math.floor(m.w * k) + 'px'; cv.style.height = Math.floor(m.h * k) + 'px';
+    cv.width = Math.round(m.w * k * dpr); cv.height = Math.round(m.h * k * dpr);
+    this.pk = k * dpr;
+  }
+  drawPreview(t) {
+    const cv = $('mCanvas'), g = cv.getContext('2d');
+    g.clearRect(0, 0, cv.width, cv.height);
+    this.mount.compose(g, t, this.pk);
+  }
+  /* Unroll: the roller starts slowly, runs, and eases to rest. */
+  animate() {
+    cancelAnimationFrame(this.raf);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { this.drawPreview(1); return; }
+    let t0 = null; const dur = this.mountOpt.format === 'juan' ? 2600 : 2200;
+    const ease = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+    const frame = now => {
+      if (t0 === null) t0 = now;
+      const x = Math.min(1, (now - t0) / dur);
+      this.drawPreview(ease(x));
+      if (x < 1) this.raf = requestAnimationFrame(frame);
+    };
+    this.raf = requestAnimationFrame(frame);
+  }
+  saveMount() {
+    // export at full painting resolution
+    const full = mountScroll(this.paint, this.mountOptions()).final();
+    const name = `墨池-${this.mountOpt.format === 'juan' ? '手卷' : '立轴'}${this.mountOpt.title ? '-' + this.mountOpt.title : ''}.png`;
+    full.toBlob(b => b && this.ui.save(name, b, '装裱图已保存'), 'image/png');
+  }
+
+  /* ---------------- 画卷码 ---------------- */
+  async currentCode() {
+    if (this.s.mode !== 'live') this.s.finishReplayFast();
+    if (!this.s.log.length) return null;
+    return encodeScroll(this.s);
+  }
+  async copyCode() {
+    const code = await this.currentCode();
+    if (!code) { this.ui.toast('纸上还没有落墨'); return; }
+    const ta = $('gCode'); ta.hidden = false; ta.value = code; ta.select();
+    $('gCodeSize').textContent = `${(code.length / 1024).toFixed(1)} KB · 含 ${this.s.log.filter(e => e.t === 'stroke').length} 笔`;
+    try { await navigator.clipboard.writeText(code); this.ui.toast('画卷码已复制'); }
+    catch { this.ui.toast('已选中画卷码，可手动复制'); }
+  }
+  async openCode(text) {
+    try { await this.play(await decodeScroll(text), '画卷'); }
+    catch (e) { this.ui.toast(e.message || '画卷码无法识别'); }
+  }
+  /* Lay a fresh sheet of the scroll's paper and let the painting grow on it again. */
+  async play(obj, title) {
+    this.ui.emitDemoStop && this.ui.emitDemoStop();
+    if (this.s.mode !== 'live') this.s.finishReplayFast();
+    document.querySelectorAll('.modal:not([hidden])').forEach(m => this.close(m.id));
+    await scrollFonts(deserializeLog(obj, obj.W));
+    this.ui.newSheet(obj.paper, obj.seed, obj.aspect, { W: obj.W, H: obj.H });
+    $('replayLabel').textContent = '展卷';
+    $('replaybar').hidden = false;
+    this.s.playScroll(obj, () => { $('replaybar').hidden = true; this.ui.toast(`《${title}》已展开，可以接着画`); });
+  }
+
+  /* ---------------- 画廊 ---------------- */
+  openGallery() {
+    this.open('hallDlg');
+    this.wantGallery = true;
+    if (this.db) this.subscribe();
+    this.renderGallery();
+    $('gCode').hidden = true;
+  }
+  subscribe() {
+    if (this.unsub || !this.db) return;
+    this.loading = true;
+    const timer = setTimeout(() => { if (this.loading) { this.loadNote = '画廊暂时连不上，稍后再试'; this.renderGallery(); } }, 10000);
+    this.unsub = this.db.collection('gallery').orderBy('at', 'desc').limit(120).onSnapshot(async snap => {
+      if (!snap.metadata.fromCache) { this.loading = false; this.loadNote = ''; clearTimeout(timer); }
+      this.items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      await this.resolveNames();
+      this.renderGallery();
+    }, () => { this.loading = false; clearTimeout(timer); this.loadNote = '画廊暂时无法读取'; this.renderGallery(); });
+  }
+  async resolveNames() {
+    if (!this.user) return;
+    const ids = [...new Set(this.items.map(i => i.author).filter(Boolean))];
+    if (!ids.length) return;
+    try { const ps = await this.user.profiles(ids); for (const id of ids) this.names[id] = (ps[id] && ps[id].name) || ''; } catch { /* names are optional */ }
+  }
+  renderGallery() {
+    const L = $('gList'), note = $('gNote');
+    if (!L) return;
+    $('gHangRow').hidden = !this.db;
+    if (!this.db) {
+      note.textContent = '画廊需要在 claude.ai 中打开本页并登录后使用；画卷码随处可用。';
+      L.innerHTML = '';
+      return;
+    }
+    note.textContent = this.loadNote || (this.loading && !this.items.length ? '正在取画…' : this.items.length ? `壁上 ${this.items.length} 幅，点「展卷」在你的纸上重演` : '壁上还空着，挂上第一幅吧');
+    L.innerHTML = this.items.map(it => {
+      const mine = it.author && it.author === this.me;
+      const who = (it.author && this.names[it.author]) || (mine ? '我' : '佚名');
+      const thumb = typeof it.thumb === 'string' && it.thumb.startsWith('data:image/') ? it.thumb : '';
+      const when = it.at ? new Date(it.at).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' }) : '';
+      return `<li data-id="${esc(it.id)}"><figure>${thumb ? `<img src="${esc(thumb)}" alt="${esc(it.title || '无题')}" loading="lazy">` : '<div class="nothumb"></div>'}
+        <figcaption><b>${esc(it.title || '无题')}</b><span>${esc(who)} · ${esc((PAPERS[it.paper] || {}).label || '')} · ${esc(String(it.strokes || 0))} 笔 · ${esc(when)}</span></figcaption></figure>
+        <div class="row"><button class="act act-strong" data-act="open">展卷</button>${mine || this.canEdit ? '<button class="act" data-act="del">取下</button>' : ''}</div></li>`;
+    }).join('');
+  }
+  thumb() {
+    const st = this.s.still(1024), w = 360, h = Math.round(w * st.height / st.width);
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(st, 0, 0, w, h);
+    return c.toDataURL('image/jpeg', 0.82);
+  }
+  async hang() {
+    if (!this.db) return;
+    const code = await this.currentCode();
+    if (!code) { this.ui.toast('纸上还没有落墨'); return; }
+    if (code.length > 230000) { this.ui.toast('这幅画笔数太多，超出画廊单幅上限，可改用画卷码分享'); return; }
+    const title = ($('gTitle').value.trim() || this.s.textOpt.text.slice(0, 6) || '无题').slice(0, 24);
+    const btn = $('gHang'); btn.disabled = true; btn.textContent = '正在挂画…';
+    try {
+      const ref = this.db.collection('gallery').doc();
+      await this.db.doc('scrolls/' + ref.id).set({ code });
+      await ref.set({
+        title, author: this.me || null, paper: this.s.paper.type, thumb: this.thumb(), at: Date.now(),
+        strokes: this.s.log.filter(e => e.t === 'stroke').length, size: code.length,
+      });
+      $('gTitle').value = '';
+      this.ui.toast(`《${title}》已挂上画廊`);
+    } catch (e) {
+      this.ui.toast(e && e.code === 'quota_exceeded' ? '画廊已满，需先取下几幅' : e && e.code === 'not_granted' ? '没有挂画权限' : '挂画失败，请稍后再试');
+    } finally { btn.disabled = false; btn.textContent = '挂上画廊'; }
+  }
+  async openEntry(id, btn) {
+    if (this.s.log.length && this.armed !== id) {
+      this.armed = id; btn.textContent = '再点替换当前画';
+      setTimeout(() => { if (this.armed === id) { this.armed = null; btn.textContent = '展卷'; } }, 3500);
+      return;
+    }
+    this.armed = null;
+    const it = this.items.find(i => i.id === id);
+    btn.disabled = true; btn.textContent = '取画中…';
+    try {
+      const doc = await this.db.doc('scrolls/' + id).get();
+      if (!doc.exists) throw new Error('这幅画的画卷已不在');
+      await this.play(await decodeScroll(doc.data().code), (it && it.title) || '无题');
+    } catch (e) { this.ui.toast(e.message || '展卷失败'); btn.disabled = false; btn.textContent = '展卷'; }
+  }
+  async removeEntry(id, btn) {
+    if (btn.dataset.armed !== '1') { btn.dataset.armed = '1'; btn.textContent = '确认取下'; return; }
+    btn.disabled = true;
+    try { await this.db.doc('gallery/' + id).delete(); await this.db.doc('scrolls/' + id).delete(); this.ui.toast('已取下'); }
+    catch { btn.disabled = false; this.ui.toast('取下失败'); }
+  }
 }
 
 /* ---------- 80 · opening piece: 墨梅 ----------
@@ -2191,9 +3106,10 @@ class Demo {
     return;
   }
   demo = new Demo(studio, ui);
+  const hall = new Hall(studio, ui);
   ui.emitDemoStop = () => demo.stop();
   studio.on('interrupt', () => demo.stop());
-  window.inkStudio = { studio, ui, demo };
+  window.inkStudio = { studio, ui, demo, hall };
 
   // brand mark: the app's own seal, carved by the same routine the seal tool uses
   ensureFont(SEAL_FONT, '墨池', 900).then(() => drawSealPreview(document.getElementById('logo'), carveSeal('墨池', 'bai', 'square', 3)));
@@ -2203,7 +3119,10 @@ class Demo {
   const step = now => { demo.tick(now); studio.tick(now); };
   if (q.get('manual')) window.inkStep = step;           // test harness drives frames itself
   else { const frame = now => { step(now); requestAnimationFrame(frame); }; requestAnimationFrame(frame); }
-  if (q.get('demo') !== '0') demo.start();
+  // a scroll code in the address (standalone page) opens that painting instead of the demo
+  const code = decodeURIComponent(location.hash.slice(1));
+  if (code.startsWith(CODE_TAG)) hall.openCode(code);
+  else if (q.get('demo') !== '0') demo.start();
 })();
 
 </script>

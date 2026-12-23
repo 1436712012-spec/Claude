@@ -19,6 +19,8 @@
       <button id="bReplay" class="act" title="从第一笔开始重演整幅画 (R)">回放</button>
       <button id="bSave" class="act" title="保存为 PNG">存图</button>
       <button id="bVideo" class="act" title="回放并录制延时视频">录像</button>
+      <button id="bMount" class="act" title="装裱成立轴或手卷">装裱</button>
+      <button id="bHall" class="act" title="画廊与画卷码：分享整幅画的生长过程">画廊</button>
       <button id="bNew" class="act act-strong" title="换一张新纸 (N)">新纸</button>
       <button id="bHelp" class="act act-round" aria-label="快捷键与说明" title="快捷键与说明">?</button>
     </div>
@@ -77,6 +79,37 @@
     </div>
     <div class="status" id="status"><span id="wetOut">纸面已干</span><span id="stepOut"></span></div>
   </footer>
+</div>
+<div class="modal" id="mountDlg" hidden role="dialog" aria-modal="true" aria-labelledby="mHead">
+  <div class="modal-card mount">
+    <div class="mstage" id="mStage"><canvas id="mCanvas" aria-label="装裱预览"></canvas></div>
+    <aside class="mside">
+      <h2 id="mHead">装裱阁</h2>
+      <p class="fine">绫纹、惊燕、轴头皆按程序织造车旋；保存时画心保持原分辨率。</p>
+      <label>形制<div class="seg" id="mFormat"></div></label>
+      <label>绫色<div class="seg swatches" id="mSilk"></div></label>
+      <label>轴头<div class="seg" id="mKnob"></div></label>
+      <label id="mTitleRow" for="mTitle">引首题名<input type="text" id="mTitle" maxlength="6" placeholder="墨池清韵"></label>
+      <div class="row"><button class="act" id="mReplay">重新展卷</button><button class="act act-strong" id="mSave">保存装裱图</button></div>
+      <button class="act close" data-close="mountDlg" aria-label="关闭">关闭</button>
+    </aside>
+  </div>
+</div>
+<div class="modal" id="hallDlg" hidden role="dialog" aria-modal="true" aria-labelledby="gHead">
+  <div class="modal-card hall">
+    <header><h2 id="gHead">墨池画廊</h2><button class="act" data-close="hallDlg">关闭</button></header>
+    <p class="fine">挂上墙的不是图片，而是一幅画的全部笔迹：别人展卷时，同一套流体在他的纸上从第一笔重新生长。</p>
+    <div class="row hangrow" id="gHangRow" hidden><input type="text" id="gTitle" maxlength="24" placeholder="题名（可留空）"><button class="act act-strong" id="gHang">挂上画廊</button></div>
+    <p class="gnote" id="gNote"></p>
+    <ul class="glist" id="gList"></ul>
+    <section class="codes">
+      <h3>画卷码</h3>
+      <p class="fine">把当前画作压成一段文字，贴给任何人；对方粘贴后即可展卷重演。</p>
+      <div class="row"><button class="act" id="gCopy">生成并复制画卷码</button><span class="fine" id="gCodeSize"></span></div>
+      <textarea id="gCode" readonly hidden rows="3" aria-label="当前画作的画卷码"></textarea>
+      <div class="row"><input type="text" id="gPaste" placeholder="粘贴画卷码 MOCHI1.…" aria-label="粘贴画卷码"><button class="act act-strong" id="gOpen">展卷</button></div>
+    </section>
+  </div>
 </div>
 <script>
 /*{{JS}}*/
