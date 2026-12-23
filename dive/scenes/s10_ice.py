@@ -1,0 +1,23 @@
+"""10 Inside the pupil it is cold. A throat of blue ice, and a watch that froze while it was still being held."""
+from props import *
+
+
+def build(k):
+    rng = np.random.default_rng(10); Y = 9.2
+    ice = M("ice"); w = ice.n("NewGeometry", "Position"); v = ice.noise(.42, 4, .5, w, .4); ln = ice.math("ABSOLUTE", ice.math("SUBTRACT", ice.noise(.62, 5, .5, w, 1.2), .5)); crack = ice.mul(ice.ss(ln, .008, .0), ice.ss(ice.noise(.8, 3, .5, w), .50, .62)); bub = ice.mul(ice.ss(ice.voro(46, w), .11, .05), ice.ss(ice.noise(1.6, 3, .5, w), .52, .66)); c = ice.ramp(v, [(.28, (.002, .022, .085)), (.46, (.006, .105, .25)), (.60, (.05, .36, .54)), (.76, (.42, .82, .92))]); deep = ice.ss(v, .34, .74); y = ice.sep(w)[1]; far = ice.ss(y, 1.5, 8.); e = ice.mix(ice.mul(crack, .7), c, (.60, .92, 1.)); ice = ice.done(ice.n("AddShader", 0, None, i0=ice.emit(e, ice.add(ice.mul(ice.add(deep, .10), ice.add(.28, ice.mul(far, .55))), ice.mul(crack, .30))), i1=ice.bsdf(ice.mix(ice.mul(bub, .6), c, (.7, .92, 1.)), ice.add(.035, ice.mul(ice.noise(3, 4, .5, w), .10)), 0., ice.bump(ice.noise(1.6, 3, .45, w, .2), .55, .16), Subsurface_Weight=.4, Subsurface_Radius=(.05, .20, .35), Coat_Weight=.8, Coat_Roughness=.02)))
+    from mathutils import noise as nz
+    n, m = 260, 330; A = np.linspace(0, 2 * pi, n, endpoint=False); Yy = np.linspace(-.6, Y + .5, m); P = []
+    for y_ in Yy:
+        cx = .55 * math.sin(y_ * .55) * min(1, y_ / 3 if y_ > 0 else 0) * (1 if y_ < 6 else max(0, (Y - y_) / 3.2)); r0 = 1.75 - .35 * math.sin(y_ * .8) - .55 * max(0, (y_ - 6.5) / 2.7)
+        for a in A:
+            d = (math.cos(a) * 1.5, y_ * .85, math.sin(a) * 1.5); f = nz.fractal(d, 1.0, 2.1, 5) ; sc = abs(nz.noise((d[0] * 2.3, d[1] * 2.3, d[2] * 2.3))); r = r0 * (1 + .30 * f) - .32 * sc; q = r if math.sin(a) > -.55 else min(r, .98 / max(-math.sin(a), .01) + .1 * f); P.append((cx + q * math.cos(a), y_, 1.25 + q * math.sin(a)))
+    i = np.arange(n * m).reshape(m, n); j = np.roll(i, -1, 1); bigmesh("throat", P, np.stack([i[:-1], j[:-1], j[1:], i[1:]], -1).reshape(-1, 4), ice)
+    ic = M("icicle"); ic = ic.done(ic.bsdf((.72, .93, 1.), .03, 0., ic.bump(ic.noise(18, 3, .5), .3, .01), Transmission_Weight=.85, IOR=1.31, Emission_Color=(.10, .42, .62), Emission_Strength=.12)); sp = lathe([(0, -1.), (.010, -.96), (.022, -.7), (.036, -.52), (.045, -.30), (.066, -.1), (.10, 0), (0, .02)], ic, 18, (0, 0, -20))
+    for _ in range(70):
+        y_ = rng.uniform(.8, Y - .3); a = pi / 2 + rng.normal(0, .55); cx = .55 * math.sin(y_ * .55) * min(1, y_ / 3) * (1 if y_ < 6 else (Y - y_) / 3.2); r = 1.35 - .5 * max(0, (y_ - 6.5) / 2.7); again(sp, (cx + r * math.cos(a), y_, 1.42 + r * math.sin(a)), (rng.normal(0, .05), rng.normal(0, .05), 0), (rng.uniform(.5, 1.3),) * 2 + (rng.uniform(.2, .75),))
+    # the watch
+    gd = metal("gold", (.90, .62, .28), .16, .5); fr = metal("frost", (.72, .82, .86), .5, .5); wy = Y - .75; wz = 1.20; a = .46; [lathe(p, gd, 160, (0, wy, wz), (pi / 2, 0, 0)) for p in ([(a * 1.0, .0), (a * 1.02, .055), (a * 1.10, .075), (a * 1.20, .055), (a * 1.25, .0), (a * 1.22, -.08), (a * .8, -.14)], [(a * 1.27, .012), (a * 1.30, .0), (a * 1.27, -.012)])]; lathe([(0, 0), (.05, 0), (.05, .10), (.075, .11), (.075, .19), (.05, .21), (0, .21)], gd, 40, (0, wy, wz + a * 1.22)); t = np.linspace(0, 2 * pi, 60, endpoint=False); tube(np.stack([.12 * np.cos(t), 0 * t + wy, wz + a * 1.22 + .20 + .13 * np.sin(t)], 1), .018, gd, 14, 0, True)
+    for q in range(26): s_ = q / 25; tube(np.stack([.12 + 1.6 * s_ + .028 * np.cos(t) * (1 if q % 2 else .35), wy + .028 * np.cos(t) * (.35 if q % 2 else 1), wz + a * 1.22 + .30 + .55 * s_ - .75 * s_ * (1 - s_) + .040 * np.sin(t)], 1), .008, gd, 8, 0, True)
+    back = quad((0, wy + .25, wz), 6, 5, ice, rot=(pi / 2, 0, 0)); way = way_in(frame((0, wy - .002, wz), (0, 1, 0)), a, a, k, "disc", 1.6); [ball((rng.normal(0, .5), wy - .1 - rng.uniform(0, .3), wz - .62 - rng.uniform(0, .2)), rng.uniform(.05, .16), ice, 20) for _ in range(20)]
+    world((.10, .34, .55), .5); lamp("AREA", (.6, 3.2, 2.7), 60, (.75, .95, 1.), .7, look=(0, 3.8, .3)); lamp("AREA", (0, wy - 1.0, 2.35), 45, (.85, .97, 1.), .6, look=(0, wy, wz)); lamp("POINT", (-.9, 5.4, .5), 40, (.05, .55, 1.), .3); lamp("AREA", (0, wy - .1, wz), 16, (1, .74, .40), .8, look=(0, 3, 1)); lamp("AREA", (0, -.2, 1.4), 22, (.5, .8, 1.), 1.4, look=(0, 4, 1.2))
+    return dict(E=frame((0, 0, 1.25), (0, 1, 0)), aE=1.05, aspect=1., exit=way, mid=[((.30, 4.2, 1.22), (0, wy, wz), .16)], ev=.30, fog=[(.20, .50, .66), .030], skin=2, live=[1.2, .0, .0], motes=[dict(n=500, r=.0035, box=(1.6, 4, 1.4), v=(.05, -.2, -.05), c=(.8, .96, 1.), k=.7)], lens=[.70, .28])

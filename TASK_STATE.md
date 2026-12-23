@@ -34,3 +34,18 @@
 - 《同尘》4K：`TONGCHEN_BAKE=<缓存目录> TONGCHEN=build/tongchen.v1 REEL=79 film/finish/master.sh 3840x2160 build/master_h.mkv`。
 - 字体环境：`eval "$(film/finish/fonts.sh)"`。
 - `build/` 不进仓库，换机器需要重新渲染。
+
+
+## 《往里》第二版：加速（dive/）  2026-12-23
+目标（用户原话）：参考 TikTok、YouTube 的优秀动效，加快穿越速度，多一些层级，更美的场景，更有氛围感的材质，更真实的环境，电影级标准，导演手法，加速穿越。
+
+**路线**：旧版用公式着色，材质有上限；新版每个房间用 Cycles 路径追踪拍 6–10 张母版（颜色、距离、入口遮罩、物体编号），再在 OpenGL 里按距离展开成立体，沿一条连续曲线飞过去。
+- `dive/kit.py`、`props.py`：材质、几何、灯光、入口、毛发。`dive/scenes/s01..s16`：16 个房间。`dive/route.py`：相似变换嵌套、镜头曲线、节奏表 CUE（拍数、峰值速度、停留点）。
+- `dive/plates.py ROOM look|spill|shoot`：预览、门缝光、正式母版；`dive/look.sh "3:-1,.4"` 并排预览；`dive/shoot.sh` 按 `build/dive/queue` 逐个拍（可断点续拍，线程数读 `build/dive/threads`）。
+- `dive/fly.py film|at`：合成（运动模糊、景深、雾、光柱、粒子、调色）。`--set draft` 用草稿母版。
+- 渲染器装在草稿目录的虚拟环境里：`pip install bpy OpenEXR`，环境变量 `BL` 指向它的 python。
+
+**16 层**：客厅 → 泳池 → 沉没站台 → 末班车 → 雪原 → 书塔 → 红幕剧场 → 雨巷 → 镜海月亮 → 冰洞 → 钟表 → 温室 → 粉色迷宫 → 酒店走廊 → 鲸夜 → 儿童房 → 回到客厅。总长约 30 秒，120 拍/分。
+
+**状态**：16 个房间都已搭好并看过预览；正式母版 720x1280 在后台拍摄（约 2 小时）。
+**下一步**：配乐（穿越峰值踩拍、自由落体、骤静）；母版齐后跑全片草稿、逐帧跳变检查、成片、字幕、封面、更新放映页。
