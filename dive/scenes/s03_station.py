@@ -36,11 +36,12 @@ def build(k):
     # the sea has moved in: weed, stones, silt
     lf = leaf_mesh(1.5, .085, weed, -.05, 14)
     lf.location = (0, 0, -50)
-    cl_ = [(rng.choice([rng.uniform(pw + .2, -2.3), rng.uniform(1.5, 3.7), rng.uniform(-.2, .8)], p=[.42, .43, .15]), rng.uniform(1.6, 17)) for _ in range(34)]
+    cl_ = [(rng.choice([rng.uniform(pw + .2, -2.3), rng.uniform(1.5, 3.7), rng.uniform(pe + .12, 1.25)], p=[.34, .50, .16]), rng.uniform(1.6, 17)) for _ in range(34)]
     for i in range(420):
         c_ = cl_[i % 34]; x = c_[0] + rng.normal(0, .16); y = c_[1] + rng.normal(0, .22); z = 0 if x < pe else -1.08
         if x > 1.2 and y > ty - .5: continue
-        q = again(lf, (x, y, z), (pi / 2 - rng.uniform(.0, .35), 0, rng.uniform(0, 6.3)), rng.uniform(.3, 1.15) * (1 if x > 1.2 else .75), 21)
+        if -2.2 < x < pe + .1: continue
+        g_ = rng.uniform(.3, 1.15) * (1.15 if x > pe else .75); q = again(lf, (x, y, z - .36 * g_), (pi / 2 - rng.uniform(.0, .35), 0, rng.uniform(0, 6.3)), g_, 21)          # rooted: a blade leaves the ground where it is already wide
     rock = ball((0, 0, -50), .3, concrete("rock", (.14, .16, .13)), 32); displace(rock, .18, .25); [again(rock, (rng.uniform(1.3, 4), rng.uniform(1, 11), -1.1), tuple(rng.uniform(0, 6, 3)), rng.uniform(.3, 1.4)) for _ in range(40)]; [again(rock, (rng.uniform(pw, -2.2), rng.uniform(1, 18), 0.), tuple(rng.uniform(0, 6, 3)), rng.uniform(.15, .7)) for _ in range(26)]
     pink = (1., .22, .42); amb = (1., .46, .14); lil = (.55, .35, 1.)
     JL = Stir(v=(0, 0, .03), amp=(.04, .03, .075), k=(0, 0, 2.2), f=.33, n=12); FS = Stir(v=(.10, .05, 0), amp=(.10, .22, .05), f=.21, n=60)

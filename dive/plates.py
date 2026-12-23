@@ -50,9 +50,13 @@ if __name__ == "__main__":
         ids = [(e["lo"], e["hi"]) for e in d["stir"] if e["clean"]]; gone = [o for o in bpy.data.objects if any(a <= o.pass_index <= b for a, b in ids) and not o.hide_render]
         for i, z in enumerate(st):
             p = f"{out}/{i:02d}"
-            if os.path.exists(p + ".npz"): continue
-            t1 = time.time(); slow = next(c for c in route.CUE if c[0] == k)[1] > 2; w, h = (W0 * 3 // 2, H0 * 3 // 2) if i == 2 and slow else (W0, H0); s.render.resolution_x, s.render.resolution_y = w, h; s.cycles.samples = arg("--spp", 24, int) if slow else int(arg("--spp", 24, int) * .85);          # where one stands and looks, the picture is larger
-            tan = reach(L, z, st[i + 1] if i + 1 < len(st) else min(z + .3, L.T)) if z >= 0 else max(1.7778, L.d.get("aspect", 1.78)) / 2.1 * 1.06; C = L.pose(z); rgb, dep, hole, idx = shoot(s, cam, C, tan, p, clip(z)); more = {}
+            slow = next(c for c in route.CUE if c[0] == k)[1] > 2; hd = slow and i in ((2, 3, 4) if k == 15 else (2, 3)); w, h = (W0 * 2, H0 * 2) if hd else (W0, H0); have = np.load(p + ".npz") if os.path.exists(p + ".npz") else None          # where one stands and looks, the picture is four times as large
+            keep = have is not None and have["rgb"].shape[1] == w
+            if keep and (not gone or "z2" in have): continue
+            t1 = time.time(); n_ = arg("--spp", 24, int); s.render.resolution_x, s.render.resolution_y = w, h; s.cycles.samples = int(n_ * .66) if hd else n_ if slow else int(n_ * .85)
+            tan = reach(L, z, st[i + 1] if i + 1 < len(st) else min(z + .3, L.T)) if z >= 0 else max(1.7778, L.d.get("aspect", 1.78)) / 2.1 * 1.06; C = L.pose(z); more = {}
+            if keep: rgb, dep, hole, idx, tan = have["rgb"], have["z"], have["hole"] / 255., have["idx"], float(have["tan"]); C = have["C"]          # only the clean picture is missing
+            else: rgb, dep, hole, idx = shoot(s, cam, C, tan, p, clip(z))
             if gone:                                                            # the same picture once more without the things that move
                 [setattr(o, "hide_render", True) for o in gone]; s.render.resolution_x, s.render.resolution_y = w // 2, h // 2; r2, d2, h2, _ = shoot(s, cam, C, tan, p, clip(z)); more = dict(rgb2=r2.astype("f2"), z2=d2.astype("f4"), hole2=(h2 * 255).astype("u1")); s.render.resolution_x, s.render.resolution_y = w, h; [setattr(o, "hide_render", False) for o in gone]
-            np.savez(p + "_.npz", **more, rgb=rgb.astype("f2"), z=dep.astype("f4"), hole=(hole * 255).astype("u1"), idx=(idx if idx is not None else hole * 0).astype("u1"), C=C, tan=tan, at=z); os.replace(p + "_.npz", p + ".npz"); os.remove(p + ".exr"); print(f"room {k} plate {i}/{len(st) - 1} z={z:.2f} tan {tan:.2f} {time.time() - t1:.0f}s", flush=True)
+            np.savez(p + "_.npz", **more, rgb=rgb.astype("f2"), z=dep.astype("f4"), hole=(hole * 255).astype("u1"), idx=(idx if idx is not None else hole * 0).astype("u1"), C=C, tan=tan, at=z); os.replace(p + "_.npz", p + ".npz"); os.remove(p + ".exr"); print(f"room {k} plate {i}/{len(st) - 1} z={z:.2f} {rgb.shape[1]}px{' +clean' if gone else ''} {time.time() - t1:.0f}s", flush=True)

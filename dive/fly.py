@@ -27,6 +27,15 @@ def calm(z, ids=None):
     e = (np.abs(d - m) > np.maximum(.010 * d, .0015)).astype("f4"); n = 17 if z.shape[1] > 500 else 9; k = cv2.blur(e, (n, n)); g = cv2.GaussianBlur(m, (0, 0), 1.2); m = np.where(np.abs(g - m) < .04 * m, g, m); ok = k > .22; ok = ok if ids is None else ok & (cv2.dilate(((ids >= 25) & (np.bincount(ids.ravel(), minlength=256)[ids] < .02 * ids.size)).astype("u1"), np.ones((5, 5), np.uint8)) == 0); return np.where(ok, m, d), k
 
 
+def matte(rgb, z, ids, rgb2):
+    """Hair, threads and antlers are finer than a pixel, and the distance picture gives half of them to the wall behind. Whatever near a living thing does not look like the clean photograph belongs to the thing."""
+    h, w = z.shape; m = ids >= 30
+    if not m.any(): return z, ids
+    c2 = rgb2.astype("f4"); K = np.ones((3, 3), np.uint8); lo = cv2.resize(cv2.erode(c2, K), (w, h)); hi = cv2.resize(cv2.dilate(c2, K), (w, h)); odd = ((rgb > hi * 1.12 + .010) | (rgb < lo * .88 - .010)).any(-1)
+    dist, lab = cv2.distanceTransformWithLabels((~m).astype("u1"), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL); y, x = np.nonzero(m); at = np.zeros(lab.max() + 1, "i8"); at[lab[y, x]] = y * w + x; near = at[lab]; zn = z.ravel()[near]; take = odd & ~m & (dist < .022 * w) & (z > zn * 1.02)
+    return np.where(take, zn, z).astype("f4"), np.where(take, ids.ravel()[near], ids).astype("u1")
+
+
 def behind(c4, z, ids, still=4, big=8):
     """What the photograph hides, a quarter of the size: small things that move are taken out and the hole is healed from its rim inwards; under the edges of everything else the far side is carried in a little way."""
     d = 1. / np.maximum(z, 1e-3); K = np.ones((3, 3), np.uint8); mv = ids >= 30; n_ = np.bincount(ids.ravel(), minlength=256); small = mv & (n_[ids] < .02 * ids.size); dm = np.where(cv2.dilate(mv.astype("u1"), K) > 0, d, cv2.medianBlur(d.astype("f4"), 5)); up = cv2.dilate(dm, np.ones((5, 5), np.uint8)); q = np.s_[1::4, 1::4]
@@ -42,7 +51,7 @@ def behind(c4, z, ids, still=4, big=8):
 
 class Plate:
     def __init__(s, f, p, ev, tint):
-        d = np.load(p); c = f.c; dc, _ = calm(d["z"], d["idx"]); zc = 1. / dc; rgb = np.minimum(d["rgb"].astype("f4") * 2 ** ev * np.array(tint, "f4"), 200.); h, w = rgb.shape[:2]; s.size = (w, h); s.tan = (float(d["tan"]) * w / h, float(d["tan"])); s.C = d["C"]; s.at = float(d["at"]); s.tex = c.texture((w, h), 4, np.dstack([rgb, d["hole"].astype("f4") / 255]).astype("f2").tobytes(), dtype="f2"); s.tex.repeat_x = s.tex.repeat_y = False; ix = d["idx"]; dz = dc; up = cv2.dilate(dz, np.ones((3, 3), np.uint8)); y, x = np.nonzero(up > dz * 1.02); ix = ix.copy(); src_ = ix.copy()
+        d = dict(np.load(p)); c = f.c; d["z"], d["idx"] = matte(d["rgb"].astype("f4"), d["z"], d["idx"], d["rgb2"]) if "z2" in d else (d["z"], d["idx"]); dc, _ = calm(d["z"], d["idx"]); zc = 1. / dc; rgb = np.minimum(d["rgb"].astype("f4") * 2 ** ev * np.array(tint, "f4"), 200.); h, w = rgb.shape[:2]; s.size = (w, h); s.tan = (float(d["tan"]) * w / h, float(d["tan"])); s.C = d["C"]; s.at = float(d["at"]); s.tex = c.texture((w, h), 4, np.dstack([rgb, d["hole"].astype("f4") / 255]).astype("f2").tobytes(), dtype="f2"); s.tex.repeat_x = s.tex.repeat_y = False; ix = d["idx"]; dz = dc; up = cv2.dilate(dz, np.ones((3, 3), np.uint8)); y, x = np.nonzero(up > dz * 1.02); ix = ix.copy(); src_ = ix.copy()
         for a_ in (-1, 0, 1):
             for b_ in (-1, 0, 1): yy = np.clip(y + a_, 0, h - 1); xx = np.clip(x + b_, 0, w - 1); g_ = dz[yy, xx] == up[y, x]; ix[y[g_], x[g_]] = src_[yy[g_], xx[g_]]                       # the rim of a thing belongs to the thing
         s.id = c.texture((w, h), 1, ix.tobytes(), alignment=1); s.id.filter = (moderngl.NEAREST,) * 2; s.id.repeat_x = s.id.repeat_y = False; V, T, Vr, R = unfold(zc); c4 = np.dstack([rgb, d["hole"].astype("f4") / 255]); s.va2 = None; s.more = []; z_, i_, q_ = zc, d["idx"], 1
@@ -99,7 +108,7 @@ class Flight:
         return out[:3], L.wide(z), p
     def focus(s, V, q=0):
         """Where the lens is sharp and how wide it is open, in metres of room q. The focus is pulled to the next room while the camera goes through."""
-        i, z, C, k = V[q]; L = s.r.L[i]; X = L.X[:3, 3]; fd = max(float(np.linalg.norm(X - C[:, 3])), L.aX * .6); foc = L.d.get("focus"); fd = fd if foc is None else fd + (foc - fd) * float(np.clip(1 - z / (.5 * L.T), 0, 1)) ** 1.5; ap = L.d.get("bokeh", .010) * min(fd, 3.); w = float(np.clip((z - L.end() + .9) / .9, 0, 1)); w = w * w * (3 - 2 * w)
+        i, z, C, k = V[q]; L = s.r.L[i]; X = L.X[:3, 3]; fd = max(float(np.linalg.norm(X - C[:, 3])), L.aX * .6); foc = L.d.get("focus"); fd = fd if foc is None else fd + (foc - fd) * float(np.clip(1 - z / (.5 * L.T), 0, 1)) ** 1.5; ap = L.d.get("bokeh", .0048) * min(fd, 3.); w = float(np.clip((z - L.end() + .9) / .9, 0, 1)); w = w * w * (3 - 2 * w)
         if w > 0 and q + 1 < len(V): f1, a1 = s.focus(V, q + 1); kr = V[q + 1][3] / k; fd = fd ** (1 - w) * (f1 * kr) ** w; ap = ap ** (1 - w) * (a1 * kr) ** w
         return fd, ap
     def frame(s, t, shutter=.55, warps=None, taps=18):
@@ -126,7 +135,7 @@ class Flight:
         for n, (a, b) in enumerate(s.glow): a.use(); base.use(0); s.set(D, uT=0, uPx=(1. / w, 1. / h), uFirst=1. if n == 0 else 0.); s.q["down"].render(vertices=3); base = a.color_attachments[0]; w, h = a.size
         up = s.glow[-1][0].color_attachments[0]
         for n in range(len(s.glow) - 2, -1, -1): a, b = s.glow[n]; b.use(); up.use(0); a.color_attachments[0].use(1); s.set(U, uT=0, uB=1, uPx=(1. / up.width, 1. / up.height), uK=.92); s.q["up"].render(vertices=3); up = b.color_attachments[0]
-        i, z, _ = s.r.where(t); m_ = int(np.searchsorted(s.r.t0, t % s.r.dur, side="right") - 1); u = t % s.r.dur - s.r.t0[m_]; hit = math.exp(-u / .09) if p > 3 else 0.; g = [s.r.L[i].d.get("grade", {}), {}][0]; rush = float(np.clip((p - .8) / 9, 0, 1)); s.out.use(); src_.use(0); up.use(1); s.set(s.P["print"], uT=0, uG=1, uRush=rush, uSeed=float((t * s.r.n * 3.7) % 9.1), uFlash=.35 * hit + .15 * rush, uAsp=s.asp, uGrain=.040, uFade=1., uLift=tuple(g.get("lift", (.004, .006, .010))), uGainC=tuple(g.get("gain", (1., 1., 1.))), uRes=(float(s.W), float(s.H))); s.q["print"].render(vertices=3); s.tidy(); return np.frombuffer(s.out.read(components=3), np.uint8).reshape(s.H, s.W, 3)[::-1]
+        i, z, _ = s.r.where(t); m_ = int(np.searchsorted(s.r.t0, t % s.r.dur, side="right") - 1); u = t % s.r.dur - s.r.t0[m_]; hit = math.exp(-u / .09) if p > 3 else 0.; g = [s.r.L[i].d.get("grade", {}), {}][0]; rush = float(np.clip((p - .8) / 9, 0, 1)); s.out.use(); src_.use(0); up.use(1); s.set(s.P["print"], uT=0, uG=1, uRush=rush, uSeed=float((t * s.r.n * 3.7) % 9.1), uFlash=.35 * hit + .15 * rush, uAsp=s.asp, uGrain=.030, uFade=1., uLift=tuple(g.get("lift", (.004, .006, .010))), uGainC=tuple(g.get("gain", (1., 1., 1.))), uRes=(float(s.W), float(s.H))); s.q["print"].render(vertices=3); s.tidy(); return np.frombuffer(s.out.read(components=3), np.uint8).reshape(s.H, s.W, 3)[::-1]
 
 
 if __name__ == "__main__":

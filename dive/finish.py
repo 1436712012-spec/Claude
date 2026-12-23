@@ -19,7 +19,7 @@ def script(cut):
 
 
 def main():
-    p = argparse.ArgumentParser(); p.add_argument("film"); p.add_argument("score"); p.add_argument("out"); p.add_argument("--cut", default="A"); p.add_argument("--at"); p.add_argument("--crf", default="17"); a = p.parse_args(); L = script(a.cut); s = T[CUTS[a.cut]["start"]]; f0 = round(s * FPS); size = W * H * 3
+    p = argparse.ArgumentParser(); p.add_argument("film"); p.add_argument("score"); p.add_argument("out"); p.add_argument("--cut", default="A"); p.add_argument("--at"); p.add_argument("--crf", default="16"); p.add_argument("--cover"); a = p.parse_args(); L = script(a.cut); s = T[CUTS[a.cut]["start"]]; f0 = round(s * FPS); size = W * H * 3
     def frames(n0, n1):
         q = subprocess.Popen(["ffmpeg", "-v", "error", "-ss", f"{max(0, n0 - .5) / FPS:.4f}", "-i", a.film, "-frames:v", str(n1 - n0), "-vf", f"scale={W}:{H}:flags=lanczos", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
         while len(b := q.stdout.read(size)) == size: yield np.frombuffer(b, "u1").reshape(H, W, 3)
@@ -28,9 +28,13 @@ def main():
         on = [l for l in L if l[1] <= t <= l[2]]
         if not on: return im
         x = im.astype("f4") / 255; [l.draw(x, t, t0, t1) for l, t0, t1 in on]; return (x * 255 + .5).clip(0, 255).astype("u1")
+    if a.cover:                                                  # ROOM,SECONDS,LINE  one frame, the name, one line, inside the middle 3:4 that every feed shows
+        k, q, line = a.cover.split(",", 2); n = round((T[int(k)] + float(q)) * FPS) % N; x = next(frames(n, n + 1)).astype("f4") / 255; y = 1330; g = np.clip((np.arange(H) - (y - 330)) / 330, 0, 1); x *= (1 - .58 * (g * g * (3 - 2 * g)))[:, None, None]
+        for l in (Line("往里", os.environ["TITLE_FONT"], 300, .02, y, 1), Line(line, ZH, 50, .20, y + 215, 2)): l.draw(x, 50, 0, 99)
+        x = (x[..., ::-1] * 255 + .5).clip(0, 255).astype("u1"); cv2.imwrite(a.out, x, [cv2.IMWRITE_JPEG_QUALITY, 95]); cv2.imwrite(a.out.replace(".jpg", "_3x4.jpg"), x[240:1680], [cv2.IMWRITE_JPEG_QUALITY, 95]); return
     if a.at: ims = [ink(next(frames((f0 + int(t * FPS)) % N, (f0 + int(t * FPS)) % N + 1)), t) for t in map(float, a.at.split(","))]; cv2.imwrite(a.out, np.hstack(ims)[..., ::-1]); return
     af = f"[1:a]asplit[p][q];[p]atrim=start={s},asetpts=PTS-STARTPTS[x];[q]atrim=end={s},asetpts=PTS-STARTPTS[y];[x][y]concat=n=2:v=0:a=1[a]" if s else "[1:a]anull[a]"; tmp = os.path.join(os.path.dirname(a.out) or ".", ".part_" + os.path.basename(a.out))
-    enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-i", a.score, "-filter_complex", af + ";[0:v]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[v]", "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "medium", "-crf", a.crf, "-maxrate", "26M", "-bufsize", "40M", "-g", "60", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", tmp], stdin=subprocess.PIPE); n = 0
+    enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-i", a.score, "-filter_complex", af + ";[0:v]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[v]", "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "medium", "-crf", a.crf, "-maxrate", "32M", "-bufsize", "48M", "-g", "60", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", tmp], stdin=subprocess.PIPE); n = 0
     for part in ((f0, N), (0, f0)):
         if part[1] > part[0]:
             for im in frames(*part): enc.stdin.write(ink(im, n / FPS).tobytes()); n += 1
