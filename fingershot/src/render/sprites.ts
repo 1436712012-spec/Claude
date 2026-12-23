@@ -20,21 +20,28 @@ export class Atlas {
   add(name: string, box: [number, number, number, number], px: number, draw: (a: Art) => void) { const m = 7 / px; this.orders.push({ name, x0: box[0] - m, y0: box[1] - m, w: box[2] - box[0] + 2 * m, h: box[3] - box[1] + 2 * m, px, draw }); }
   build(b: SdfBaker) {
     const S = this.size, U = 100, art = new Art(0, 0, S / U, S / U, U);
-    let x = 2, y = 2, row = 0;
-    for (const o of [...this.orders].sort((p, q) => q.h * q.px - p.h * p.px)) {
-      const w = Math.ceil(o.w * o.px), h = Math.ceil(o.h * o.px);
-      if (x + w + 2 > S) { x = 2; y += row + 2; row = 0; }
-      if (y + h + 2 > S) { console.warn('atlas full at', o.name); break; }
-      const q = o.px / U;
+    // cut everything as large as the sheet allows
+    const lay = (m: number, place?: (o: Order, x: number, y: number, w: number, h: number) => void) => {
+      let x = 2, y = 2, row = 0;
+      for (const o of [...this.orders].sort((p, q) => q.h * q.px - p.h * p.px)) {
+        const w = Math.ceil(o.w * o.px * m), h = Math.ceil(o.h * o.px * m);
+        if (x + w + 2 > S) { x = 2; y += row + 2; row = 0; }
+        if (y + h + 2 > S) return 0;
+        place?.(o, x, y, w, h); x += w + 2; row = Math.max(row, h);
+      }
+      return (y + row) / S;
+    };
+    let m = 2.2; while (m > 0.3 && !lay(m)) m -= 0.02;
+    this.used = lay(m, (o, x, y, w, h) => {
+      const px = o.px * m, q = px / U;
       art.save(); art.translate(x / U, y / U); art.clip(rect(0, 0, w / U, h / U)); art.scale(q); art.translate(-o.x0, -o.y0); o.draw(art); art.restore();
-      this.parts.set(o.name, { name: o.name, x0: o.x0, y0: o.y0, w: w / o.px, h: h / o.px, u0: x / S, v0: y / S, u1: (x + w) / S, v1: (y + h) / S, q });
-      x += w + 2; row = Math.max(row, h);
-    }
-    this.used = (y + row) / S;
+      this.parts.set(o.name, { name: o.name, x0: o.x0, y0: o.y0, w: w / px, h: h / px, u0: x / S, v0: y / S, u1: (x + w) / S, v1: (y + h) / S, q });
+    });
+    this.magnify = m;
     this.texture = b.bake(art, THREE.ClampToEdgeWrapping).texture;
     return this;
   }
-  used = 0;
+  used = 0; magnify = 1;
   get(n: string) { const p = this.parts.get(n); if (!p) throw new Error('no such piece: ' + n); return p; }
 }
 
@@ -94,7 +101,7 @@ export class Puppets {
           col += vTint.rgb * exp(-max(d, 0.) / (w * 1.3)) * .55;
           col = mix(col, vTint.rgb * .10 + vGold.rgb * .55, art.b * .85);
           vec3 lit = vec3(0); for (int i=0;i<4;i++){ vec4 L = uLightPos[i]; if (L.w <= 0.) continue; vec3 v = L.xyz - vWorld; float r2 = dot(v, v); lit += uLightCol[i] / (1. + r2 / (L.w * L.w)); }
-          col += lit * (vTint.rgb * .8 + .05);
+          lit = lit / (1. + .55 * lit); col += lit * (vTint.rgb * .62 + .035);
           vec2 n = vec2(dFdx(d), dFdy(d)) / px; float edge = 1. - smoothstep(0., w * .5 + px, d);
           col += uRim * edge * (.10 + .55 * max(0., -n.y));
           col = mix(col, vGold.rgb * vGold.a * (1.15 + .35 * g2.b), art.g);
@@ -106,7 +113,7 @@ export class Puppets {
         }` });
     for (let i = 0; i < sheets.count + 2; i++) { const g = new THREE.BufferGeometry(); this.attach(g, ib); const m = new THREE.Mesh(g, this.material); m.frustumCulled = false; this.meshes.push(m); this.root.add(m); }
     // the last mesh carries everything that is drawn over the scene without a depth test
-    this.top = this.meshes[this.meshes.length - 1]; const over = this.material.clone(); over.uniforms = this.material.uniforms; over.depthTest = false; this.top.material = over; this.top.renderOrder = 900;
+    this.top = this.meshes[this.meshes.length - 1]; const { uniforms, ...rest } = { uniforms: this.material.uniforms }; void rest; const over = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, ...OVER, depthTest: false, side: THREE.DoubleSide, uniforms, vertexShader: this.material.vertexShader, fragmentShader: this.material.fragmentShader }); this.top.material = over; this.top.renderOrder = 900;
   }
   private attach(g: THREE.BufferGeometry, ib: THREE.BufferAttribute) {
     const b = this.buffer; g.setIndex(ib);
