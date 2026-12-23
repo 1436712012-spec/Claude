@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>最长的一夜发布台</title>
+<meta name="claude:search" content="短片《最长的一夜》和《六句话，一句是假的》的发布助手。顶部切换两支片子，B站、抖音、小红书、视频号和海外平台各用哪个文件、哪张封面，标题、简介、话题和置顶评论都能一键复制，发完一个自动翻到下一个。第一支能按城市算出冬至后白天多几秒并生成回复，第二支按观众报的号码给出一句回复。另附常见评论的回法和爆款调研数据。浅色是日出，深色是夜晚。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+@font-face{font-family:WenKai;src:url(wenkai.woff2) format("woff2");font-weight:700;font-display:swap}
+:root{color-scheme:light dark;
+--bg:light-dark(#f3d3ae,#17365f);--ink:light-dark(#35170f,#fbf1df);--soft:light-dark(#6a4334,#c9d3e2);
+--card:light-dark(#fbe8cd,#0f2748);--line:light-dark(#d9ac83,#3b5f8f);
+--sun:light-dark(#f7dc74,#f2cf87);--onsun:#35170f;
+--dusk:light-dark(#4d4a6b,#0a1b35);--ondusk:#fdf3e2;--dusk2:light-dark(#66638a,#234874)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 -apple-system,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;overflow-x:clip}
+h1,h2,summary b{font-family:WenKai,"Kaiti SC",KaiTi,serif;font-weight:700;line-height:1.2;margin:0}
+h1{font-size:clamp(30px,6vw,46px)}h2{font-size:clamp(26px,4.4vw,36px)}p{margin:0}
+a{color:inherit;text-underline-offset:3px}
+.band{padding:clamp(28px,5vw,60px) max(16px,calc(50vw - 560px))}
+.films{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.films button{border-radius:0;min-height:68px;padding:10px 12px 10px max(16px,calc(50vw - 560px));background:var(--dusk);color:var(--ondusk);text-align:left;font-weight:400;font-size:14px;line-height:1.3}
+.films button+button{padding:10px 12px 10px 16px}
+.films b{display:block;font:700 clamp(17px,4.6vw,24px)/1.3 WenKai,"Kaiti SC",KaiTi,serif}
+.films [aria-pressed=true]{background:var(--sun);color:var(--onsun)}
+.films button:focus-visible{outline-offset:-5px;outline-color:currentColor}
+.hero{display:grid;padding:0}
+.hero picture,.hero img{display:block;width:100%;height:auto}
+.hero div{padding:22px 16px 30px;display:grid;gap:12px;align-content:center}
+.hero p{max-width:34em}
+ol{margin:0;padding-left:1.3em;display:grid;gap:4px}
+button{font:inherit;font-weight:600;min-height:44px;padding:8px 16px;border:0;border-radius:10px;background:var(--sun);color:var(--onsun);cursor:pointer}
+button:focus-visible,input:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.dusk :focus-visible{outline-color:var(--sun)}
+details{border-top:2px solid var(--line)}details:last-of-type{border-bottom:2px solid var(--line)}
+summary{display:flex;align-items:center;gap:12px;min-height:64px;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary b{font-size:24px;flex:1}summary span{font-size:14px;color:var(--soft)}
+summary i{width:26px;height:26px;border:2px solid var(--ink);border-radius:50%;display:grid;place-items:center}
+.done summary i{background:var(--sun);border-color:var(--sun)}
+.done summary i::after{content:"";width:6px;height:12px;border:solid var(--onsun);border-width:0 3px 3px 0;transform:translateY(-2px) rotate(45deg)}
+.fields{display:grid;gap:12px;padding-bottom:22px}
+.f{background:var(--card);border-radius:12px;padding:12px 14px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:start}
+.f small{grid-column:1/-1;font-size:14px;color:var(--soft)}
+.f p,.f pre{margin:0;font:inherit;font-variant-ligatures:none;font-feature-settings:"calt" 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.f button{padding:8px 14px}
+.dusk{background:var(--dusk);color:var(--ondusk)}
+.dusk input{font:inherit;font-size:20px;width:100%;min-height:54px;padding:8px 16px;border:2px solid var(--dusk2);border-radius:12px;background:#fff;color:#35170f}
+.tool{display:grid;gap:18px}.tool>div{display:grid;gap:14px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;min-height:44px}.chips:empty{display:none}.chips button{background:var(--dusk2);color:var(--ondusk);font-weight:400}
+.big{font:700 clamp(56px,15vw,112px)/1 WenKai,"Kaiti SC",serif;color:var(--sun);display:flex;align-items:baseline;gap:.15em;white-space:nowrap}
+.big small{font-size:.32em;color:var(--ondusk)}
+#say,#numsay{font-size:18px;max-width:30em;min-height:3.2em}
+.nums{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}.nums button{background:var(--dusk2);color:var(--ondusk);font-weight:400;text-align:left;padding:8px 12px;line-height:1.35}
+.nums b{font:700 24px/1 WenKai,"Kaiti SC",serif;color:var(--sun);margin-right:.35em}.nums [aria-pressed=true]{background:var(--sun);color:var(--onsun)}.nums [aria-pressed=true] b{color:inherit}
+.row{display:flex;flex-wrap:wrap;gap:10px}.row .alt{background:var(--dusk2);color:var(--ondusk)}
+.list{display:grid;gap:12px;margin-top:18px}
+.bars{display:grid;gap:14px;margin:18px 0 6px}
+.bars a,.bars div{display:grid;gap:4px;text-decoration:none}
+.bars span{display:flex;justify-content:space-between;gap:12px}.bars span em{font-style:normal;font-weight:700;white-space:nowrap}
+.bars u{display:block;height:14px;border-radius:3px;background:var(--dusk2);text-decoration:none}
+.bars .on u{background:var(--sun)}
+.cols{display:grid;gap:34px}
+dl{margin:18px 0 0;display:grid;gap:14px}dt{font-weight:700}dd{margin:0;color:var(--soft)}
+.note{font-size:14px;color:var(--soft);margin-top:18px;max-width:52em}.dusk .note{color:var(--ondusk)}
+@media(min-width:820px){.hero{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}.hero img{height:100%;object-fit:cover}.hero div{padding:32px max(28px,calc(50vw - 560px)) 32px 40px}
+.tool{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px 56px;align-items:start}
+.cols{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:56px}.list,dl{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}dl{gap:22px 56px}.fields{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.fields .wide{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<nav class="films" aria-label="选哪一支片子">
+<button id="film1" aria-pressed="true">第一支<b>最长的一夜</b></button>
+<button id="film2" aria-pressed="false">第二支<b>六句话，一句是假的</b></button>
+</nav>
+<header class="hero">
+<picture id="pic"><img src="dawn.jpg" width="1200" height="900" alt="短片画面：一根线把吃饭的人、骑手、学生、高铁、抱着婴儿的妈妈和亮灯的家围成一圈，圈里是太阳，写着《最长的一夜》"></picture>
+<div>
+<h1 id="when">今天 16:52 发</h1>
+<p id="why">北京时间 12 月 22 日 16:52，北京正好日落，和片子的第一帧是同一分钟，后面接着就是晚上刷手机的高峰。</p>
+<ol id="how"><li>先把两个视频和四张封面存进手机。</li><li>按下面的顺序一个个上传，发布时间选“定时”，填 16:52。</li><li>发出去后，回每一条报城市的评论。</li></ol>
+</div>
+</header>
+
+<main>
+<section class="band">
+<h2>照着复制就行</h2>
+<div id="plats" data-film="1" style="margin-top:14px"></div>
+<div id="plats2" data-film="2" style="margin-top:14px" hidden></div>
+</section>
+
+<section class="band dusk" data-film="2" hidden>
+<div class="tool">
+<div><h2>有人报数，就用这个回</h2>
+<p>片尾六个人各有编号，结尾问“你是哪一个”。观众报几号，你就点几号。</p>
+<div class="nums" id="nums"></div></div>
+<div><div class="big" id="num" aria-live="polite"></div>
+<p id="numsay"></p>
+<div class="row"><button id="copynum">复制回复</button><button id="othernum" class="alt">换个说法</button></div></div>
+</div>
+</section>
+
+<section class="band dusk" data-film="1">
+<div class="tool">
+<div><h2>有人报城市，就用这个回</h2>
+<p>输入城市或县名，也可以把整条评论粘进来。只报了省，按省会算。全国 2350 个市县，外加 20 个海外城市。</p>
+<input id="city" autocomplete="off" enterkeyhint="done" placeholder="比如：哈尔滨" value="哈尔滨" aria-label="城市名">
+<div class="chips" id="chips"></div></div>
+<div><div class="big" id="sec" aria-live="polite"></div>
+<p id="say"></p>
+<div class="row"><button id="copysay">复制回复</button><button id="other" class="alt">换个说法</button></div></div>
+</div>
+</section>
+
+<section class="band">
+<h2>这些评论一定会有</h2>
+<div class="list" id="qa" data-film="1"></div>
+<div class="list" id="qa2" data-film="2" hidden></div>
+</section>
+
+<section class="band" style="padding-top:0">
+<h2>发出去以后</h2>
+<dl data-film="1">
+<div><dt>前两个小时，只做一件事：回评论</dt><dd>每个报城市的人都会回来看自己的数字，这是片子里专门留的口子。</dd></div>
+<div><dt>当晚 10 点看一次 B站的点击</dt><dd>播放明显起不来，就换成日出版封面和第二个标题。别删了重发，已有的播放和评论会丢。</dd></div>
+<div><dt>第二支已经做好了</dt><dd>有人问“怎么做的”，就说 23 号晚上拆给他看。隔一天发，两支不会互相抢播放。</dd></div>
+<div><dt>声音别动</dt><dd>发布时不要叠平台音乐，也不要再过一遍剪辑软件。每个琴音都对着画面里的线，叠了就乱，重复压缩还会让夜空起色块。</dd></div>
+</dl>
+<dl data-film="2" hidden>
+<div><dt>前两个小时，见到数字就回</dt><dd>报数比写评论容易得多，所以会有人报。上面每个号码备了三种说法，别连着发同一句。</dd></div>
+<div><dt>第二天再揭晓提示</dt><dd>先让人猜。隔一天把“揭晓提示”贴到置顶评论下面，看过的人会回来再听一遍开头。</dd></div>
+<div><dt>回第一支那边说一声</dt><dd>第一支要是发过，去它的置顶评论下面补一句“拆解来了”，两支互相带。要复制的话在上面 B站和抖音里。</dd></div>
+<div><dt>声音千万别动</dt><dd>线索就藏在提示音里。叠了平台音乐，第 2 秒那声走调就没人听得出来了。</dd></div>
+</dl>
+</section>
+
+<section class="band dusk">
+<h2>B站最火的是故事，海外最火的是动态设计</h2>
+<p style="margin-top:12px" data-film="1">所以这支两样都占：用一根会动的线，讲一整夜的人。</p>
+<p style="margin-top:12px" data-film="2" hidden>第一支讲故事，第二支就把动态设计摊开给人看，最后再落回那六个人。</p>
+<div class="cols">
+<div><p style="margin-top:14px">B站上 Opus 5.5 和 GPT-6.3 作品的播放量，点名字能打开原视频</p><div class="bars" id="views"></div><p class="note">播放最高的是二创动画<a href="https://post.smzdm.com/p/a26xodw2/">《春物语》</a>，第一话一周多过了 400 万。它还用了图片和音乐模型，没放进来比。</p></div>
+<div><p style="margin-top:14px">海外 62 条 Claude 视频，每一类的播放中位数</p><div class="bars" id="kinds"></div><p class="note">单条最高的是动画<a href="https://x.com/IterIntellectus/status/2103212539895017864">《西方文明史》</a>，几处来源从 580 万到 1500 万说法不一。</p></div>
+</div>
+</section>
+
+<section class="band">
+<h2>学到的，都用在片子里了</h2>
+<dl data-film="2" hidden>
+<div><dt>抖音上一条讲 AI 怎么用代码做视频的，有 11.2 万赞</dt><dd>说明有人想看过程。这支不讲课，直接把画面一层层拆掉。</dd></div>
+<div><dt>评论最爱问“真是代码做的？”</dt><dd>第五句就是回答：雪、地面、城市、星空依次拆光，剩下 84 个点，再飞回写下它们的代码。</dd></div>
+<div><dt>两秒内给观众一个任务</dt><dd>“下面六句话，有一句是假的。”想知道答案，就得看到第 48 秒。</dd></div>
+<div><dt>让人愿意看第二遍</dt><dd>第 2 秒六声提示音，最后一声低了半个音。看完才知道，答案一开始就给了。最后一帧也接回第一帧。</dd></div>
+<div><dt>评论越好写，写的人越多</dt><dd>第一支要报城市，这支报一个数字就行。这一条是我的判断，不是数据。</dd></div>
+<div><dt>说真话，本身就有看头</dt><dd>片里的数字都能在代码里对上。唯一的假话，它自己认了。</dd></div>
+</dl>
+<dl data-film="1">
+<div><dt>两秒内要有看得清的字</dt><dd>半秒内写出“请盯住这束光”，还顺手给了观众一个任务。</dd></div>
+<div><dt>说出 Claude 名字的视频，点赞中位数是没说的 3.5 倍</dt><dd>27 秒，刚出生的孩子之后，字幕写“我也是”，报出自己的名字。标题里也写了。</dd></div>
+<div><dt>评论最爱问“真是代码做的？”</dt><dd>片头直接写明：AI 编写代码生成，无视频模型，无图片素材。</dd></div>
+<div><dt>62 条里 85% 有声音</dt><dd>线画到多高，钢琴就弹多高。同一个音从第一帧响到最后一帧。</dd></div>
+<div><dt>大家都在快剪</dt><dd>这支反过来，一刀不剪，靠“这根线会不会断”把人留到最后。这一条是我的判断，不是数据。</dd></div>
+<div><dt>冬至加新模型发布，我没搜到有人做</dt><dd>所以赶在当天做完。“明天比今天多 3 秒”说的是 12 月 22 日，往后发，简介里要写明是冬至那天做的。</dd></div>
+</dl>
+<p class="note">播放量是调研当天从搜索结果和公开整理库里看到的数，平台页面本身我打不开，和你现在看到的会有出入。来源：<a href="https://github.com/opusvideo/awesome-claude-video">awesome-claude-video</a>（62 条）、<a href="https://www.revid.ai/case-studies/claude-opus-motion-graphics">Revid 对 63 条视频的分析</a>、<a href="https://www.douyin.com/video/7696514568294061695">抖音教程视频</a>。昼长按太阳位置计算，市县坐标来自 pyecharts。没有哪种做法能保证爆，这份方案做的是把每一处能提高概率的地方都做到位。</p>
+</section>
+</main>
+
+<script>
+{
+const $=i=>document.getElementById(i),esc=s=>s.replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const V='竖版：zuichang-de-yiye-shu.mp4',H='横版：zuichang-de-yiye-heng.mp4';
+const facts=`一根线：从第一秒到最后一秒没有断过
+一个镜头：一刀没剪，最后一帧接回第一帧
+一个音：同一个音从头响到尾，线画到多高，钢琴就弹多高
+一片真的星空：按 5044 颗恒星的位置，算出这一夜北京朝南的天空`;
+const P=[
+{id:'bili',n:'B站',k:'横版',f:[
+['视频和封面',H+'\n封面：bili-4x3-night.png','',1],
+['标题','Opus 5.6 只用一根线，画完了一年里最长的夜《最长的一夜》'],
+['备用标题，点击不理想时换','我让 Opus 5.6「全部考虑好」，它交出了这支《最长的一夜》'],
+['简介',`这是冬至那天做的。从北京 16:52 日落，到第二天 07:32 日出，一年里最长的 14 小时 40 分钟，只用一根线画完。
+
+${facts}
+
+画面和声音全部由 Claude Opus 5.6 编写代码生成，没用视频模型、图片素材和采样音色。
+
+冬至一过，白天就开始变长。12 月 23 日比 22 日多：漠河 5.6 秒，哈尔滨 3.9 秒，北京 3.2 秒，上海 2.2 秒，广州 1.6 秒。
+评论区报你的城市，我告诉你多几秒。
+
+个人创作，非官方作品。`],
+['标签，一个个填','Claude, Opus 5.6, AI短片, 冬至, 人工智能, 动画短片, 原创动画, 一镜到底, 代码动画, 治愈'],
+['置顶评论','你在哪座城市？报一下，我告诉你冬至一过，你那里的白天第一天多几秒。\n北京 3.2，哈尔滨 3.9，广州 1.6。'],
+['自己先发三条弹幕','00:06  这根线从头到尾没断过\n00:46  开头那点光，就是这盏灯\n01:02  报城市，我告诉你多几秒'],
+['发布设置','类型选“自制”，分区选“人工智能”，找不到就选“动画”。创作声明里选带“AI 生成”或“人工智能合成”的那一项。','',1]]},
+{id:'dy',n:'抖音',k:'竖版',f:[
+['视频和封面',V+'\n竖封面：shu-3x4-night.png\n横封面：bili-4x3-night.png','',1],
+['标题','一年里最长的那个夜，AI用一根线画了还没睡的人'],
+['简介和话题',`从日落到日出，14 小时 40 分钟，这根线一次都没断。最后十秒请看完。
+你在哪座城市？评论区报一下，我告诉你冬至一过，那里的白天多几秒。
+画面和声音都由 Claude Opus 5.6 写代码生成。
+#冬至 #AI短片 #Claude #治愈 #人工智能`],
+['置顶评论','报城市，我告诉你冬至后的第一天，那里的白天多几秒。漠河 5.6，北京 3.2，成都 2.3，广州 1.6。'],
+['发布设置','自主声明里选“内容由 AI 生成”，这是平台硬性要求。不要加平台音乐和滤镜。','',1]]},
+{id:'xhs',n:'小红书',k:'竖版',f:[
+['视频和封面',V+'\n封面：shu-3x4-dawn.png（日出那张，在白底信息流里更暖）','',1],
+['标题','AI只用一根线，画完了最长的一夜'],
+['正文',`冬至，一年里夜最长的一天。
+有人多摆了一副碗筷，有人送了四十份晚饭自己还没吃，有人离家还有九百公里。AI 用一根线，把他们画在了同一个晚上。
+
+五个小细节，第二遍看更明显：
+1. 线从头到尾没断过
+2. 琴音的高低，就是线的高低
+3. 星空是真的，按这一夜北京的天空算出来的
+4. 开头那点光，就是最后有人给你留的灯
+5. 最后一帧接回第一帧，可以一直循环
+
+你在哪座城市？留言告诉我，我回你冬至一过，那里的白天多几秒。
+
+画面和声音由 Claude Opus 5.6 写代码生成，个人创作。
+#冬至 #AI短片 #Claude #治愈 #动画短片 #一镜到底 #AI创作 #一年中最长的夜`],
+['发布设置','声明里选“笔记含 AI 合成内容”。','',1]]},
+{id:'sph',n:'视频号',k:'竖版',f:[
+['视频和封面',V+'\n封面：shu-3x4-dawn.png','',1],
+['短标题','一年里最长的夜，谁还没睡'],
+['描述',`冬至那天，太阳走到了一年的最南边。从那以后，每一天都更亮一点。
+转给今晚还在外面的人。
+画面和声音由 AI 写代码生成。
+#冬至 #AI短片 #一年中最长的夜`],
+['发布设置','声明里选“内容由 AI 生成”。发完先转一次朋友圈，视频号靠熟人转发起量。','',1]]},
+{id:'sea',n:'海外',k:'YouTube、TikTok、X，想发再发',f:[
+['视频和封面','YouTube 和 X 用横版，TikTok 和 Shorts 用竖版。片里每句都有英文。','',1],
+['YouTube 标题','The Longest Night: one unbroken line, drawn in code by Claude Opus 5.6'],
+['X 和 TikTok 文案',`The longest night of the year.
+I told Claude Opus 5.6: "you're in charge of everything."
+It drew the whole night with one unbroken line.
+
+No video model. No images. No samples. Just code.
+Sound on.`],
+['YouTube 简介',`Beijing, winter solstice. Sunset 16:52, sunrise 07:32. The longest 14 hours and 40 minutes of the year, drawn with a single line that never breaks.
+
+One line. One shot. One note held from the first frame to the last. The height of the line plays the piano. The stars are the real sky that night.
+
+Every frame and every sound was generated by code written by Claude Opus 5.6. Personal project, not affiliated with Anthropic.`]]}];
+const V2='竖版：liu-ju-hua-shu.mp4',H2='横版：liu-ju-hua-heng.mp4';
+const R=[   // 片尾的六个人，每人备三句回复
+['多摆一副碗筷的人','那副碗筷没有白摆。','菜趁热吃，ta 也会这么催你。','还记得给 ta 留位子，ta 就还在桌上。'],
+['送了四十份饭的人','第四十一份是你自己的，先吃饭。','今晚有四十个人，是因为你才吃上热饭。','路滑，慢一点，晚两分钟没关系。'],
+['同一页读四遍的人','读第五遍的时候，它就记住你了。','合上书睡一觉，明天这一页会变薄。','看不进去也不丢人，你已经坐在那儿了。'],
+['离家九百公里的人','今晚打个电话回去，说你吃过了。','九百公里外，有人天天在看你那边的天气。','路再远，家里的灯认得你。'],
+['头一回抱孩子的人','ta 也是头一回被人抱。','手抖很正常，抱着抱着就会了。','今晚夜长，正好多抱一会儿。'],
+['给你留着灯的人','有人正朝着那盏灯走。','也给自己留一盏。','谢谢你，路上的人看得见。']];
+const six=R.map((r,i)=>`${i+1} ${r[0]}`).join('\n');
+const pin=`你是几号？报个数。\n${six}\n\n另外，答案在第 2 秒就响过一次。没听出来的，戴上耳机再看一遍开头。`;
+const tip='揭晓提示：每句话出来都有一声提示音，六声一级一级往上走，只有第六声低了半个音。第 43 秒，左上角第六颗灯珠也在闪。';
+const link='拆解来了：《六句话，一句是假的》，在我主页。它说了六句话，有一句是假的，看你能不能听出来。';
+const P2=[
+{id:'bili2',n:'B站',k:'横版',f:[
+['视频和封面',H2+'\n封面：liu-bili-4x3.png','',1],
+['标题','我让 Opus 5.6 把自己做的片子拆开，它说了六句话，有一句是假的'],
+['备用标题，点击不理想时换','Opus 5.6 说没用过一张图片，然后当着我的面，把画面拆到只剩 84 个点'],
+['简介',`《最长的一夜》是怎么画出来的？它自己拆给你看。一共六句话，五句真，一句假：
+
+1 这只是一根线
+2 有一段琴声，是它自己弹的
+3 星星，是北京今晚的星星
+4 这道坡，是北京一年的白天
+5 没有用过一张图片
+6 这些人，都是真的
+
+先自己猜，再看到最后。
+
+画面和声音都由 Claude Opus 5.6 编写代码生成，没用视频模型、图片素材和采样音色。片里的数字都能在代码里对上：84 个控制点，366 天的昼长，5044 颗恒星。
+星空按北京 12 月 24 日零点算，前后几天朝南抬头都能对上。
+
+个人创作，非官方作品。`],
+['标签，一个个填','Claude, Opus 5.6, AI短片, 人工智能, 编程, 代码动画, 动画短片, 原创动画, 星空, 猎户座'],
+['置顶评论',pin],
+['自己先发三条弹幕','00:02  提示已经给了，注意听\n00:38  开始拆了\n00:57  我是 6 号'],
+['第一支的置顶评论下面，补一句',link],
+['第二天，贴在这支的置顶评论下面',tip],
+['发布设置','类型选“自制”，分区选“人工智能”，找不到就选“动画”。创作声明里选带“AI 生成”或“人工智能合成”的那一项。','',1]]},
+{id:'dy2',n:'抖音',k:'竖版',f:[
+['视频和封面',V2+'\n竖封面：liu-shu-3x4.png\n横封面：liu-bili-4x3.png','',1],
+['标题','AI 说了六句话，有一句是假的，你能听出来吗'],
+['简介和话题',`它把自己做的片子当着你的面拆开，拆到只剩 84 个点。
+最后那六个人，你是几号？评论区报个数。
+画面和声音都由 Claude Opus 5.6 写代码生成。
+#AI短片 #Claude #人工智能 #编程 #猎户座`],
+['置顶评论',pin],
+['第一支的置顶评论下面，补一句',link],
+['第二天，贴在这支的置顶评论下面',tip],
+['发布设置','自主声明里选“内容由 AI 生成”，这是平台硬性要求。千万别加平台音乐，线索就藏在提示音里。','',1]]},
+{id:'xhs2',n:'小红书',k:'竖版',f:[
+['视频和封面',V2+'\n封面：liu-shu-3x4.png','',1],
+['标题','AI说了六句话，有一句是假的'],
+['正文',`AI 把自己做的片子拆开给我看，说了六句话，有一句是假的。
+
+它说星星是北京今晚的星星。真的。零点朝南抬头，先找排成一排的三颗，那是猎户的腰带，顺着往左下找，最亮的那颗就是天狼星。
+
+它说没有用过一张图片。也是真的。雪、地面、城市、星空，它一层层拆掉，最后只剩 84 个点。
+
+假的那句，第 2 秒就响过一次提示，戴耳机更容易听出来。
+
+片尾有六个人，你是几号？
+${six}
+
+画面和声音由 Claude Opus 5.6 写代码生成，个人创作。
+#AI短片 #Claude #猎户座 #星空 #人工智能 #编程 #动画短片 #冬天的夜空`],
+['发布设置','声明里选“笔记含 AI 合成内容”。不要加平台音乐。','',1]]},
+{id:'sph2',n:'视频号',k:'竖版',f:[
+['视频和封面',V2+'\n封面：liu-shu-3x4.png','',1],
+['短标题','六句话，有一句是假的'],
+['描述',`AI 把自己做的片子拆开给你看，有一句是假的。
+片尾六个人，你是哪一个？也转给那个给你留灯的人。
+画面和声音由 AI 写代码生成。
+#AI短片 #人工智能 #星空`],
+['发布设置','声明里选“内容由 AI 生成”。发完先转一次朋友圈。第二支画面里只有中文，海外先不发。','',1]]}];
+const Q2=[
+['哪句是假的？','看到第 48 秒，它自己会说。提示在第 2 秒，戴耳机再听一遍开头。'],
+['提示到底在哪？',tip.slice(5)],
+['这代码是真的吗？','是画那间房子的原始代码，内容没改，只为了放进画面换了行。84 对坐标，每一对都飞回自己在代码里的位置。'],
+['星星真能对上？','能。按恒星表算的，北京零点，朝南。先找排成一排的三颗，那是猎户的腰带，往左下最亮的那颗就是天狼星。换个城市，高低会差一点。'],
+['没用图片，那用了什么？','一份恒星表，几款开源字体，剩下的全是代码。'],
+['人是编的，还拍得这么煽情？','人是编的，事不是。今晚就有人在送第四十份饭。'],
+['和某某模型比谁强？','没比。这支只想让你看看，一根线能拆成什么。'],
+['求代码、求教程','想看代码的在这条下面扣 1，人多我就放出来。']];
+const Q=[
+['真是 AI 做的？','真的。画面和声音都是 Claude Opus 5.6 写代码算出来的，没用视频模型，也没用图片素材和采样音色。'],
+['提示词是什么？','就一段话，大意是：Opus 5.6 今天发布，去看看之前的爆款都怎么做的，然后做一支新的，你来全权负责。选题、剧本、线稿、镜头、配乐都是它自己定的。'],
+['3 秒是怎么算的？','按太阳位置算的。12 月 22 日北京白天 9 小时 20 分 18 秒，23 日 9 小时 20 分 21 秒，多 3.2 秒。每座城市都不一样，报一下我告诉你。'],
+['BGM 是什么？','没有现成的曲子。线画到多高，钢琴就弹多高，这段旋律就是片子里那些人的轮廓。'],
+['AI 又没有感情','它也没说自己有，只说自己也是那晚出生的。让人难过的那部分，是真的有人还没睡。'],
+['和某某模型比谁强？','没比，也不想比。这支只想把一年里最长的夜画完。'],
+['求教程','第二支就是答案：它把这根线当着你的面一层层拆开，23 号晚上在我主页。'],
+['片子里的时间有讲究吗？','有。16:52 是冬至这一夜北京日落，04:50 是太阳走到最南边的那一刻，07:32 是第二天日出。']];
+const B=[['我从未见过太阳','Opus 5.5',883565,'BV1b9ad6xEnD',1],['冯骥《差一点》','GPT-6.3',328035,'BV1LJCQzYEY4',1],['群论之美','Opus 5.5',282659,'BV12Zhm6oE6m'],['最好的短片，没有之一','Opus 5.5',209220,'BV1TBaa6JEFS'],['地球四十六亿年进化史','Opus 5.5',85340,'BV1Vfau6iE9Q'],['艺术核 MV','GPT-6.3',58376,'BV1P1yAzLEij'],['模型自我介绍','GPT-6.3',51602,'BV1QdC3z1EN6']];
+const K=[['动态设计',359],['影视制作',130],['艺术',128],['故事',116],['教育',70],['产品',47],['模型对比',31]];
+const wan=n=>(n/1e4).toFixed(1)+' 万';
+
+const list=P=>P.map(p=>`<details id="${p.id}"><summary><b>${p.n}</b><span>${p.k}</span><i></i></summary><div class="fields">${p.f.map(([l,t,,fix])=>`<div class="f${t.length>90?' wide':''}"><small>${l}</small><p>${esc(t)}</p>${fix?'':`<button data-copy>复制</button>`}</div>`).join('')}<div class="row wide"><button data-next="${p.id}">${p.n}发好了，下一个</button></div></div></details>`).join('');
+$('plats').innerHTML=list(P);$('plats2').innerHTML=list(P2);
+const qas=Q=>Q.map(([q,a])=>`<div class="f"><small>${q}</small><p>${esc(a)}</p><button data-copy>复制</button></div>`).join('');
+$('qa').innerHTML=qas(Q);$('qa2').innerHTML=qas(Q2);
+$('views').innerHTML=B.map(([n,m,v,id,on])=>`<a class="${on?'on':''}" href="https://www.bilibili.com/video/${id}/"><span>${n}，${m}<em>${wan(v)}</em></span><u style="width:${v/8835.65}%"></u></a>`).join('');
+$('kinds').innerHTML=K.map(([n,v],i)=>`<div class="${i&&n!='故事'?'':'on'}"><span>${n}<em>${wan(v*1e3)}</em></span><u style="width:${v/3.59}%"></u></div>`).join('');
+
+async function copy(btn,text,node){
+  const old=btn.dataset.old||(btn.dataset.old=btn.textContent);
+  try{await navigator.clipboard.writeText(text);btn.textContent='已复制'}
+  catch{const r=document.createRange(),s=getSelection();r.selectNodeContents(node);s.removeAllRanges();s.addRange(r);btn.textContent='已选中，长按复制'}
+  clearTimeout(btn.t);btn.t=setTimeout(()=>btn.textContent=old,1800)
+}
+let done=new Set;try{done=new Set(JSON.parse(localStorage.yiye||'[]'))}catch{}
+const paint=()=>[...P,...P2].forEach(p=>$(p.id).classList.toggle('done',done.has(p.id)));
+for(const L of[P,P2]){const first=L.find(p=>!done.has(p.id));if(first)$(first.id).open=true}paint();
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if('copy' in b.dataset){const p=b.parentNode.querySelector('p');copy(b,p.textContent,p)}
+  if(b.dataset.next){const id=b.dataset.next;done.add(id);try{localStorage.yiye=JSON.stringify([...done])}catch{}
+    const L=P.some(p=>p.id==id)?P:P2;paint();$(id).open=false;const n=L.find(p=>!done.has(p.id));if(n){$(n.id).open=true}$(n?n.id:L==P?'plats':'plats2').scrollIntoView({block:'start'})}
+});
+
+// 现在该做什么：[到什么时候为止, 标题, 理由, 第二步]，北京时间
+const bj=(d,h,m=0)=>Date.UTC(2026,11,d,h-8,m),up='按下面的顺序一个个上传，';
+const WHEN={1:[
+[bj(22,14,42),'今天 16:52 发','北京时间 12 月 22 日 16:52，北京正好日落，和片子的第一帧是同一分钟，后面接着就是晚上刷手机的高峰。',up+'发布时间选“定时”，填 16:52。'],
+[bj(23,0),'现在就发','今天是冬至，今晚之内发出去都算赶上。定时发布通常要提前两小时左右，现在不用等了。',up+'直接发布。'],
+[1/0,'冬至已过，照样能发','片里“明天的白天会比今天多 3 秒”说的是 12 月 22 日。下面的文案已经换成冬至之后也成立的说法，照着复制就行。还没发的话，先发这支，晚上 7 点再发第二支。',up+'直接发布。']],
+2:[
+[bj(23,0),'明晚 7 点发','片里说“零点，朝南抬头，就能对上”。晚上发，观众当晚就能出门看猎户座。和第一支隔一天，也不会互相抢播放。',up+'发布时间选“定时”，填 23 号 19:00。'],
+[bj(23,16,50),'今晚 7 点发','片里说“零点，朝南抬头，就能对上”。晚上发，观众当晚就能出门看猎户座。',up+'发布时间选“定时”，填今天 19:00。'],
+[bj(24,0),'现在就发','今晚零点，观众朝南抬头，就能看见片里的猎户座。定时发布通常要提前两小时左右，现在不用等了。',up+'直接发布。'],
+[1/0,'挑个晚上，7 点发','片里的星空是按 12 月 24 日零点算的，前后几天朝南抬头都能对上，越早发越准。',up+'发布时间选“定时”，填当晚 19:00。']]};
+const HOW={1:['先把两个视频和四张封面存进手机。','发出去后，回每一条报城市的评论。'],2:['先把两个视频和两张封面存进手机。','发出去后，有人报数字，就用下面的号码回一句。']};
+let film=1;
+const clock=()=>{const n=Date.now(),[,a,b,c]=WHEN[film].find(r=>n<r[0]);$('when').textContent=a;$('why').textContent=b;$('how').innerHTML=[HOW[film][0],c,HOW[film][1]].map(t=>`<li>${t}</li>`).join('')};
+
+// 题图：第一支浅色是日出、深色是夜晚，第二支用它的封面
+const pic=$('pic').firstElementChild,mq=matchMedia('(prefers-color-scheme:dark)'),alt=[pic.alt,'短片封面：左半边是一堆控制点和坐标，往右渐渐变成画好的房子、猫和一盏灯，写着“六句话，一句是假的”'];
+const theme=()=>{const t=document.documentElement.dataset.theme;pic.src=film==2?'six.jpg':(t?t=='dark':mq.matches)?'night.jpg':'dawn.jpg';pic.alt=alt[film-1]};
+mq.addEventListener('change',theme);new MutationObserver(theme).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+const pick=n=>{film=n;document.querySelectorAll('[data-film]').forEach(e=>e.hidden=e.dataset.film!=n);for(const k of[1,2])$('film'+k).setAttribute('aria-pressed',k==n);theme();clock()};
+$('film1').onclick=()=>pick(1);$('film2').onclick=()=>pick(2);
+pick(Date.now()>=bj(23,0)||P.every(p=>done.has(p.id))?2:1);setInterval(clock,6e4);
+
+// 报数
+let no=0,turn=0;
+$('nums').innerHTML=R.map((r,i)=>`<button data-n="${i}"><b>${i+1}</b>${r[0]}</button>`).join('');
+const hum=()=>{$('num').innerHTML=no+1+'<small>号</small>';$('numsay').textContent=`${no+1} 号，${R[no][1+turn%3]}`;document.querySelectorAll('#nums button').forEach((b,i)=>b.setAttribute('aria-pressed',i==no))};
+$('nums').onclick=e=>{const b=e.target.closest('button');if(b){no=+b.dataset.n;hum()}};
+$('othernum').onclick=()=>{turn++;hum()};
+$('copynum').onclick=e=>{copy(e.target,$('numsay').textContent,$('numsay'));turn++};
+hum();
+
+// 报城市
+let C=[],cur=null,way=0;
+const hm=m=>{m=Math.abs(m);const h=m/60|0;return (h?h+' 小时 ':'')+(m%60?m%60+' 分':'')};
+const far=new Set('东京 大阪 首尔 新加坡 曼谷 吉隆坡 迪拜 莫斯科 伦敦 巴黎 柏林 纽约 多伦多 洛杉矶 旧金山 西雅图 温哥华'.split(' '));
+// 只报了省，按省会算；只报了区，按所在城市算
+const cap=Object.fromEntries('河北石家庄 山西太原 辽宁沈阳 黑龙江哈尔滨 江苏南京 浙江杭州 安徽合肥 福建福州 江西南昌 山东济南 河南郑州 湖北武汉 湖南长沙 广东广州 广西南宁 海南海口 四川成都 贵州贵阳 云南昆明 西藏拉萨 陕西西安 甘肃兰州 青海西宁 宁夏银川 新疆乌鲁木齐 内蒙古呼和浩特 台湾台北'.split(' ').map(x=>{const k=/^(黑龙江|内蒙古)/.test(x)?3:2;return[x.slice(0,k),x.slice(k)]}));
+const zone={};'北京 海淀 丰台 通州 昌平 大兴 顺义 房山 石景山 门头沟 怀柔 密云 延庆 平谷|上海 浦东 徐汇 静安 黄浦 长宁 虹口 杨浦 闵行 嘉定 松江 青浦 奉贤 崇明|深圳 福田 罗湖 宝安 龙岗 龙华 坪山 盐田 南山|广州 天河 越秀 海珠 荔湾 番禺 花都 增城 从化 南沙|重庆 渝中 渝北 沙坪坝 九龙坡 江北 南岸|天津 滨海新区 武清 津南 西青|成都 武侯 锦江 青羊 金牛 成华 双流 郫都|杭州 余杭 萧山 滨江 临平 西湖|武汉 武昌 汉口 汉阳 洪山|南京 江宁 栖霞 浦口|西安 雁塔 未央 碑林'.split('|').forEach(l=>{const[c,...z]=l.split(' ');z.forEach(n=>zone[n]=c)});
+const say=([n,v,m,by])=>{const s=Math.abs(v).toFixed(1);if(by)return[`${n}按${/内蒙古|广西|西藏|宁夏|新疆/.test(n)?'首府':n=='台湾'?'':'省会'}${by}算：冬至后的第一天，白天多 ${s} 秒。到夏至，一共多出 ${hm(m)}。`,`${n}（${by}）12 月 23 日的白天比冬至当天多 ${s} 秒，到夏至攒成 ${hm(m)}。`];
+ return v<0?[`${n}正好反过来，冬至这天是那里白天最长的日子。过了今天，你们的光就一点点还给我们。`,`${n}在南半球，我们的冬至是你们的夏至。12 月 23 日的白天比 22 日短 ${s} 秒。`]
+ :v<.3?[`${n}离赤道太近，一年到头昼夜都差不多长，12 月 23 日只多 ${s} 秒。你们那里没有最长的夜。`]
+ :far.has(n)?[`${n}：12 月 23 日的白天比 22 日多 ${s} 秒，到夏至一共多出 ${hm(m)}。`,`给${n}的：第一天 ${s} 秒，到夏至攒成 ${hm(m)}。`]
+ :[`冬至后的第一天，${n}的白天多 ${s} 秒。到夏至，一共多出 ${hm(m)}。`,`${n}的夜过了冬至就开始变短。第一天还你 ${s} 秒，到夏至一共还你 ${hm(m)}。`,`给${n}的：${s} 秒。看着少，到夏至它会攒成 ${hm(m)}。`,`算好了，${n} 12 月 23 日的白天比冬至当天多 ${s} 秒。`]};
+const show=()=>{if(!cur){$('sec').textContent='';$('say').textContent='没找到这个地方，换成所在的市再试。';return}
+  const w=say(cur);$('sec').innerHTML=(cur[1]<0?'−':'')+Math.abs(cur[1]).toFixed(1)+'<small>秒</small>';$('say').textContent=w[way%w.length]};
+const find=q=>{q=q.replace(/\s/g,'');if(!q)return[];const s=q.length>2&&q.replace(/[省市县区]$/,'')||q,at=n=>C.find(c=>c[0]==n),r=C.filter(c=>c[0]==q||c[0]==s);
+  const area=n=>cap[n]?[n,...at(cap[n]).slice(1),cap[n]]:zone[n]?[n,...at(zone[n]).slice(1)]:0;
+  if(!r.length&&area(s))r.push(area(s));
+  r.push(...C.filter(c=>!r.includes(c)&&c[0].startsWith(s)).slice(0,6));
+  const rest=Object.keys(cap).reduce((a,n)=>a.replace(n,''),q);   // 先去掉省名，免得“黑龙江”认成龙江县
+  if(!r.length)r.push(...C.filter(c=>rest.includes(c[0])).sort((a,b)=>b[0].length-a[0].length).slice(0,6));
+  if(!r.length)r.push(...Object.keys({...zone,...cap}).filter(n=>q.includes(n)).map(area));return r};
+const go=()=>{if(!C.length)return;const r=find($('city').value);cur=r[0]||null;show();$('chips').innerHTML=r.slice(1,7).map(c=>`<button data-c="${esc(c[0])}">${esc(c[0])}</button>`).join('')};
+$('city').addEventListener('input',()=>{way=0;go()});
+$('city').addEventListener('focus',e=>e.target.select());
+$('chips').addEventListener('click',e=>{const n=e.target.dataset.c;if(n){$('city').value=n;go()}});
+$('other').onclick=()=>{way++;show()};
+$('copysay').onclick=e=>{if(cur)copy(e.target,$('say').textContent,$('say'));way++};
+fetch('cities.json').then(r=>r.json()).then(d=>{C=d;go()}).catch(()=>{$('say').textContent='城市表没有加载出来，刷新一下页面。'});
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
