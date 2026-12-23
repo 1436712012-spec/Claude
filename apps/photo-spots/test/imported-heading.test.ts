@@ -90,3 +90,31 @@ test('拒绝了方向权限：地标校准做不了，退为由用户确认方�
   const out = settle(new GuidePipeline({ ...imported, headingUnknown: undefined, aimCue: { kind: 'landmark', name: '大桥' } }), null);
   assert.equal(out.instruction.key, 'aim-confirm');
 });
+
+test('参考图没有地平线（城市街景）且是仰拍：俯仰也未知，不能拿占位的 0 否决对齐，照样能锁定', () => {
+  const city = targetFromReference({ ...analysis, horizon: null, pitch: null }, 1);
+  const pipe = new GuidePipeline(city);
+  // 参考图实际仰角 14°；手机同样举着仰拍，从左侧慢慢转过来，画面上下已对齐（dy = 0）
+  let out!: StepOutput;
+  for (let i = 0; i < 24; i++) {
+    const now = i * 170;
+    const attitude = { heading: 120 + Math.min(9, i * 0.6), pitch: 14, roll: 0 };
+    out = pipe.step({ now, attitude, headingTrusted: false, aspect, longFov, pose: null, toStand: null, vision: { align: alignAt(attitude.heading), motion: null, capture: { at: now, attitude } } });
+  }
+  assert.equal(out.fused.state, 'locked');
+  assert.ok(Math.abs(out.assessment.aimError!.pitch) < 0.5, `上下已对齐，不应提示抬头或低头，实际差 ${out.assessment.aimError!.pitch.toFixed(1)}°`);
+  // 就地练习没有背景可比：俯仰未知时不评判手机角度，而不是要求端平
+  const practice = new GuidePipeline(city, { practice: true });
+  const p = practice.step({ now: 0, attitude: { heading: 0, pitch: 14, roll: 0 }, headingTrusted: false, aspect, longFov, pose: null, toStand: null, vision: null });
+  assert.equal(p.assessment.aimError, null);
+});
+
+test('参考图有地平线：俯仰已知，与重力测得的俯仰相差过大的对齐仍然被否决', () => {
+  const pipe = new GuidePipeline(imported);
+  for (let i = 0; i < 24; i++) {
+    const now = i * 170;
+    const attitude = { heading: 120 + Math.min(9, i * 0.6), pitch: 14, roll: 0 };
+    const out = pipe.step({ now, attitude, headingTrusted: false, aspect, longFov, pose: null, toStand: null, vision: { align: alignAt(attitude.heading), motion: null, capture: { at: now, attitude } } });
+    assert.notEqual(out.fused.state, 'locked');
+  }
+});

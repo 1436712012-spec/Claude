@@ -14,6 +14,14 @@ export interface ReplayStep extends StepShown {
   t: number;
 }
 
+/** 回放时才能看到的内部量：屏幕上不显示，判定实测剧本时用 */
+export interface ReplayProbe {
+  /** 传感器原始朝向；没有传感器时为 null */
+  heading: number | null;
+  /** 锁定后算出的「罗盘读数 − 参考方向」；没有锁定时为 null */
+  bias: number | null;
+}
+
 export interface Divergence {
   index: number;
   t: number;
@@ -29,6 +37,10 @@ export interface ReplayResult {
   duration: number;
   recorded: ReplayStep[];
   replayed: ReplayStep[];
+  /** 与 replayed 逐项对应 */
+  probe: ReplayProbe[];
+  /** 画面中断（切到后台、摄像头重开）的时刻（秒） */
+  breaks: number[];
   /** 第一处不一致；完全一致时为 null */
   divergence: Divergence | null;
   /** 重算的对齐与现场结果的最大差（归一化），衡量视觉计算是否可复现 */
@@ -56,6 +68,8 @@ export function replayTrace(trace: Trace): ReplayResult {
   const captured = new Map<number, Attitude | null>();
   const recorded: ReplayStep[] = [];
   const replayed: ReplayStep[] = [];
+  const probe: ReplayProbe[] = [];
+  const breaks: number[] = [];
   let divergence: Divergence | null = null;
   let visionDelta = 0;
   let seq = 0;
@@ -70,7 +84,10 @@ export function replayTrace(trace: Trace): ReplayResult {
     if (r.kind === 'control') {
       if (r.type === 'vision-reset') core.handle({ type: 'reset' });
       else if (r.type === 'vision-fallback') core = newCore();
-      else if (r.type === 'discontinuity') pipeline.discontinuity();
+      else if (r.type === 'discontinuity') {
+        pipeline.discontinuity();
+        breaks.push((r.t - t0) / 1000);
+      }
       else if (r.type === 'fusion-reset') pipeline.resetFusion();
       continue;
     }
@@ -108,6 +125,7 @@ export function replayTrace(trace: Trace): ReplayResult {
     tEnd = t;
     recorded.push({ t, ...r.shown });
     replayed.push({ t, ...shown });
+    probe.push({ heading: r.input.attitude?.heading ?? null, bias: out.fused.bias });
     if (burst) bursts.push((t - t0) / 1000);
     if (lockedAt === null && (shown.fusion === 'locked' || shown.fusion === 'align-only')) lockedAt = (t - t0) / 1000;
     if (!divergence) {
@@ -115,7 +133,7 @@ export function replayTrace(trace: Trace): ReplayResult {
       if (field) divergence = { index: recorded.length - 1, t: (t - t0) / 1000, field, recorded: r.shown, replayed: shown };
     }
   }
-  return { steps: recorded.length, frames, duration: (tEnd - t0) / 1000, recorded, replayed, divergence, visionDelta, bursts, lockedAt };
+  return { steps: recorded.length, frames, duration: (tEnd - t0) / 1000, recorded, replayed, probe, breaks, divergence, visionDelta, bursts, lockedAt };
 }
 
 /** 把逐步结果压缩成「指令变化」时间线，便于阅读与比较 */

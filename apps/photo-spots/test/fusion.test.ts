@@ -246,3 +246,49 @@ test('闭环：罗盘偏 35° 不可信，经融合后照指令操作能收敛�
   assert.ok(fu.locked);
   near(angleDiff(world.camera.heading, t.heading), 0, t.tolerance.heading + 1, '真实朝向误差');
 });
+
+/** 在 [from, to] 之间匀速转动；对齐结果始终指向 believed（一致但不一定正确），领先别处的幅度为 lead */
+function pan(fu: AimFusion, from: number, to: number, believed: number, lead: number, t0: number) {
+  let out = null;
+  for (let i = 0; i < 20; i++) {
+    const heading = from + ((to - from) * i) / 19;
+    const align = { ...trueAlign(target.heading - (believed - heading), 0), lead };
+    out = fu.update({ now: t0 + i * 160, attitude: { heading, pitch: 0, roll: 0 }, headingTrusted: false, align, aspect, longFov, target: { ...target, pitch: 0 } });
+  }
+  return out!;
+}
+/** believed：对齐结果认为目标所在的罗盘方向；锁定后隐含偏差 = believed − target.heading */
+const believedBias = (believed: number) => angleDiff(believed, target.heading);
+
+test('场景里相似的结构：与转动一致、但别处几乎一样贴合（不独特），不锁定', () => {
+  assert.equal(pan(new AimFusion(), 100, 112, 118, 0.01, 0).state, 'searching');
+  // 同样的动作，匹配足够独特就锁定
+  assert.equal(pan(new AimFusion(), 100, 112, 118, 0.035, 0).state, 'locked');
+});
+
+test('先误锁在相似的结构上，之后转到真正的目标：匹配更独特，改判到正确的方向', () => {
+  const fu = new AimFusion();
+  const wrong = pan(fu, 95, 105, 110, 0.022, 0);
+  assert.equal(wrong.state, 'locked');
+  near(angleDiff(wrong.bias!, 0), believedBias(110), 1, '先锁在错误位置');
+  const right = pan(fu, 145, 156, 160, 0.05, 6000);
+  assert.equal(right.state, 'locked');
+  near(angleDiff(right.bias!, 0), believedBias(160), 1, '改判后');
+});
+
+test('已经锁在正确的方向：之后扫过相似的结构，不会被带偏', () => {
+  const fu = new AimFusion();
+  pan(fu, 145, 156, 160, 0.05, 0);
+  const later = pan(fu, 95, 105, 110, 0.03, 6000);
+  near(angleDiff(later.bias!, 0), believedBias(160), 1, '保持原来的锁定');
+});
+
+test('没有传感器：与画面位移同步、但不独特的匹配不锁定', () => {
+  const fu = new AimFusion();
+  let out = null;
+  for (let i = 0; i < 25; i++) {
+    const m = -0.12 * Math.min(1, i / 15);
+    out = fu.update({ ...noAttitude, now: i * 160, align: { ...alignAt(0.12 + m), lead: 0.01 }, motion: motionAt(m) });
+  }
+  assert.equal(out!.align, null);
+});

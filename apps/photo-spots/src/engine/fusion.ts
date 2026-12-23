@@ -4,6 +4,9 @@
 // 假匹配不会跟着陀螺仪的转动同步移动，隐含偏差会漂。
 // 做法：收集最近 2.5 秒的隐含偏差，多数一致且手机确实转动过（或长时间高置信）才「锁定」。
 // 锁定后用偏差修正罗盘，之后的取景方向由陀螺仪平滑给出——人走到镜头前挡住风景，方向也不会丢。
+// 一致性检验拦不住一种假匹配：场景里别处有相似的结构（重复的窗格、同高的地面线），它会老老实实跟着手机转动。
+// 所以还要求匹配足够独特：平均起来，最优位置必须明显领先同一帧里的其他位置（AlignResult.lead）。
+// 锁定以后继续收集证据，别处出现更独特的一簇就改判。
 // 没有传感器时同理，只是把陀螺仪换成画面自身的运动（见 motion.ts）：正确的对齐与画面内容同步移动，
 // 「对齐位置 − 画面位移」保持不变；单帧再高的置信度也不放行，因为标定表明它分不清对准与否。
 import { RAD, angleDiff, norm360 } from './angles.ts';
@@ -20,7 +23,7 @@ export interface FusionInput {
   align: AlignResult | null;
   aspect: number;
   longFov: number;
-  target: { heading: number; pitch: number };
+  target: { heading: number; pitch: number; pitchUnknown?: true };
   /** 画面自身的累计位移；没有传感器时用来检验对齐，跟丢或未计算时为 null */
   motion?: MotionReading | null;
   /**
@@ -48,7 +51,21 @@ interface Sample {
   pitchBias: number;
   heading: number;
   confidence: number;
+  lead: number;
 }
+
+/**
+ * 一簇一致的样本，平均领先幅度的下限。合成街景里假匹配中位 0.010，真匹配在目标附近 0.035~0.064；
+ * 真实照片（端到端测试的海边人像）的真匹配为 0.029~0.039。真机记录多了以后应当用它们复核
+ */
+const LEAD_MIN = 0.02;
+/** 已锁定时，另一个方向的证据要更独特这么多才改判 */
+const TAKEOVER_MARGIN = 0.005;
+/** 两簇偏差相差超过这么多度才算「别处」 */
+const APART_DEG = 5;
+
+/** 平均领先幅度；对齐结果没有给出时不作判断 */
+const meanLead = (v: { lead: number }[]) => v.reduce((sum, s) => sum + s.lead, 0) / v.length;
 
 const WINDOW_MS = 2500;
 const INLIER_DEG = 2.5;
@@ -71,6 +88,7 @@ interface VisualSample {
   oy: number;
   mx: number;
   my: number;
+  lead: number;
 }
 
 /** 画面一致性的容差（归一化）：约等于 96 像素宽分析图上的 2 个像素 */
@@ -95,7 +113,7 @@ function slope(xs: number[], ys: number[]): number {
 
 export class AimFusion {
   private samples: Sample[] = [];
-  private lock: { bias: number; pitchBias: number } | null = null;
+  private lock: { bias: number; pitchBias: number; lead: number } | null = null;
   private visual: VisualSample[] = [];
   private visualLock: { ox: number; oy: number; template: AlignResult } | null = null;
   private conflicts = 0;
@@ -138,8 +156,9 @@ export class AimFusion {
         pitchBias: at.pitch - (inp.target.pitch - eP),
         heading: at.heading,
         confidence: align.confidence,
+        lead: align.lead ?? Infinity,
       });
-      this.tryLock();
+      this.tryLock(!inp.target.pitchUnknown);
     }
 
     if (this.lock) {
@@ -164,7 +183,7 @@ export class AimFusion {
     };
   }
 
-  private tryLock(): void {
+  private tryLock(pitchKnown: boolean): void {
     if (this.samples.length < MIN_SAMPLES) return;
     const b = circularMedian(this.samples.map((s) => s.bias));
     const pb = median(this.samples.map((s) => s.pitchBias));
@@ -190,8 +209,16 @@ export class AimFusion {
       if (Math.abs(cov / varH) > 0.35) return;
     }
     // 俯仰由重力测得，本身可靠：偏差过大说明对齐有问题，不锁定
-    if (Math.abs(pb) > 6) return;
-    this.lock = { bias: b, pitchBias: pb };
+    // 参考图没有地平线时目标俯仰只是占位值，这个「偏差」里含有参考图的真实仰角，不能拿来否决
+    if (pitchKnown && Math.abs(pb) > 6) return;
+    const lead = meanLead(inliers);
+    if (lead < LEAD_MIN) return;
+    if (this.lock) {
+      // 同一方向：证据更好时顺便修正偏差；另一方向：明显更独特才改判
+      const same = Math.abs(angleDiff(this.lock.bias, b)) <= APART_DEG;
+      if (lead < this.lock.lead + (same ? 0 : TAKEOVER_MARGIN)) return;
+    }
+    this.lock = { bias: b, pitchBias: pb, lead };
   }
 
   /**
@@ -215,7 +242,7 @@ export class AimFusion {
     }
     this.visual = this.visual.filter((s) => inp.now - s.t <= WINDOW_MS);
     if (align) {
-      const sample = { t: inp.alignCapture?.at ?? inp.now, ox: align.dx - m.dx, oy: align.dy - m.dy, mx: m.dx, my: m.dy };
+      const sample = { t: inp.alignCapture?.at ?? inp.now, ox: align.dx - m.dx, oy: align.dy - m.dy, mx: m.dx, my: m.dy, lead: align.lead ?? Infinity };
       this.visual.push(sample);
       if (this.visualLock) {
         const off = Math.max(Math.abs(sample.ox - this.visualLock.ox), Math.abs(sample.oy - this.visualLock.oy));
@@ -253,6 +280,7 @@ export class AimFusion {
     // 停在原处的假匹配：对齐位置不动而画面在动，ox 随 mx 以斜率 −1 漂移；正确匹配斜率≈0
     if (spanX >= VISUAL_MIN_SPAN && Math.abs(slope(mxs, inliers.map((s) => s.ox))) > 0.35) return;
     if (spanY >= VISUAL_MIN_SPAN && Math.abs(slope(mys, inliers.map((s) => s.oy))) > 0.35) return;
+    if (meanLead(inliers) < LEAD_MIN) return;
     this.visualLock = { ox, oy, template: { ...latest, confidence: Math.max(latest.confidence, ALIGN_MIN_CONFIDENCE) } };
     this.conflicts = 0;
   }

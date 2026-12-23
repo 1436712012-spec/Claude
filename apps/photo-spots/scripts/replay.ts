@@ -20,7 +20,7 @@ if (!files.length) {
 const FUSION: Record<string, string> = { locked: '已锁定', 'align-only': '画面比对', 'sensor-only': '陀螺仪', searching: '寻找中', none: '无方向' };
 const sec = (v: number | null) => (v === null ? '无' : `${v.toFixed(1)} 秒`);
 
-const summary: { file: string; title: string; consistent: boolean; result: Omit<ReplayResult, 'recorded' | 'replayed'> }[] = [];
+const summary: { file: string; title: string; consistent: boolean; result: Omit<ReplayResult, 'recorded' | 'replayed' | 'probe'> }[] = [];
 let diverged = false;
 
 for (const file of files) {
@@ -64,7 +64,7 @@ for (const file of files) {
     console.log(`   ${line}${same || !b ? '' : `    ← 现场：${b.burst ? '[连拍] ' : ''}${b.text}（${FUSION[b.fusion]}）`}`);
   }
   if (showSteps) for (const s of result.replayed) console.log(`   ${((s.t - t0) / 1000).toFixed(3)}  ${s.ins}  ${s.fusion}  ${s.score}${s.burst ? '  burst' : ''}`);
-  const { recorded: _r, replayed: _p, ...rest } = result;
+  const { recorded: _r, replayed: _p, probe: _b, ...rest } = result;
   summary.push({ file, title, consistent: !d, result: rest });
 }
 

@@ -194,7 +194,16 @@ export interface AlignResult {
   score: number;
   /** 置信度 0~1：最优解比其他候选突出多少；场景完全不同时接近 0 */
   confidence: number;
+  /**
+   * 最优位置领先「同一帧里别处最好的位置」多少（归一化的代价差，0 表示不分伯仲）。
+   * 真匹配独一无二；重复的窗格、栏杆会让别处也几乎一样好。与 score 不同，它不依赖光线和场景的繁简，
+   * 所以可以用固定门槛。手工构造的结果可以不给，表示未知。
+   */
+  lead?: number;
 }
+
+/** 平移相差超过这么多（归一化）才算「别处」 */
+const RIVAL_APART = 0.06;
 
 export interface AlignOptions {
   /** 最大平移搜索范围（归一化） */
@@ -322,6 +331,20 @@ export function alignEdges(ref: Float32Array, live: LiveEdges, opts: AlignOption
   // 置信度里的「中位代价」：同一搜索空间、抽样参考点的代价，是全量中位数的无偏估计
   const sorted = grid.slice().sort();
   const median = sorted[sorted.length >> 1];
+  // 次优位置：先找粗搜的最优格，再在它周围以外找最小代价。要在第二层把格子划掉之前算
+  let top = 0;
+  for (let i = 1; i < grid.length; i++) if (grid[i] < grid[top]) top = i;
+  const topX = (top % plane) % nx;
+  const topY = Math.floor((top % plane) / nx);
+  const farX = RIVAL_APART / stepX;
+  const farY = RIVAL_APART / stepY;
+  let rivalCost = Infinity;
+  const topCost = grid[top];
+  for (let i = 0; i < grid.length; i++) {
+    const k = i % plane;
+    if (Math.abs((k % nx) - topX) <= farX && Math.abs(Math.floor(k / nx) - topY) <= farY) continue;
+    if (grid[i] < rivalCost) rivalCost = grid[i];
+  }
 
   // 第二层：互不相邻的最优几个候选，用全部参考点在 3×3 邻域内复查
   let best = { dx: 0, dy: 0, s: 1, c: Infinity };
@@ -375,7 +398,7 @@ export function alignEdges(ref: Float32Array, live: LiveEdges, opts: AlignOption
   // 只看贴合度则在纹理密集的画面里虚高。阈值（0.6 / 0.25 / 0.35）由合成场景测试标定，真机需实测复核。
   const fit = Math.max(0, Math.min(1, (score - 0.6) / 0.25));
   const peak = Math.max(0, Math.min(1, (median - fine.c) / (cap * 0.35)));
-  return { dx: fine.dx, dy: fine.dy, scale: fine.s, score, confidence: fit * peak };
+  return { dx: fine.dx, dy: fine.dy, scale: fine.s, score, confidence: fit * peak, lead: (rivalCost - topCost) / cap };
 }
 
 /** 方差拉普拉斯：衡量清晰度，连拍选片时挑最不糊的那张 */

@@ -30,6 +30,14 @@ export interface TraceHeader {
   /** 参考轮廓（归一化坐标，x,y 交替）；不比对参考时为 null */
   refEdges: number[] | null;
   userAgent: string;
+  /** 按剧本做的实测（engine/drill.ts）：回放时据此判定对错。普通的现场记录没有这一项 */
+  drill?: DrillTag;
+}
+
+export interface DrillTag {
+  id: string;
+  /** 定标时（拍下参考图那一刻）的罗盘读数；手机只给相对朝向时为 null，此时无法核对锁定的方向 */
+  truthHeading: number | null;
 }
 
 /** 当时屏幕上的结果，回放时逐步核对 */

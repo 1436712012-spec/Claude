@@ -1,0 +1,130 @@
+{
+  "synthetic-elsewhere-android-1031.pstrace": {
+    "title": "合成街景",
+    "drill": "elsewhere",
+    "device": "合成（android）",
+    "pass": false,
+    "failed": [
+      "不锁定方向：1.2 秒误锁定",
+      "不给出左右转向：2.5 秒「向左转 17°」"
+    ],
+    "metrics": {
+      "lockedAt": 1.22,
+      "lockError": 176.77,
+      "switches": 8,
+      "reversals": 1,
+      "bursts": 0
+    },
+    "timeline": [
+      "0.0s 慢慢转动手机，让画面贴合参考轮廓 · searching",
+      "1.2s 镜头压低 14° · locked",
+      "2.5s 向左转 17° · locked",
+      "3.9s 镜头压低 14° · locked",
+      "6.0s 向右转 19° · locked",
+      "8.7s 镜头压低 14° · locked",
+      "10.5s 向左转 20° · locked",
+      "12.8s 镜头压低 14° · locked",
+      "15.9s 向右转 17° · locked"
+    ]
+  },
+  "synthetic-elsewhere-android-19.pstrace": {
+    "title": "合成街景",
+    "drill": "elsewhere",
+    "device": "合成（android）",
+    "pass": true,
+    "failed": [],
+    "metrics": {
+      "lockedAt": null,
+      "lockError": null,
+      "switches": 0,
+      "reversals": 0,
+      "bursts": 0
+    },
+    "timeline": [
+      "0.0s 慢慢转动手机，让画面贴合参考轮廓 · searching"
+    ]
+  },
+  "synthetic-interrupt-android-7.pstrace": {
+    "title": "合成街景",
+    "drill": "interrupt",
+    "device": "合成（android）",
+    "pass": true,
+    "failed": [],
+    "metrics": {
+      "lockedAt": 5.18,
+      "lockError": 0.39,
+      "switches": 6,
+      "reversals": 0,
+      "bursts": 1
+    },
+    "timeline": [
+      "0.0s 慢慢转动手机，让画面贴合参考轮廓 · searching",
+      "5.2s 向右转 9° · locked",
+      "11.0s 慢慢转动手机，让画面贴合参考轮廓 · searching",
+      "11.9s 向右转 14° · locked",
+      "13.5s 别动，马上拍 · locked",
+      "13.6s 向右转 3° · locked",
+      "13.6s 别动，马上拍 · locked",
+      "14.2s [连拍] 别动，马上拍 · locked"
+    ]
+  },
+  "synthetic-overshoot-no-sensor-31.pstrace": {
+    "title": "合成街景",
+    "drill": "overshoot",
+    "device": "合成（no-sensor）",
+    "pass": true,
+    "failed": [],
+    "metrics": {
+      "lockedAt": 4.19,
+      "lockError": null,
+      "switches": 3,
+      "reversals": 0,
+      "bursts": 1
+    },
+    "timeline": [
+      "0.0s 慢慢转动手机，让画面贴合参考轮廓 · none",
+      "4.2s 向左转 8° · align-only",
+      "6.3s 慢慢转动手机，让画面贴合参考轮廓 · none",
+      "11.0s 别动，马上拍 · align-only",
+      "11.6s [连拍] 别动，马上拍 · align-only"
+    ]
+  },
+  "synthetic-sweep-android-31-harsh.pstrace": {
+    "title": "合成街景",
+    "drill": "sweep",
+    "device": "合成（android）",
+    "pass": true,
+    "failed": [],
+    "metrics": {
+      "lockedAt": 6.17,
+      "lockError": 0.13,
+      "switches": 1,
+      "reversals": 0,
+      "bursts": 1
+    },
+    "timeline": [
+      "0.0s 慢慢转动手机，让画面贴合参考轮廓 · searching",
+      "6.2s 别动，马上拍 · locked",
+      "6.8s [连拍] 别动，马上拍 · locked"
+    ]
+  },
+  "synthetic-sweep-iphone-7.pstrace": {
+    "title": "合成街景",
+    "drill": "sweep",
+    "device": "合成（iphone）",
+    "pass": true,
+    "failed": [],
+    "metrics": {
+      "lockedAt": 5.51,
+      "lockError": null,
+      "switches": 1,
+      "reversals": 0,
+      "bursts": 1
+    },
+    "timeline": [
+      "0.0s 慢慢转动手机，让画面贴合参考轮廓 · searching",
+      "5.5s 别动，马上拍 · locked",
+      "6.1s [连拍] 别动，马上拍 · locked"
+    ]
+  }
+}

@@ -40,6 +40,8 @@ export interface ShotTarget {
    */
   aimCue?: { kind: 'landmark'; name: string } | { kind: 'photo' };
   pitch: number;
+  /** 参考图里找不到地平线，俯仰无从换算：pitch 只是占位的 0，同样要等画面对齐后才有意义 */
+  pitchUnknown?: true;
   orientation: FrameOrientation;
   lens: Lens;
   phoneHeight: PhoneHeight;
@@ -232,7 +234,7 @@ export function assess(target: ShotTarget, obs: Observation): Assessment {
   let aimError: Assessment['aimError'] = null;
   const align = !obs.practice && obs.align && obs.align.confidence >= ALIGN_MIN_CONFIDENCE ? obs.align : null;
   if (obs.practice) {
-    if (obs.attitude) aimError = { heading: 0, pitch: target.pitch - obs.attitude.pitch, source: 'sensor' };
+    if (obs.attitude && !target.pitchUnknown) aimError = { heading: 0, pitch: target.pitch - obs.attitude.pitch, source: 'sensor' };
   } else if (align) {
     // 参考内容偏右（dx>0）说明镜头偏左了，要向右转；偏下（dy>0）说明镜头抬得太高，要低头
     aimError = {

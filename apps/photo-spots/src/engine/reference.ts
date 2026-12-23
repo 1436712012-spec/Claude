@@ -161,6 +161,7 @@ export function targetFromReference(r: ReferenceAnalysis, lens: Lens = 1): ShotT
     heading: 0,
     headingUnknown: true,
     pitch: r.pitch ?? 0,
+    ...(r.pitch === null ? { pitchUnknown: true as const } : {}),
     orientation: r.orientation,
     lens,
     phoneHeight: r.phoneHeight ?? 'chest',

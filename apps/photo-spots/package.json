@@ -13,7 +13,9 @@
     "test": "node --test test/*.test.ts",
     "e2e": "node e2e/run.mjs",
     "replay": "node scripts/replay.ts",
-    "verify": "npm run typecheck && npm test"
+    "regress": "node scripts/regress.ts",
+    "seed-traces": "node scripts/seed-traces.ts",
+    "verify": "npm run typecheck && npm test && npm run regress"
   },
   "devDependencies": {
     "@types/node": "22.20.5",

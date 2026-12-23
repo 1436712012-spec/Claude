@@ -662,7 +662,7 @@ const SCENARIOS = { 'sim-autopilot': simAutopilot, 'site-pan': sitePan, 'site-of
 
 prepareFixtures();
 const pw = await loadPlaywright();
-const server = await createServer({ root: ROOT, logLevel: 'error', server: { port: 5190 } });
+const server = await createServer({ root: ROOT, logLevel: 'error', server: { port: Number(process.env.E2E_PORT ?? 5190) } });
 await server.listen();
 const base = server.resolvedUrls.local[0].replace(/\/$/, '');
 try {
