@@ -10,6 +10,7 @@
 //   lifecycle       防息屏、切到后台再回来、摄像头被结束 / 画面冻结 / 被占用时的恢复
 //   record-replay   现场记录到连拍为止，从复盘页导出，在 Node 里离线回放，必须与现场逐步一致
 //   review-compare  复盘对照台：分割线进场动画、拖动、叠影、键盘调节、切换连拍；拍偏、横竖拍反时标出的差异与实际一致
+//   field           真机实测台：定标、按剧本实测、当场判定、导出；导出的记录在 Node 里重新判定，结论必须与手机上一致
 //   perf            同一构建下比较「全部在主线程」与「视觉、人体检测都在 Worker」的主线程负担与画面卡顿
 //
 // 用法：npm run e2e（首次会下载测试照片、用 ffmpeg 生成伪造摄像头视频，存在 e2e/fixtures/，已被 git 忽略）
@@ -23,6 +24,8 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { SPOTS } from '../src/data/spots.ts';
 import { deviceFromAttitude } from '../src/engine/orientation.ts';
+import { focalY } from '../src/engine/camera.ts';
+import { summarize } from '../src/engine/regress.ts';
 import { replayTrace } from '../src/engine/replay.ts';
 import { isGzip, parseTrace } from '../src/engine/trace.ts';
 
@@ -67,7 +70,12 @@ function prepareFixtures() {
   // 始终没对准：在偏右 12% 与偏右 6% 之间摆一次（提供锁定所需的运动，但不进入 ±3° 容差），然后停在偏右 12%。
   // 不能让画面经过正对位置：那样应用会在经过时合理地连拍，测不到「锁定后方向不对」的情形
   makeVideo(join(FIX, 'pan-swing.mjpeg'), 'if(lt(t,2),240,if(lt(t,4.5),240-60*(t-2)/2.5,if(lt(t,7),180+60*(t-4.5)/2.5,240)))');
+  // 真机实测「从左边扫过来」：在偏左 12% 停 6 秒（留给倒数），4 秒内转到定标方向，然后保持
+  makeVideo(join(FIX, 'field-sweep.mjpeg'), FIELD_X.replaceAll('T', 't'));
 }
+
+/** 实测视频的窗口位置（像素），T 为秒；注入罗盘朝向时用同一个式子，保证画面与朝向同步 */
+const FIELD_X = 'if(lt(T,6),0,if(lt(T,10),120*(T-6)/4,120))';
 
 const results = [];
 function record(name, ok, detail) {
@@ -286,6 +294,79 @@ async function practiceSensor(pw, base) {
     record('practice-sensor/俯仰调到位后连拍', !!reached, fmt(tl));
   });
   record('practice-sensor/无页面错误', errors.length === 0, errors.join('; ') || '无');
+}
+
+async function field(pw, base) {
+  const downloads = [];
+  const errors = await withBrowser(pw, join(FIX, 'field-sweep.mjpeg'), async (page) => {
+    page.on('download', (d) => downloads.push(d));
+    await page.goto(`${base}/?t=${encodeURIComponent(NOW)}#/field`);
+    record('field/未定标时不能开始', (await page.locator('.fd-drill a').count()) === 0 && (await page.locator('.fd-drill').count()) === 4, '四段剧本列出，提示先定标');
+    // 安卓罗盘：朝向由当前视频的播放时间推出，与画面同步；罗盘比真实方向偏 6°
+    // 仰角 7.2° 与照片里海平线的位置一致；竖直举着时 alpha = −朝向、beta = 90 + 仰角
+    await page.evaluate(
+      ({ f }) => {
+        const x = (t) => (t < 6 ? 0 : t < 10 ? (120 * (t - 6)) / 4 : 120);
+        window.__ori = setInterval(() => {
+          const v = document.querySelector('video');
+          if (!v) return;
+          const deg = (Math.atan((((x(v.currentTime % 24) - 120) / 1000) * 1.5) / f) * 180) / Math.PI;
+          const heading = 143 + deg + (Math.random() - 0.5) * 0.2;
+          window.dispatchEvent(new DeviceOrientationEvent('deviceorientationabsolute', { alpha: 360 - heading, beta: 97.2, gamma: 0, absolute: true }));
+        }, 33);
+      },
+      { f: focalY({ aspect: 1.5, longFov: 67.3 }) },
+    );
+    await page.getByRole('button', { name: '打开摄像头体检' }).click();
+    // 等画面转到定标方向并停稳
+    await page.waitForFunction(() => (document.querySelector('video')?.currentTime ?? 0) > 11, null, { timeout: 20000 });
+    const health = await page.locator('.fd-checks').innerText();
+    record('field/体检：读出摄像头与罗盘', /960×640/.test(health) && /绝对朝向（罗盘），每秒 \d+ 次/.test(health), health.replace(/\n+/g, ' '));
+    await page.screenshot({ path: join(OUT, 'field-check.png'), fullPage: true });
+    await page.getByRole('button', { name: '拍下定标照' }).click();
+    await page.locator('.fd-drill a').first().waitFor({ timeout: 5000 });
+    const ref = await page.locator('.fd-checks').innerText();
+    record('field/定标：记下正确方向，地平线与重力核对', /罗盘 14[234]°/.test(ref) && /与重力一致/.test(ref), ref.replace(/\n+/g, ' '));
+
+    const doDrill = async (id) => {
+      await page.locator(`[data-drill="${id}"] a`).click();
+      await page.getByRole('button', { name: '开始', exact: true }).click();
+      await page.waitForTimeout(6500);
+      await page.screenshot({ path: join(OUT, `field-${id}.png`) });
+      await page.waitForFunction(() => location.hash === '#/field', null, { timeout: 40000 });
+      await page.locator(`[data-drill="${id}"] .fd-verdict`).waitFor({ timeout: 5000 });
+      return { cls: await page.locator(`[data-drill="${id}"]`).getAttribute('class'), text: (await page.locator(`[data-drill="${id}"] .fd-verdict`).innerText()).replace(/\n+/g, '；') };
+    };
+    const sweep = await doDrill('sweep');
+    record('field/从左边扫过来：判定通过，方向误差可核对', /pass/.test(sweep.cls) && /相差 [\d.]+°/.test(sweep.text), sweep.text);
+    // 同一段视频里目标明明在画面中，拿它冒充「背对目标」：判定必须不通过
+    const other = await doDrill('elsewhere');
+    record('field/没按剧本做（画面里就是目标）：判定不通过', /fail/.test(other.cls) && /误锁定/.test(other.text), other.text);
+    await page.screenshot({ path: join(OUT, 'field-done.png'), fullPage: true });
+
+    // 结果要经得起浏览器被系统回收
+    await page.reload();
+    await page.locator('.fd-summary').waitFor({ timeout: 5000 });
+    record('field/刷新后结果仍在', (await page.locator('.fd-verdict').count()) === 2, (await page.locator('.fd-summary').innerText()).split('\n').at(-1));
+    await page.getByRole('button', { name: '导出全部记录' }).click();
+    for (let i = 0; i < 40 && downloads.length < 3; i++) await page.waitForTimeout(100);
+    const files = {};
+    for (const d of downloads) {
+      const p = join(OUT, d.suggestedFilename());
+      await d.saveAs(p);
+      files[d.suggestedFilename()] = p;
+    }
+    const names = Object.keys(files);
+    const report = JSON.parse(readFileSync(files['photo-spots-field-report.json'], 'utf8'));
+    const same = report.every((r) => {
+      let bytes = readFileSync(files[r.name]);
+      if (isGzip(bytes)) bytes = gunzipSync(bytes);
+      const s = summarize(parseTrace(bytes));
+      return s.pass === r.verdict.pass && s.drill === r.drill && s.metrics.switches === r.verdict.metrics.switches;
+    });
+    record('field/导出的记录离线重新判定，与手机上一致', names.length === 3 && report.length === 2 && same, names.join('、'));
+  });
+  record('field/无页面错误', errors.length === 0, errors.join('; ') || '无');
 }
 
 /**
@@ -658,7 +739,7 @@ async function perfAB(pw, base) {
   writeFileSync(join(OUT, 'perf.json'), JSON.stringify(rows, null, 2));
 }
 
-const SCENARIOS = { 'sim-autopilot': simAutopilot, 'site-pan': sitePan, 'site-off': siteOff, 'site-compass': siteCompass, 'practice-sensor': practiceSensor, lifecycle, 'record-replay': recordReplay, 'review-compare': reviewCompare, perf: perfAB };
+const SCENARIOS = { 'sim-autopilot': simAutopilot, 'site-pan': sitePan, 'site-off': siteOff, 'site-compass': siteCompass, 'practice-sensor': practiceSensor, lifecycle, 'record-replay': recordReplay, 'review-compare': reviewCompare, field, perf: perfAB };
 
 prepareFixtures();
 const pw = await loadPlaywright();

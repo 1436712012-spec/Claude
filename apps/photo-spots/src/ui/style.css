@@ -48,6 +48,7 @@ p { line-height: 1.65; margin: 0 0 8px; }
 .btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line-2); }
 .btn.small { padding: 7px 13px; font-size: 13px; }
 .btn[disabled] { opacity: 0.5; }
+.btn[hidden] { display: none; }
 .btn-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip { font-family: var(--mono); font-size: 13px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--mute); background: transparent; cursor: default; }
@@ -63,7 +64,7 @@ button.chip { cursor: pointer; }
 .aperture { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--gold); position: relative; }
 .aperture::after { content: ''; position: absolute; inset: 4px; border-radius: 50%; background: conic-gradient(var(--gold) 0 60deg, transparent 60deg 120deg, var(--gold) 120deg 180deg, transparent 180deg 240deg, var(--gold) 240deg 300deg, transparent 300deg); }
 .brand h1 { font-size: clamp(34px, 8vw, 52px); line-height: 1.15; margin-bottom: 16px; }
-.home-nav { margin-top: 18px; }
+.home-nav { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 10px; }
 .spot-list { display: grid; gap: 16px; }
 .spot-hero { position: relative; display: block; border-radius: 18px; overflow: hidden; text-decoration: none; border: 1px solid var(--line); aspect-ratio: 4 / 3; background: #000; }
 .spot-hero img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.6s ease; }
@@ -257,6 +258,39 @@ body[data-page='guide'] { overflow: hidden; }
   .g-panel { grid-column: 2; grid-row: 1 / span 3; max-height: none; border-top: 0; border-left: 1px solid var(--line); align-content: start; padding: 16px; }
   .instr-text { font-size: 23px; }
 }
+
+/* —— 真机实测 —— */
+.drill-strip { display: grid; gap: 6px; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(242, 178, 92, 0.4); background: rgba(242, 178, 92, 0.07); }
+.drill-strip ol { margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.6; color: #d9d4ca; }
+.drill-bar { height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.drill-bar i { display: block; height: 100%; width: 0; background: var(--gold); transition: width 0.2s linear; }
+/* 实测时按剧本的步骤就够了，参考图说明让位 */
+.drilling .notes { display: none; }
+.fd-head h1 { font-size: 30px; margin-bottom: 10px; }
+.fd-view { border-radius: 10px; overflow: hidden; background: #05060a; }
+.fd-view video, .fd-view img { display: block; width: 100%; max-height: 52dvh; object-fit: contain; }
+.fd-checks { display: grid; gap: 1px; margin: 12px 0; }
+.fd-check { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.fd-check span { color: var(--mute); white-space: nowrap; }
+.fd-check b { font-weight: 600; text-align: right; }
+.fd-check.ok b { color: var(--mint); }
+.fd-check.bad b { color: var(--gold); }
+.fd-drills { display: grid; gap: 12px; }
+.fd-drill { padding: 14px; border-radius: 12px; border: 1px solid var(--line-2); border-left-width: 3px; }
+.fd-drill.pass { border-left-color: var(--mint); }
+.fd-drill.fail { border-left-color: var(--red); }
+.fd-drill header { display: flex; align-items: center; gap: 10px; }
+.fd-drill header strong { font-family: var(--serif); font-size: 17px; flex: 1; }
+.fd-drill header em { font-style: normal; font-size: 12px; font-weight: 700; }
+.fd-drill.pass header em { color: var(--mint); }
+.fd-drill.fail header em { color: var(--red); }
+.fd-no { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, 0.08); font: 700 12px var(--mono); }
+.fd-drill ol { margin: 10px 0; padding-left: 20px; font-size: 14px; line-height: 1.7; }
+.fd-verdict { list-style: none; margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; background: rgba(255, 255, 255, 0.04); font-size: 12.5px; line-height: 1.8; }
+.fd-verdict .ok::before { content: '✓ '; color: var(--mint); }
+.fd-verdict .bad { color: var(--red); }
+.fd-verdict .bad::before { content: '✕ '; }
+.fd-summary { margin: 14px 0; padding: 12px; border-radius: 10px; background: #07080c; border: 1px solid var(--line); font: 12px/1.7 var(--mono); white-space: pre-wrap; word-break: break-word; user-select: text; }
 
 /* —— 复盘 —— */
 /* 复盘对照台：照片、参考图、标注叠在同一画框里；横向拖动交给脚本，竖向仍可滚动页面 */

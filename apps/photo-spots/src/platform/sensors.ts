@@ -46,6 +46,8 @@ export class OrientationSensor {
   private roll = new Smoother(0.3);
   private latest: SensorReading | null = null;
   private lastAt = 0;
+  /** 最近的事件时刻，用来报告上报频率 */
+  private stamps: number[] = [];
   private absoluteSeen = false;
   /** 罗盘读数 + offset = 真北朝向 */
   private offset: number;
@@ -83,6 +85,15 @@ export class OrientationSensor {
     const source: HeadingSource = this.calibrated ? 'calibrated' : absolute ? 'absolute' : 'relative';
     this.latest = { attitude, source, trusted: source !== 'relative' };
     this.lastAt = performance.now();
+    this.stamps.push(this.lastAt);
+    if (this.stamps.length > 60) this.stamps.shift();
+  }
+
+  /** 每秒上报次数；没有读数时为 0。明显低于 30 时指令会跟不上手 */
+  rate(): number {
+    const n = this.stamps.length;
+    if (n < 2 || !this.read()) return 0;
+    return Math.round(((n - 1) * 1000) / (this.stamps[n - 1] - this.stamps[0]));
   }
 
   /** 最近 1 秒内没有读数视为没有传感器（桌面浏览器会注册事件但从不触发） */

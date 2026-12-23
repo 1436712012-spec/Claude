@@ -81,6 +81,7 @@ test('参考图轮廓太少、无从比对方向：其余到位后请用户自�
   const out = settle(pipe, still);
   assert.equal(out.instruction.key, 'aim-confirm', out.instruction.text);
   assert.equal(out.assessment.ready, false);
+  assert.equal(Math.round(out.assessment.total * 100), 100, '无法判断的方向不扣分，否则永远到不了高分');
   // 手机歪着时先提示摆正，确认方向排在最后
   const tilted = settle(new GuidePipeline({ ...imported, aimCue: { kind: 'photo' } }), { ...still, roll: 12 });
   assert.equal(tilted.instruction.key, 'roll-ccw');
@@ -117,4 +118,13 @@ test('参考图有地平线：俯仰已知，与重力测得的俯仰相差过�
     const out = pipe.step({ now, attitude, headingTrusted: false, aspect, longFov, pose: null, toStand: null, vision: { align: alignAt(attitude.heading), motion: null, capture: { at: now, attitude } } });
     assert.notEqual(out.fused.state, 'locked');
   }
+});
+
+test('方向还没确定时不显示高分：手机端平也不是「已经对准」', () => {
+  const searching = settle(new GuidePipeline(imported), still);
+  assert.equal(searching.instruction.key, 'aim-search');
+  assert.ok(searching.assessment.total < 0.5, `总分 ${Math.round(searching.assessment.total * 100)}`);
+  // 就地练习不比对方向，不因此扣分
+  const practice = settle(new GuidePipeline({ ...imported, pitchUnknown: true }, { practice: true }), still);
+  assert.equal(Math.round(practice.assessment.total * 100), 100);
 });

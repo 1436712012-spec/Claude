@@ -311,7 +311,9 @@ export function assess(target: ShotTarget, obs: Observation): Assessment {
   let wsum = 0;
   let total = 0;
   for (const fct of factors.values()) {
-    if (!fct.available || !WEIGHTS[fct.key]) continue;
+    // 现场必须对准方向：还没确定时按 0 分计入，否则手机端平就会显示 100 分。练习与只能靠人眼判断方向时不计
+    const undecided = fct.key === 'aim' && !obs.practice && !aimByEye(target, obs);
+    if ((!fct.available && !undecided) || !WEIGHTS[fct.key]) continue;
     wsum += WEIGHTS[fct.key];
     total += WEIGHTS[fct.key] * fct.score;
   }
@@ -368,6 +370,11 @@ function holdInstruction(ready: boolean): Instruction {
   };
 }
 
+/** 方向无从自动判断、只能由用户对照参考图：没有轮廓可比，又没有可以用地标校准的陀螺仪 */
+function aimByEye(target: ShotTarget, obs: Observation): boolean {
+  return !!target.aimCue && !(target.aimCue.kind === 'landmark' && obs.attitude);
+}
+
 /**
  * 按优先级列出此刻所有仍需执行的「原子指令」（每条只调整一个量），第一条就是要显示的指令。
  * 返回完整清单而不只是第一条，是为了让会话判断「屏幕上那条旧指令是否已经过时」：
@@ -420,7 +427,7 @@ function collectInstructions(
   const coarse = !!aimError && (Math.abs(aimError.heading) > tol.heading * 3 || Math.abs(aimError.pitch) > tol.pitch * 3);
   if (coarse) out.push(...aim);
   // 没有轮廓可比时不能再提示「贴合参考轮廓」：用户照做也永远对不上。没有陀螺仪时地标校准也无从谈起
-  const byEye = !aimError && !obs.practice && !!target.aimCue && !(target.aimCue.kind === 'landmark' && obs.attitude);
+  const byEye = !aimError && !obs.practice && aimByEye(target, obs);
   if (!aimError && !obs.practice && !byEye) {
     const landmark = target.aimCue?.kind === 'landmark' ? target.aimCue.name : null;
     out.push(
@@ -438,7 +445,7 @@ function collectInstructions(
             key: 'aim-search',
             factor: 'aim',
             text: '慢慢转动手机，让画面贴合参考轮廓',
-            detail: obs.attitude ? '罗盘未校准：以画面比对为准' : '没有方向传感器：转动中比对画面，确认对上后锁定',
+            detail: obs.attitude ? (target.headingUnknown ? '参考图没有朝向信息：以画面比对为准' : '罗盘未校准：以画面比对为准') : '没有方向传感器：转动中比对画面，确认对上后锁定',
             speech: '慢慢转动，对上参考轮廓',
             magnitude: 0.5,
             action: { kind: 'turn', amount: 0 },

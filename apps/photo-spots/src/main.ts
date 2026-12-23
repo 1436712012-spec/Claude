@@ -4,6 +4,7 @@ import { cardPage, homePage, notFound, spotPage } from './ui/pages/browse.ts';
 import { guidePage } from './ui/pages/guide.ts';
 import { reviewPage } from './ui/pages/review.ts';
 import { importPage } from './ui/pages/import.ts';
+import { fieldPage } from './ui/pages/field.ts';
 
 const root = document.getElementById('app')!;
 let dispose: (() => void) | null = null;
@@ -36,6 +37,9 @@ function route() {
       break;
     case 'import':
       importPage(root);
+      break;
+    case 'field':
+      dispose = fieldPage(root);
       break;
     default:
       notFound(root);

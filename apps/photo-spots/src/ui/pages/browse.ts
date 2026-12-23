@@ -60,7 +60,7 @@ export function homePage(root: HTMLElement) {
         h('div', { class: 'brand-mark' }, h('span', { class: 'aperture' }), h('span', null, '最美拍照打卡点')),
         h('h1', null, '到了景点，', h('br'), '照着拍就好看。'),
         h('p', { class: 'lede' }, '每个机位都写清楚四件事：站哪里、朝哪拍、几点拍、手机怎么拿。到了现场打开取景引导，一条一条照做，人和景就都对了。'),
-        h('nav', { class: 'home-nav' }, h('a', { class: 'btn ghost', href: '#/import' }, '导入攻略 / 地图链接')),
+        h('nav', { class: 'home-nav' }, h('a', { class: 'btn ghost', href: '#/import' }, '导入攻略 / 地图链接'), h('a', { class: 'btn ghost', href: '#/field' }, '真机实测')),
       ),
       h(
         'section',

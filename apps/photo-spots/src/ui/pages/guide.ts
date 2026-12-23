@@ -8,7 +8,7 @@ import type { FusionState } from '../../engine/fusion.ts';
 import type { Action, Assessment, FactorKey, Instruction, Observation, ShotTarget } from '../../engine/guidance.ts';
 import { FACTOR_LABEL } from '../../engine/guidance.ts';
 import { GuidePipeline, type StepInput } from '../../engine/pipeline.ts';
-import { TraceWriter, type StepShown } from '../../engine/trace.ts';
+import { TraceWriter, parseTrace, type StepShown } from '../../engine/trace.ts';
 import { quantizeGray } from '../../engine/vision.ts';
 import { bearingDeg, distanceM } from '../../engine/geo.ts';
 import type { LightIntent, LightRelation } from '../../engine/light.ts';
@@ -30,6 +30,9 @@ import { LocationWatcher } from '../../platform/location.ts';
 import { PoseClient } from '../../platform/pose-client.ts';
 import { VisionClient } from '../../platform/vision.ts';
 import { deliverFile, formatSize, gzip, type TraceFile } from '../../platform/trace-io.ts';
+import { findDrill, judgeDrill } from '../../engine/drill.ts';
+import { replayTrace } from '../../engine/replay.ts';
+import { saveRun } from '../../platform/field-store.ts';
 import { OrientationSensor, requestOrientationPermission } from '../../platform/sensors.ts';
 import { Simulator } from '../../sim/simulator.ts';
 import { referenceEdges, renderShot } from '../../sim/reference.ts';
@@ -200,6 +203,8 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
     return () => undefined;
   }
   const { target } = plan;
+  /** 从真机实测台进来：按剧本自动记录、判定，结束后回到实测台，不进复盘页 */
+  const drill = mode === 'site' ? findDrill(params.get('drill')) : null;
   const feedback = new Feedback();
   /** 融合 → 评估 → 会话防抖，与离线回放共用（engine/pipeline.ts）；开始现场记录时换一个新的，保证回放从同样的初始状态出发 */
   const newPipeline = () => new GuidePipeline(target, { practice: mode === 'demo' });
@@ -409,6 +414,7 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
       };
       cleanups.push(() => pc.dispose());
       start();
+      if (drill) startDrill();
     }
   }
 
@@ -493,7 +499,7 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
     const how = deliverFile(finishedTrace);
     show(how === 'shared' ? '已打开分享' : '已开始下载', 1600);
   });
-  side.append(h('div', { class: 'rec-panel' }, h('div', { class: 'rec-row' }, h('strong', null, '现场记录'), recBtn, exportBtn), recInfo, diag));
+  if (!drill) side.append(h('div', { class: 'rec-panel' }, h('div', { class: 'rec-row' }, h('strong', null, '现场记录'), recBtn, exportBtn), recInfo, diag));
 
   function startRecording() {
     // 从干净的状态开始：融合锁定、防抖计时、里程计都无法写进文件，回放必须与现场从同一起点出发
@@ -515,6 +521,7 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
         target,
         refEdges: plan!.refEdges ? Array.from(plan!.refEdges) : null,
         userAgent: navigator.userAgent,
+        ...(drill ? { drill: { id: drill.id, truthHeading: findImported(id)?.field?.truthHeading ?? null } } : {}),
       },
       now,
     );
@@ -533,7 +540,8 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
     recBadge.hidden = true;
     recBtn.textContent = '开始记录';
     const seconds = Math.round((performance.now() - w.startedAt) / 1000);
-    const bytes = await gzip(w.finish());
+    const raw = w.finish();
+    const bytes = await gzip(raw);
     const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
     // 文件名只用 ASCII：部分浏览器遇到中文下载名会退回成「download」
     finishedTrace = { name: `photo-spots-${id}-${stamp}.pstrace`, blob: new Blob([bytes as BlobPart]), seconds, frames: w.frames };
@@ -541,8 +549,90 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
     exportBtn.hidden = false;
     exportBtn.textContent = `导出记录（${formatSize(bytes.length)}）`;
     recInfo.textContent = `${seconds} 秒，${w.frames} 帧画面、${w.steps} 步。用 npm run replay 离线回放。`;
-    show(message, 1600);
+    if (drill) void judge(raw, finishedTrace);
+    else show(message, 1600);
     return finishedTrace;
+  }
+
+  // —— 实测剧本 ——
+  const drillClock = h('span', { class: 'mono' }, '');
+  const drillDone = h('button', { class: 'btn small', hidden: true, onclick: () => void stopRecording('') }, '做完了');
+  const drillBar = h('i');
+  if (drill) {
+    page.classList.add('drilling');
+    page.querySelector('.g-panel')!.prepend(
+      h(
+        'div',
+        { class: 'drill-strip' },
+        h('div', { class: 'rec-row' }, h('strong', null, `实测：${drill.title}`), drillClock, drillDone),
+        h('div', { class: 'drill-bar' }, drillBar),
+        h('ol', null, ...drill.steps.map((t) => h('li', null, t))),
+      ),
+    );
+  }
+
+  /** 摄像头就绪后倒数三秒再开始：留时间把手机举到剧本要求的起始方向 */
+  function startDrill() {
+    let left = 3;
+    const count = () => {
+      if (disposed) return;
+      if (left > 0) {
+        drillClock.textContent = `${left} 秒后开始`;
+        show(`举到起始方向，${left} 秒后开始`, 900);
+        left--;
+        setTimeout(count, 1000);
+        return;
+      }
+      startRecording();
+      drillDone.hidden = false;
+      feedback.chime();
+      const began = performance.now();
+      const timer = setInterval(() => {
+        const sec = (performance.now() - began) / 1000;
+        const rest = drill!.seconds - sec;
+        drillClock.textContent = `${Math.max(0, Math.ceil(rest))} 秒`;
+        drillBar.style.width = `${Math.min(100, (sec / drill!.seconds) * 100)}%`;
+        if (!recorder) clearInterval(timer);
+        else if (rest <= 0) void stopRecording('');
+      }, 200);
+      cleanups.push(() => clearInterval(timer));
+    };
+    count();
+  }
+
+  /** 用回放判定而不是用现场状态：手机上看到的结论与开发机上 npm run regress 得到的是同一套逻辑 */
+  async function judge(raw: Uint8Array, file: TraceFile) {
+    drillDone.hidden = true;
+    drillClock.textContent = '正在判定…';
+    await new Promise((r) => setTimeout(r, 60));
+    const trace = parseTrace(raw);
+    const verdict = judgeDrill(trace.header.drill!, replayTrace(trace))!;
+    const reading = sensor?.read();
+    try {
+      await saveRun({
+        id: `run-${Date.now().toString(36)}`,
+        at: Date.now(),
+        drill: drill!.id,
+        name: file.name.replace(`-${id}-`, `-${drill!.id}-`),
+        seconds: file.seconds,
+        blob: file.blob,
+        verdict,
+        device: {
+          userAgent: navigator.userAgent,
+          camera: cam ? `${cam.video.videoWidth}×${cam.video.videoHeight}` : '无',
+          heading: reading?.source ?? 'none',
+          sensorHz: sensor?.rate() ?? 0,
+          wakeLock: wake?.state ?? 'unsupported',
+          pitchError: findImported(id)?.field?.pitchError ?? null,
+          perf: page.dataset.perf ? (JSON.parse(page.dataset.perf) as Record<string, unknown>) : null,
+        },
+      });
+    } catch {
+      show('本机存储空间不足，这一段没能保存', 4000);
+      drillClock.textContent = verdict.pass ? '通过（未保存）' : '不通过（未保存）';
+      return;
+    }
+    if (!disposed) location_hash('#/field');
   }
 
   // —— 模拟器操作面板 ——
@@ -744,7 +834,9 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
         feedback.chime();
         feedback.vibrate(20);
       }
-      if (e.type === 'burst' && !capturing) void burst(a);
+      // 实测时连拍就是终点：记录到这一步为止，直接判定
+      if (e.type === 'burst' && drill) void stopRecording('');
+      else if (e.type === 'burst' && !capturing) void burst(a);
     }
     renderHud(a, fused.attitude, now, aspect, fov);
   }
@@ -888,7 +980,8 @@ export function guidePage(root: HTMLElement, id: string, params: URLSearchParams
   }
 
   shutter.addEventListener('click', () => {
-    if (lastA && !capturing) void burst(lastA);
+    if (drill) void stopRecording('');
+    else if (lastA && !capturing) void burst(lastA);
   });
 
   // 首次进入时说明这页怎么用

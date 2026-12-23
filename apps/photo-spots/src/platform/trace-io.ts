@@ -23,20 +23,27 @@ export interface TraceFile {
 
 /** 交给用户：能分享就分享（同步发起，保住点击带来的授权），否则下载 */
 export function deliverFile(file: TraceFile): 'shared' | 'downloaded' {
-  const f = new File([file.blob], file.name, { type: 'application/octet-stream' });
+  return deliverFiles([file]);
+}
+
+/** 多个文件一次交出：分享面板里一次选好去处；退回下载时逐个触发，浏览器可能会询问是否允许下载多个文件 */
+export function deliverFiles(files: { name: string; blob: Blob }[]): 'shared' | 'downloaded' {
+  const list = files.map((f) => new File([f.blob], f.name, { type: 'application/octet-stream' }));
   const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
-  if (nav.share && nav.canShare?.({ files: [f] })) {
-    void nav.share({ files: [f], title: file.name }).catch(() => undefined);
+  if (nav.share && nav.canShare?.({ files: list })) {
+    void nav.share({ files: list, title: files[0].name }).catch(() => undefined);
     return 'shared';
   }
-  const url = URL.createObjectURL(file.blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = file.name;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 30000);
+  for (const f of files) {
+    const url = URL.createObjectURL(f.blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = f.name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
   return 'downloaded';
 }
 

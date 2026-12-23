@@ -47,6 +47,8 @@ export interface ImportedCard {
   lens: Lens;
   analysis: Omit<ReferenceAnalysis, 'sceneEdges'> & { sceneEdges: number[] };
   stand: { lat: number; lng: number } | null;
+  /** 真机实测的定标照：拍下那一刻的罗盘读数；没有绝对朝向时 truthHeading 为 null */
+  field?: { truthHeading: number | null; lead: number; /** 由地平线推算的仰角 − 重力测得的仰角；任一缺失时为 null */ pitchError: number | null };
 }
 
 const KEY = 'photo-spots.imported';
@@ -72,3 +74,6 @@ export function saveImported(card: ImportedCard): boolean {
 export function findImported(id: string): ImportedCard | null {
   return loadImported().find((c) => c.id === id) ?? null;
 }
+
+/** 最近一张定标照 */
+export const latestFieldRef = (): ImportedCard | null => loadImported().find((c) => c.field) ?? null;

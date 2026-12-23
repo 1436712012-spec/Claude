@@ -9,6 +9,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "field": "node scripts/field.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test test/*.test.ts",
     "e2e": "node e2e/run.mjs",

@@ -8,3 +8,5 @@ e2e/out/
 e2e/fixtures/
 # 开发服务器日志
 *.log
+# npm run field 生成的本机自签名证书
+.cert/
