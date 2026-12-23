@@ -24,7 +24,7 @@ def calm(z, ids=None):
     """Grass, fur and pile have as many distances as threads. Where many points disagree with their neighbourhood the distance is made one surface again; edges and single bars stay as they are."""
     d = (1. / np.maximum(z, 1e-3)).astype("f4"); m = d
     for _ in range(3): m = cv2.medianBlur(m, 5)
-    e = (np.abs(d - m) > np.maximum(.010 * d, .0015)).astype("f4"); n = 17 if z.shape[1] > 500 else 9; k = cv2.blur(e, (n, n)); g = cv2.GaussianBlur(m, (0, 0), 1.2); m = np.where(np.abs(g - m) < .04 * m, g, m); ok = k > .22; ok = ok if ids is None else ok & (cv2.dilate((ids >= 25).astype("u1"), np.ones((5, 5), np.uint8)) == 0); return np.where(ok, m, d), k
+    e = (np.abs(d - m) > np.maximum(.010 * d, .0015)).astype("f4"); n = 17 if z.shape[1] > 500 else 9; k = cv2.blur(e, (n, n)); g = cv2.GaussianBlur(m, (0, 0), 1.2); m = np.where(np.abs(g - m) < .04 * m, g, m); ok = k > .22; ok = ok if ids is None else ok & (cv2.dilate(((ids >= 25) & (np.bincount(ids.ravel(), minlength=256)[ids] < .02 * ids.size)).astype("u1"), np.ones((5, 5), np.uint8)) == 0); return np.where(ok, m, d), k
 
 
 def behind(c4, z, ids, still=4, big=8):
