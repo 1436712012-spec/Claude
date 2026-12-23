@@ -1,21 +1,18 @@
-// 可视化部件：光线时间轴、太阳轨迹罗盘、手机高度示意、镜头与横竖标识、取景框叠加层、复盘对照标注。
+// 可视化部件：太阳轨迹罗盘、取景框叠加层、复盘对照标注、航向刻度带。
 import { DEG, angleDiff, norm360 } from '../engine/angles.ts';
 import { BONES } from '../engine/pose.ts';
 import type { Landmark } from '../engine/pose.ts';
 import { FULL_FRAME, toFrame } from '../engine/compare.ts';
 import type { CompareMarks, Rect, Span } from '../engine/compare.ts';
-import type { PhoneHeight, ShotTarget } from '../engine/guidance.ts';
-import { PHONE_HEIGHT_LABEL, PHONE_HEIGHT_M } from '../engine/guidance.ts';
-import type { FrameOrientation, Lens } from '../engine/camera.ts';
+import type { ShotTarget } from '../engine/guidance.ts';
+import type { Lens } from '../engine/camera.ts';
 import { hfovDeg } from '../engine/camera.ts';
 import { aspectOf } from '../engine/shot.ts';
-import type { TimeWindow, WindowKind } from '../engine/light.ts';
-import { WINDOW_LABEL, formatClock } from '../engine/light.ts';
 import { sunPosition } from '../engine/sun.ts';
 import { bearingDeg } from '../engine/geo.ts';
 import type { ShotCard, Spot } from '../data/spots.ts';
 import type { LocalDay } from './lightinfo.ts';
-import { h, s } from './dom.ts';
+import { s } from './dom.ts';
 
 export const COLOR = {
   mint: '#7ef0c4',
@@ -25,45 +22,6 @@ export const COLOR = {
   mute: '#8d93a0',
   red: '#ff7a66',
 };
-
-export const KIND_COLOR: Record<WindowKind, string> = {
-  night: '#121a33',
-  'blue-am': '#3d5cb8',
-  'golden-am': '#eaa24c',
-  day: '#a9cdea',
-  'golden-pm': '#eaa24c',
-  'blue-pm': '#3d5cb8',
-};
-
-/** 今天的光线时间轴：0~24 点的色带 + 现在 + 各机位的可拍时间窗 */
-export function lightTimeline(day: LocalDay, nowMs: number, marks: { label: string; windows: TimeWindow[] }[]): SVGSVGElement {
-  const W = 340;
-  const barY = 18 + marks.length * 12;
-  const H = barY + 40;
-  const x = (ms: number) => ((ms - day.light.dayStartMs) / 86400000) * W;
-  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'timeline', role: 'img', 'aria-label': '今日光线时间轴' });
-  for (const seg of day.light.segments) {
-    svg.append(s('rect', { x: x(seg.startMs), y: barY, width: Math.max(0.5, x(seg.endMs) - x(seg.startMs)), height: 14, fill: KIND_COLOR[seg.kind] }, s('title', null, WINDOW_LABEL[seg.kind])));
-  }
-  marks.forEach((m, i) => {
-    const y = 10 + i * 12;
-    svg.append(s('text', { x: 0, y: y + 3, class: 'tl-label' }, m.label));
-    for (const w of m.windows) {
-      svg.append(s('rect', { x: x(w.startMs), y: y - 1, width: Math.max(2, x(w.endMs) - x(w.startMs)), height: 6, rx: 3, fill: COLOR.mint }));
-    }
-  });
-  for (let hr = 0; hr <= 24; hr += 6) {
-    svg.append(s('text', { x: (hr / 24) * W, y: barY + 28, class: 'tl-hour', 'text-anchor': hr === 0 ? 'start' : hr === 24 ? 'end' : 'middle' }, `${hr}:00`));
-  }
-  const nx = x(nowMs);
-  if (nx >= 0 && nx <= W) {
-    svg.append(s('line', { x1: nx, x2: nx, y1: 4, y2: barY + 18, stroke: COLOR.ink, 'stroke-width': 1.5 }));
-    svg.append(s('circle', { cx: nx, cy: barY + 7, r: 4, fill: COLOR.ink }));
-  }
-  if (day.light.sunriseMs) svg.append(s('text', { x: x(day.light.sunriseMs), y: barY + 40, class: 'tl-sun', 'text-anchor': 'middle' }, `日出 ${formatClock(day.light.sunriseMs, day.offset)}`));
-  if (day.light.sunsetMs) svg.append(s('text', { x: x(day.light.sunsetMs), y: barY + 40, class: 'tl-sun', 'text-anchor': 'middle' }, `日落 ${formatClock(day.light.sunsetMs, day.offset)}`));
-  return svg;
-}
 
 /**
  * 太阳轨迹罗盘：北在上，外圈是地平线，越往圆心太阳越高。
@@ -117,39 +75,6 @@ export function sunDial(spot: Spot, day: LocalDay, nowMs: number, cards: ShotCar
 
 function lensFov(l: Lens): number {
   return { 0.5: 106.1, 1: 67.3, 2: 36.8, 3: 25.3 }[l];
-}
-
-/** 手机高度示意：1.65 米的人形 + 四档高度，目标档位高亮 */
-export function phoneHeightFigure(target: PhoneHeight): SVGSVGElement {
-  const H = 150;
-  const ground = 140;
-  const scale = 120 / 1.9;
-  const y = (m: number) => ground - m * scale;
-  const svg = s('svg', { viewBox: `0 0 150 ${H}`, class: 'height-fig', role: 'img', 'aria-label': PHONE_HEIGHT_LABEL[target] });
-  svg.append(s('line', { x1: 8, x2: 142, y1: ground, y2: ground, class: 'hf-ground' }));
-  // 人形（1.65 米）
-  const top = y(1.65);
-  const g = s('g', { class: 'hf-person' });
-  g.append(s('circle', { cx: 44, cy: top + 9, r: 9 }));
-  g.append(s('path', { d: `M44,${top + 20} L44,${y(0.85)} M44,${top + 28} L30,${y(0.95)} M44,${top + 28} L58,${y(0.95)} M44,${y(0.85)} L35,${ground} M44,${y(0.85)} L53,${ground}` }));
-  svg.append(g);
-  for (const k of Object.keys(PHONE_HEIGHT_M) as PhoneHeight[]) {
-    const yy = y(PHONE_HEIGHT_M[k]);
-    const on = k === target;
-    svg.append(s('line', { x1: 70, x2: 142, y1: yy, y2: yy, class: on ? 'hf-level on' : 'hf-level' }));
-    svg.append(s('rect', { x: 96, y: yy - 7, width: 9, height: 14, rx: 2, class: on ? 'hf-phone on' : 'hf-phone' }));
-    svg.append(s('text', { x: 142, y: yy - 4, class: on ? 'hf-text on' : 'hf-text', 'text-anchor': 'end' }, `${PHONE_HEIGHT_M[k]} m`));
-  }
-  return svg;
-}
-
-export function lensChips(lens: Lens): HTMLElement {
-  return h('div', { class: 'chips' }, ...([0.5, 1, 2, 3] as Lens[]).map((l) => h('span', { class: l === lens ? 'chip on' : 'chip' }, `${l}x`)));
-}
-
-export function orientationIcon(o: FrameOrientation): SVGSVGElement {
-  const [w, hh] = o === 'portrait' ? [18, 26] : [26, 18];
-  return s('svg', { viewBox: '0 0 30 30', class: 'orient-icon' }, s('rect', { x: (30 - w) / 2, y: (30 - hh) / 2, width: w, height: hh, rx: 3 }));
 }
 
 /** 「对准地标右侧 6°」这类人能理解的朝向描述 */

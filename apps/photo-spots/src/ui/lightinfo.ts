@@ -96,5 +96,43 @@ export function countdown(ms: number): string {
   const min = Math.max(0, Math.round(ms / 60000));
   if (min < 60) return `${min} 分钟`;
   const h = Math.floor(min / 60);
+  if (h >= 48) return `${Math.round(h / 24)} 天`;
   return min % 60 ? `${h} 小时 ${min % 60} 分` : `${h} 小时`;
+}
+
+// ———————————————— 光线班次 ————————————————
+
+export interface Departure {
+  spot: Spot;
+  card: ShotCard;
+  next: NextWindow | null;
+  /** 离开拍还有多久；正在窗口里时为 0；一年内没有时为 Infinity */
+  waitMs: number;
+  /** 正在窗口里时，离结束还有多久 */
+  leftMs: number;
+}
+
+/**
+ * 光线班次：以某一时刻为准，所有机位按「多久以后能拍」排序。
+ * 正在窗口里的排最前，其中快要结束的更靠前——最该先赶的是马上要错过的那一班。
+ */
+export function departures(spots: Spot[], atMs: number): Departure[] {
+  return spots
+    .flatMap((spot) => spot.cards.map((card) => ({ spot, card })))
+    .map(({ spot, card }) => {
+      const next = nextGoodWindow(spot, card, atMs);
+      const now = next?.state === 'now';
+      return { spot, card, next, waitMs: now ? 0 : next ? next.window.startMs - atMs : Infinity, leftMs: now ? next!.window.endMs - atMs : 0 };
+    })
+    .sort((a, b) => a.waitMs - b.waitMs || a.leftMs - b.leftMs);
+}
+
+/** 班次状态：文字与色调。色调沿用全站约定：薄荷绿 = 可以拍，金色 = 马上，其余为常色 */
+export function departureStatus(d: Pick<Departure, 'next' | 'waitMs' | 'leftMs'>): { text: string; tone: 'now' | 'soon' | 'later' | 'far' } {
+  if (!d.next) return { text: '一年内没有', tone: 'far' };
+  if (d.waitMs === 0) return { text: `还剩 ${countdown(d.leftMs)}`, tone: 'now' };
+  if (d.waitMs <= 3600000) return { text: `${countdown(d.waitMs)}后`, tone: 'soon' };
+  if (d.next.days === 0) return { text: `${countdown(d.waitMs)}后`, tone: 'later' };
+  if (d.next.days === 1) return { text: '明天', tone: 'later' };
+  return { text: `${d.next.days} 天后`, tone: 'far' };
 }

@@ -21,13 +21,13 @@ function route() {
   switch (page) {
     case '':
     case undefined:
-      homePage(root);
+      dispose = homePage(root);
       break;
     case 'spot':
-      spotPage(root, id);
+      dispose = spotPage(root, id) ?? null;
       break;
     case 'card':
-      cardPage(root, id);
+      dispose = cardPage(root, id) ?? null;
       break;
     case 'guide':
       dispose = guidePage(root, id, params);

@@ -1,17 +1,28 @@
-// 浏览页：景点列表、景点详情（今日光线、太阳罗盘、机位列表）、机位卡详情（拍照四要素）。
+// 浏览页：光线班次表（首页）、景点、机位卡。三页共用一条光带：拨到哪一刻，画面、班次、太阳就跟到哪一刻。
 import { INTENT_LABEL, WINDOW_LABEL } from '../../engine/light.ts';
 import { PHONE_HEIGHT_LABEL, PHONE_HEIGHT_M } from '../../engine/guidance.ts';
 import { buildTarget } from '../../engine/shot.ts';
 import { POSE_LABEL } from '../../engine/body.ts';
 import { formatDistance } from '../../engine/geo.ts';
 import { navigationLinks } from '../../engine/links.ts';
+import { dateIn } from '../../engine/tz.ts';
 import type { ShotCard, Spot } from '../../data/spots.ts';
 import { SPOTS, findCard, findSpot, landmarkDistance } from '../../data/spots.ts';
 import { renderShot } from '../../sim/reference.ts';
 import { clock } from '../clock.ts';
 import { h, mount } from '../dom.ts';
-import { cardWindows, countdown, localClock, localDay, nextGoodWindow, windowText } from '../lightinfo.ts';
-import { COLOR, drawOverlay, headingPhrase, lensChips, lightTimeline, orientationIcon, phoneHeightFigure, sunDial } from '../widgets.ts';
+import type { Flap } from '../flap.ts';
+import { flap } from '../flap.ts';
+import { lightRibbon } from '../light-ribbon.ts';
+import type { Departure, NextWindow } from '../lightinfo.ts';
+import { cardWindows, countdown, departureStatus, departures, localClock, localDay, nextGoodWindow, windowText } from '../lightinfo.ts';
+import { sceneStage } from '../scene-stage.ts';
+import { pitchText, planFigure, sideFigure } from '../staging-figure.ts';
+import { drawOverlay, headingPhrase, sunDial } from '../widgets.ts';
+
+type Dispose = () => void;
+const FOLLOW_MS = 20000;
+const cityOf = (spot: Spot) => spot.area.split(' · ')[0];
 
 const renderCache = new Map<string, string>();
 /** 示意图按 10 分钟分桶缓存：天色变化很慢，没必要每次进页面都重画 */
@@ -25,230 +36,373 @@ function shotImage(spot: Spot, card: ShotCard, ms: number, longSide: number, per
   return url;
 }
 
+const midOf = (nw: NextWindow) => (nw.window.startMs + nw.window.endMs) / 2;
+
 /** 示意图的拍摄时刻：正在可拍窗口就用现在，否则用下一个窗口的中点——让卡片展示「该有的样子」 */
 function showcaseTime(spot: Spot, card: ShotCard, now: number): number {
   const nw = nextGoodWindow(spot, card, now);
   if (!nw) return now;
-  return nw.state === 'now' ? now : (nw.window.startMs + nw.window.endMs) / 2;
+  return nw.state === 'now' ? now : midOf(nw);
 }
 
-function liveLine(spot: Spot, now: number): HTMLElement {
-  const day = localDay(spot, now);
-  const seg = day.light.segments.find((g) => g.startMs <= now && now < g.endMs);
-  const nextGolden = day.light.segments.find((g) => g.startMs > now && (g.kind === 'golden-am' || g.kind === 'golden-pm'));
-  const parts = [`当地 ${localClock(spot, now)}`];
-  if (seg) parts.push(WINDOW_LABEL[seg.kind]);
-  if (seg && (seg.kind === 'golden-am' || seg.kind === 'golden-pm')) parts.push(`还剩 ${countdown(seg.endMs - now)}`);
-  else if (nextGolden) parts.push(`${countdown(nextGolden.startMs - now)}后进入黄金时刻`);
-  return h('div', { class: 'live-line' }, h('span', { class: 'live-dot', style: { background: seg ? kindDot(seg.kind) : COLOR.mute } }), parts.join(' · '));
+const inWindow = (spot: Spot, card: ShotCard, ms: number) => cardWindows(spot, card, localDay(spot, ms)).some((w) => ms >= w.startMs && ms < w.endMs);
+const marksOf = (spot: Spot, cards: ShotCard[]) => cards.map((c) => ({ windows: (day: ReturnType<typeof localDay>) => cardWindows(spot, c, day) }));
+
+/** 光带所指时刻的说法：没拨动时是「此刻」，拨动后是「假如」 */
+function whenText(spot: Spot, ms: number, following: boolean): string {
+  if (following) return `${cityOf(spot)}时间，此刻`;
+  const a = dateIn(spot.timeZone, ms);
+  const b = dateIn(spot.timeZone, clock.now());
+  const days = Math.round((Date.UTC(a.y, a.m - 1, a.d) - Date.UTC(b.y, b.m - 1, b.d)) / 86400000);
+  const day = days === 0 ? '今天' : days === 1 ? '明天' : `${a.m} 月 ${a.d} 日`;
+  return `假如${days > 1 ? ' ' : ''}${day}这时到`;
 }
 
-const kindDot = (k: string) => (k.startsWith('golden') ? COLOR.gold : k.startsWith('blue') ? COLOR.blue : k === 'day' ? '#cfe3f6' : '#4a5470');
+/** 光带下方的读数条：大号时刻 + 说明 + 右侧动作 */
+function readout() {
+  const time = flap('rd-time');
+  const when = h('div', { class: 'rd-when' });
+  const line = h('div', { class: 'rd-line' });
+  const back = h('button', { class: 'rd-back', hidden: true }, '回到此刻');
+  const action = h('div', { class: 'rd-action' });
+  return { el: h('div', { class: 'readout' }, h('div', { class: 'rd-clock' }, time.el, when), h('div', { class: 'rd-text' }, line, back), action), time, when, line, back, action };
+}
 
-// ———————————————— 景点列表 ————————————————
+// ———————————————— 首页：光线班次表 ————————————————
 
-export function homePage(root: HTMLElement) {
+interface Row {
+  el: HTMLButtonElement;
+  time: Flap;
+  sub: HTMLElement;
+  title: Flap;
+  place: HTMLElement;
+  status: Flap;
+}
+
+function boardRow(onPick: () => void): Row {
+  const time = flap('bd-time');
+  const sub = h('span', { class: 'bd-sub' });
+  const title = flap('bd-title');
+  const place = h('span', { class: 'bd-sub' });
+  const status = flap('bd-status');
+  const el = h('button', { class: 'bd-row', type: 'button', onclick: onPick }, h('span', { class: 'bd-when' }, time.el, sub), h('span', { class: 'bd-what' }, title.el, place), status.el);
+  return { el, time, sub, title, place, status };
+}
+
+export function homePage(root: HTMLElement): Dispose {
+  let city = '全部';
+  let following = true;
+  let list: Departure[] = [];
+  let picked: Departure;
+  const stage = sceneStage('选中机位在所选时刻的示意画面');
+  const rd = readout();
+  const ribbon = lightRibbon({ onChange: paint, onSettle: (ms) => fillBoard(ms) });
+  const board = h('div', { class: 'board', role: 'group', 'aria-label': '光线班次' });
+  const basis = h('p', { class: 'bd-basis' });
+  const rows: Row[] = [];
+  const cities = ['全部', ...new Set(SPOTS.map(cityOf))];
+  const tabs = h('div', { class: 'bd-tabs' }, ...cities.map((c) => h('button', { type: 'button', 'aria-pressed': String(c === city), onclick: () => pickCity(c) }, c)));
+
+  const spots = () => (city === '全部' ? SPOTS : SPOTS.filter((s) => cityOf(s) === city));
+
+  /** 拖动过程中每帧都走这里：只动画面和读数，班次等停下来再翻 */
+  function paint(ms: number) {
+    const { spot, card } = picked;
+    following = Math.abs(ms - clock.now()) < 90000;
+    stage.show(spot, card, ms, inWindow(spot, card, ms));
+    rd.time.set(localClock(spot, ms));
+    rd.when.textContent = whenText(spot, ms, following);
+    rd.back.hidden = following;
+  }
+
+  function fillBoard(ms: number) {
+    list = departures(spots(), ms);
+    while (rows.length < list.length) {
+      const i = rows.length;
+      const row = boardRow(() => pick(list[i]));
+      rows.push(row);
+      board.append(row.el);
+    }
+    rows.forEach((row, i) => {
+      const d = list[i];
+      row.el.hidden = !d;
+      if (!d) return;
+      const st = departureStatus(d);
+      const far = d.next && d.next.days > 1 ? dateIn(d.spot.timeZone, d.next.window.startMs) : null;
+      row.time.set(d.next ? localClock(d.spot, d.next.window.startMs) : '--:--');
+      row.sub.textContent = !d.next ? '' : far ? `${far.m} 月 ${far.d} 日` : `到 ${localClock(d.spot, d.next.window.endMs)}`;
+      row.title.set(d.card.title);
+      row.place.textContent = `${d.spot.name} · ${d.card.light.intent === 'any' ? d.card.light.windows.map((w) => WINDOW_LABEL[w]).join(' / ') : INTENT_LABEL[d.card.light.intent]}`;
+      row.status.set(st.text);
+      row.el.dataset.tone = st.tone;
+      row.el.setAttribute('aria-pressed', String(d.card.id === picked.card.id));
+    });
+    basis.textContent = following ? '错过一班，就等下一次好光线。时刻都是当地时间。' : `以${cityOf(picked.spot)} ${localClock(picked.spot, ms)} 为准。时刻都是当地时间。`;
+    caption(ms);
+  }
+
+  function caption(ms: number) {
+    const cur = departures([picked.spot], ms).find((d) => d.card.id === picked.card.id)!;
+    const st = departureStatus(cur);
+    rd.line.replaceChildren(h('strong', null, picked.card.title), h('span', { class: `rd-state ${st.tone}` }, st.tone === 'now' ? st.text : cur.next ? `${st.text}开拍` : st.text));
+    rd.action.replaceChildren(h('a', { class: 'btn', href: `#/card/${picked.card.id}` }, '看机位'));
+  }
+
+  function pick(d: Departure) {
+    picked = d;
+    ribbon.bind(d.spot, marksOf(d.spot, [d.card]), ribbon.time());
+    // 标题和「看机位」立刻换成新选的，不能等太阳跑完：手快的人会点进上一个机位
+    caption(ribbon.time());
+    // 正在窗口里就留在当前时刻，否则让太阳跑到那一班的正中间
+    ribbon.go(d.waitMs === 0 || !d.next ? ribbon.time() : midOf(d.next), true);
+    for (const [i, row] of rows.entries()) row.el.setAttribute('aria-pressed', String(list[i]?.card.id === d.card.id));
+  }
+
+  function pickCity(c: string) {
+    city = c;
+    for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.textContent === c));
+    const first = departures(spots(), ribbon.time())[0];
+    if (city !== '全部' && cityOf(picked.spot) !== city) {
+      picked = first;
+      ribbon.bind(first.spot, marksOf(first.spot, [first.card]), ribbon.time());
+      paint(ribbon.time());
+    }
+    fillBoard(ribbon.time());
+  }
+
+  rd.back.addEventListener('click', () => ribbon.go(clock.now(), true));
+
   const now = clock.now();
+  picked = departures(SPOTS, now)[0];
+  ribbon.bind(picked.spot, marksOf(picked.spot, [picked.card]), now);
   mount(
     root,
     h(
       'main',
-      { class: 'page home' },
+      { class: 'home2' },
       h(
-        'header',
-        { class: 'brand' },
-        h('div', { class: 'brand-mark' }, h('span', { class: 'aperture' }), h('span', null, '最美拍照打卡点')),
-        h('h1', null, '到了景点，', h('br'), '照着拍就好看。'),
-        h('p', { class: 'lede' }, '每个机位都写清楚四件事：站哪里、朝哪拍、几点拍、手机怎么拿。到了现场打开取景引导，一条一条照做，人和景就都对了。'),
-        h('nav', { class: 'home-nav' }, h('a', { class: 'btn ghost', href: '#/import' }, '导入攻略 / 地图链接'), h('a', { class: 'btn ghost', href: '#/field' }, '真机实测')),
+        'div',
+        { class: 'h2-scene' },
+        stage.el,
+        h('header', { class: 'h2-top' }, h('h1', { class: 'brand-mark' }, h('span', { class: 'aperture' }), h('span', null, '最美拍照打卡点')), h('a', { class: 'h2-import', href: '#/import' }, '导入攻略')),
+        ribbon.el,
+        rd.el,
       ),
       h(
-        'section',
-        { class: 'spot-list' },
-        ...SPOTS.map((spot) => {
-          const card = spot.cards[0];
-          return h(
-            'a',
-            { class: 'spot-hero', href: `#/spot/${spot.id}` },
-            h('img', { src: shotImage(spot, card, now, 900, false), alt: `${spot.name}此刻的示意图` }),
-            h(
-              'div',
-              { class: 'spot-hero-text' },
-              h('div', { class: 'eyebrow' }, spot.area),
-              h('h2', null, spot.name),
-              h('div', { class: 'en' }, spot.nameEn),
-              liveLine(spot, now),
-            ),
-            h('div', { class: 'spot-count' }, `${spot.cards.length} 个机位`),
-          );
-        }),
+        'div',
+        { class: 'h2-list' },
+        h('div', { class: 'bd-head' }, h('h2', null, '光线班次'), tabs),
+        basis,
+        board,
+        h('section', { class: 'h2-spots' }, h('h2', null, '按景点看'), h('div', { class: 'h2-spot-row' }, ...SPOTS.map((s) => h('a', { href: `#/spot/${s.id}` }, h('img', { src: shotImage(s, s.cards[0], now, 480, false), alt: '' }), h('strong', null, s.name), h('span', null, `${s.cards.length} 个机位`))))),
+        h('p', { class: 'footnote' }, '画面是按真实太阳位置实时绘制的示意图，建筑为示意造型，坐标为近似值，现场以实景为准。', h('a', { href: '#/field' }, '真机实测')),
       ),
-      h('p', { class: 'footnote' }, '示意图按各景点此刻的真实太阳位置实时绘制；建筑为示意造型，坐标为近似值，现场请以实景为准。'),
     ),
   );
+  paint(now);
+  fillBoard(now);
+  const timer = setInterval(() => following && ribbon.go(clock.now()), FOLLOW_MS);
+  return () => {
+    clearInterval(timer);
+    ribbon.dispose();
+    stage.dispose();
+  };
 }
 
 // ———————————————— 景点详情 ————————————————
 
-export function spotPage(root: HTMLElement, spotId: string) {
+export function spotPage(root: HTMLElement, spotId: string): Dispose | void {
   const spot = findSpot(spotId);
   if (!spot) return notFound(root);
   const now = clock.now();
-  const day = localDay(spot, now);
   const nav = navigationLinks(spot.center);
+  let following = true;
+  let card = departures([spot], now)[0].card;
+  const stage = sceneStage(`${spot.name}在所选时刻的示意画面`);
+  const rd = readout();
+  const dial = h('div', { class: 'dial-slot' });
+  const cards = h('section', { class: 'card-list' }, h('h2', null, '机位'));
+  const list = h('div');
+  cards.append(list);
+
+  const ribbon = lightRibbon({
+    onChange(ms) {
+      following = Math.abs(ms - clock.now()) < 90000;
+      stage.show(spot, card, ms, inWindow(spot, card, ms));
+      rd.time.set(localClock(spot, ms));
+      rd.when.textContent = whenText(spot, ms, following);
+      rd.back.hidden = following;
+      dial.replaceChildren(sunDial(spot, localDay(spot, ms), ms, spot.cards));
+    },
+    onSettle: settle,
+  });
+
+  function settle(ms: number) {
+    const open = spot!.cards.filter((c) => inWindow(spot!, c, ms));
+    const seg = localDay(spot!, ms).light.segments.find((g) => g.startMs <= ms && ms < g.endMs);
+    rd.line.replaceChildren(h('strong', null, seg ? WINDOW_LABEL[seg.kind] : ''), h('span', { class: `rd-state ${open.length ? 'now' : ''}` }, open.length ? `${open.length} 个机位正当时` : '没有机位正当时'));
+    list.replaceChildren(...spot!.cards.map((c, i) => cardRow(spot!, c, i, ms)));
+  }
+
+  rd.back.addEventListener('click', () => ribbon.go(clock.now(), true));
+  ribbon.bind(spot, marksOf(spot, spot.cards), now);
   mount(
     root,
     h(
       'main',
-      { class: 'page spot' },
-      backBar('#/', '全部景点'),
+      { class: 'spot2' },
+      h('div', { class: 'h2-scene' }, stage.el, h('header', { class: 'h2-top' }, h('a', { class: 'h2-back', href: '#/' }, '‹ 光线班次')), ribbon.el, rd.el),
       h(
-        'header',
-        { class: 'spot-head' },
-        h('img', { class: 'spot-cover', src: shotImage(spot, spot.cards[0], now, 1100, false), alt: '' }),
-        h('div', { class: 'spot-head-text' }, h('div', { class: 'eyebrow' }, spot.area), h('h1', null, spot.name), h('div', { class: 'en' }, spot.nameEn), liveLine(spot, now)),
-      ),
-      h('p', { class: 'intro' }, spot.intro),
-      h(
-        'section',
-        { class: 'panel' },
-        h('h3', null, '今日光线'),
-        lightTimeline(day, now, spot.cards.map((c, i) => ({ label: String(i + 1), windows: cardWindows(spot, c, day) }))),
-        h('div', { class: 'legend' }, legendDot('#3d5cb8', '蓝调'), legendDot('#eaa24c', '黄金时刻'), legendDot('#a9cdea', '白天'), legendDot(COLOR.mint, '机位可拍')),
-      ),
-      h(
-        'section',
-        { class: 'panel dial-panel' },
-        h('div', null, h('h3', null, '机位罗盘'), h('p', { class: 'muted' }, `扇形是各机位的取景范围，金色是今天的黄金时刻，圆点是此刻的太阳。太阳在扇形对面是顺光，落进扇形里就是逆光。`)),
-        sunDial(spot, day, now, spot.cards),
-      ),
-      h('section', { class: 'card-list' }, h('h3', null, '机位'), ...spot.cards.map((c, i) => cardRow(spot, c, i, now))),
-      h(
-        'section',
-        { class: 'panel' },
-        h('h3', null, '到达观景点'),
-        h('p', { class: 'muted mono' }, `${spot.center.lat.toFixed(5)}, ${spot.center.lng.toFixed(5)} · 距${spot.landmark.name} ${formatDistance(landmarkDistance(spot))}`),
-        h('div', { class: 'btn-row' }, h('a', { class: 'btn', href: nav.google, target: '_blank', rel: 'noopener' }, 'Google 地图步行导航'), h('a', { class: 'btn ghost', href: nav.apple, target: '_blank', rel: 'noopener' }, 'Apple 地图')),
+        'div',
+        { class: 'h2-list' },
+        h('header', { class: 'spot2-head' }, h('p', { class: 'spot2-area' }, spot.area), h('h1', null, spot.name), h('p', { class: 'en' }, spot.nameEn), h('p', { class: 'intro' }, spot.intro)),
+        cards,
+        h('section', { class: 'sheet dial-panel' }, h('div', null, h('h2', null, '太阳与机位'), h('p', { class: 'muted' }, '扇形是各机位的取景范围。太阳在扇形对面是顺光，落进扇形里是逆光。拨动上面的光带，太阳会跟着走。')), dial),
+        h('section', { class: 'sheet' }, h('h2', null, '怎么过去'), h('p', { class: 'muted' }, `距${spot.landmark.name} ${formatDistance(landmarkDistance(spot))}`), h('div', { class: 'btn-row' }, h('a', { class: 'btn', href: nav.google, target: '_blank', rel: 'noopener' }, 'Google 地图步行导航'), h('a', { class: 'btn ghost', href: nav.apple, target: '_blank', rel: 'noopener' }, 'Apple 地图'))),
       ),
     ),
   );
+  ribbon.go(now);
+  settle(now);
+  const timer = setInterval(() => following && ribbon.go(clock.now()), FOLLOW_MS);
+  // 列表里点哪一行都是进机位卡；鼠标悬停时先把画面切过去，桌面上选机位不用来回跳
+  list.addEventListener('pointerover', (e) => {
+    const id = (e.target as Element).closest<HTMLElement>('[data-card]')?.dataset.card;
+    const next = spot.cards.find((c) => c.id === id);
+    if (!next || next === card || e.pointerType !== 'mouse') return;
+    card = next;
+    stage.show(spot, card, ribbon.time(), inWindow(spot, card, ribbon.time()));
+  });
+  return () => {
+    clearInterval(timer);
+    ribbon.dispose();
+    stage.dispose();
+  };
 }
 
-function legendDot(color: string, label: string) {
-  return h('span', { class: 'legend-item' }, h('i', { style: { background: color } }), label);
-}
-
-function cardRow(spot: Spot, card: ShotCard, i: number, now: number) {
-  const nw = nextGoodWindow(spot, card, now);
+function cardRow(spot: Spot, card: ShotCard, i: number, ms: number) {
+  const nw = nextGoodWindow(spot, card, ms);
   return h(
     'a',
-    { class: 'card-row', href: `#/card/${card.id}` },
-    h('div', { class: `thumb ${card.spec.orientation}` }, h('img', { src: shotImage(spot, card, showcaseTime(spot, card, now), 420), alt: '' }), h('span', { class: 'num' }, String(i + 1))),
+    { class: 'card-row', href: `#/card/${card.id}`, 'data-card': card.id },
+    h('div', { class: `thumb ${card.spec.orientation}` }, h('img', { src: shotImage(spot, card, showcaseTime(spot, card, ms), 420), alt: '' }), h('span', { class: 'num' }, String(i + 1))),
     h(
       'div',
       { class: 'card-row-text' },
-      h('h4', null, card.title),
+      h('h3', null, card.title),
       h('p', null, card.tagline),
-      h('div', { class: 'meta' }, h('span', { class: `win ${nw?.state === 'now' ? 'now' : ''}` }, windowText(spot, nw)), h('span', { class: 'tag' }, `${card.spec.lens}x · ${card.spec.orientation === 'portrait' ? '竖' : '横'}`)),
+      h('div', { class: 'meta' }, h('span', { class: `win ${nw?.state === 'now' ? 'now' : ''}` }, windowText(spot, nw)), h('span', { class: 'tag' }, `${card.spec.lens}x ${card.spec.orientation === 'portrait' ? '竖拍' : '横拍'}`)),
     ),
   );
 }
 
 // ———————————————— 机位卡 ————————————————
 
-export function cardPage(root: HTMLElement, cardId: string) {
+export function cardPage(root: HTMLElement, cardId: string): Dispose | void {
   const found = findCard(cardId);
   if (!found) return notFound(root);
   const { spot, card } = found;
-  const now = clock.now();
-  const nw = nextGoodWindow(spot, card, now);
-  const target = buildTarget(card.spec);
-  const t = showcaseTime(spot, card, now);
-  const shot = renderShot(spot, card.spec, t, 1200);
-  shot.className = 'ref-canvas';
-  const overlay = h('canvas', { class: 'ref-overlay', width: shot.width, height: shot.height });
-  let mode: 'photo' | 'guide' = 'guide';
-  const redraw = () => {
-    drawOverlay(overlay.getContext('2d')!, overlay.width, overlay.height, target, mode === 'guide' ? { thirds: true, ghost: true, box: true, horizon: target.horizonY } : {});
-  };
-  redraw();
-  const toggle = h(
-    'div',
-    { class: 'seg' },
-    ...(['guide', 'photo'] as const).map((m) =>
-      h('button', {
-        class: m === mode ? 'on' : '',
-        onclick: (e: Event) => {
-          mode = m;
-          for (const b of toggle.querySelectorAll('button')) b.classList.toggle('on', b === e.currentTarget);
-          redraw();
-        },
-      }, m === 'guide' ? '构图线' : '原图'),
-    ),
-  );
-  const nav = navigationLinks(card.stand.at);
   const s = card.spec;
+  const now = clock.now();
+  const best = nextGoodWindow(spot, card, now);
+  const start = showcaseTime(spot, card, now);
+  const target = buildTarget(s);
+
+  const shot = h('canvas', { class: 'ref-canvas', role: 'img', 'aria-label': `${card.title}的参考画面` });
+  const overlay = h('canvas', { class: 'ref-overlay' });
+  let lines = true;
+  let queued = 0;
+  let at = start;
+  function draw() {
+    queued = 0;
+    const img = renderShot(spot, s, at, 900);
+    if (shot.width !== img.width) for (const c of [shot, overlay]) Object.assign(c, { width: img.width, height: img.height });
+    shot.getContext('2d')!.drawImage(img, 0, 0);
+  }
+  const drawLines = () => drawOverlay(overlay.getContext('2d')!, overlay.width, overlay.height, target, lines ? { thirds: true, ghost: true, box: true, horizon: target.horizonY } : {});
+  const toggle = h('button', { class: 'ref-toggle', type: 'button', 'aria-pressed': 'true', onclick: () => {
+    lines = !lines;
+    toggle.setAttribute('aria-pressed', String(lines));
+    drawLines();
+  } }, '构图线');
+
+  const rd = readout();
+  const plan = planFigure(spot, card);
+  const lightText = h('p', { class: 'stg-cap' });
+  const ribbon = lightRibbon({
+    onChange(ms) {
+      at = ms;
+      queued ||= requestAnimationFrame(draw);
+      const good = inWindow(spot, card, ms);
+      stage.classList.toggle('good', good);
+      rd.time.set(localClock(spot, ms));
+      rd.when.textContent = whenText(spot, ms, Math.abs(ms - clock.now()) < 90000);
+      lightText.textContent = plan.update(ms);
+      rd.line.replaceChildren(h('span', { class: `rd-state ${good ? 'now' : ''}` }, good ? '光线合适' : '光线不对'));
+    },
+    onSettle: () => {},
+  });
+  const stage = h('div', { class: `ref-stage ${s.orientation}` }, shot, overlay, toggle);
+  if (best) rd.action.append(h('button', { class: 'btn ghost small', type: 'button', onclick: () => ribbon.go(best.state === 'now' ? clock.now() : midOf(best), true) }, '最佳时刻'));
+  rd.action.append(h('button', { class: 'btn ghost small', type: 'button', onclick: () => ribbon.go(clock.now(), true) }, '此刻'));
+
+  const nav = navigationLinks(card.stand.at);
+  const readings: [string, string][] = [
+    [`${s.lens}x`, '镜头'],
+    [s.orientation === 'portrait' ? '竖' : '横', '画幅'],
+    [`${PHONE_HEIGHT_M[s.phoneHeight]}m`, '手机高度'],
+    [`${s.pitch > 0 ? '+' : ''}${s.pitch}°`, '仰角'],
+    [`${card.phone.exposureEV > 0 ? '+' : ''}${card.phone.exposureEV}`, '曝光 EV'],
+  ];
+  ribbon.bind(spot, marksOf(spot, [card]), start);
   mount(
     root,
     h(
       'main',
-      { class: 'page card' },
-      backBar(`#/spot/${spot.id}`, spot.name),
-      h('div', { class: `ref-stage ${s.orientation}` }, shot, overlay, toggle),
-      h('header', { class: 'card-head' }, h('div', { class: 'eyebrow' }, `${spot.name} · ${card.source.label}`), h('h1', null, card.title), h('p', { class: 'lede' }, card.tagline)),
+      { class: 'card2' },
+      h('div', { class: 'card2-view' }, backBar(`#/spot/${spot.id}`, spot.name), stage, ribbon.el, rd.el),
       h(
-        'section',
-        { class: 'four' },
-        factorBlock('位置', '站哪里', [
-          h('p', null, card.stand.hint),
-          h('p', { class: 'muted mono' }, `${card.stand.at.lat.toFixed(5)}, ${card.stand.at.lng.toFixed(5)} · 半径 ${card.stand.radiusM} 米内`),
-          s.subject ? h('p', null, `同伴站在你前方约 ${s.subject.distance.toFixed(1)} 米，${s.subject.offset < 0 ? '偏左' : '偏右'} ${Math.abs(s.subject.offset).toFixed(1)} 米`) : null,
-          h('div', { class: 'btn-row' }, h('a', { class: 'btn small', href: nav.google, target: '_blank', rel: 'noopener' }, 'Google 地图'), h('a', { class: 'btn small ghost', href: nav.apple, target: '_blank', rel: 'noopener' }, 'Apple 地图')),
-        ]),
-        factorBlock('角度', '朝哪拍', [
-          h('div', { class: 'angle-line' }, orientationIcon(s.orientation), h('span', null, s.orientation === 'portrait' ? '竖拍' : '横拍')),
-          h('p', null, `朝向 ${headingPhrase(spot, s.heading)}`),
-          h('p', null, s.pitch > 0 ? `镜头上仰 ${s.pitch}°` : s.pitch < 0 ? `镜头下俯 ${-s.pitch}°` : '镜头水平'),
-          h('p', { class: 'muted' }, '画面保持水平；取景引导会用画面比对和陀螺仪帮你对准。'),
-        ]),
-        factorBlock('时间', '几点拍', [
-          h('p', { class: `big-time ${nw?.state === 'now' ? 'now' : ''}` }, windowText(spot, nw)),
-          h('p', null, `${INTENT_LABEL[card.light.intent]} · ${card.light.windows.map((w) => WINDOW_LABEL[w]).join(' / ')}`),
-          h('p', { class: 'muted' }, card.light.note),
-        ]),
-        factorBlock('手机', '怎么拿', [
-          lensChips(s.lens),
-          h('div', { class: 'height-row' }, phoneHeightFigure(s.phoneHeight), h('div', null, h('p', { class: 'strong' }, PHONE_HEIGHT_LABEL[s.phoneHeight]), h('p', { class: 'muted' }, `镜头离地约 ${PHONE_HEIGHT_M[s.phoneHeight]} 米`))),
-          h('p', null, `曝光 ${card.phone.exposureEV > 0 ? '+' : ''}${card.phone.exposureEV} EV · ${card.phone.mode}`),
-          h('ul', { class: 'ticks' }, ...card.phone.tips.map((x) => h('li', null, x))),
-        ]),
-      ),
-      s.subject
-        ? h('section', { class: 'panel' }, h('h3', null, `姿势：${POSE_LABEL[s.subject.pose]}`), h('ul', { class: 'ticks' }, ...card.poseTips.map((x) => h('li', null, x))))
-        : null,
-      h('section', { class: 'panel why' }, h('h3', null, '为什么这样拍好看'), h('p', null, card.why)),
-      h(
-        'section',
-        { class: 'start' },
-        h('h3', null, '开始取景引导'),
+        'div',
+        { class: 'card2-body' },
+        h('header', { class: 'card-head' }, h('h1', null, card.title), h('p', { class: 'lede' }, card.tagline)),
+        h('dl', { class: 'lcd', 'aria-label': '相机参数' }, ...readings.map(([v, k]) => h('div', null, h('dt', null, k), h('dd', null, v)))),
         h(
-          'div',
-          { class: 'modes' },
-          modeButton(card.id, 'sim', '模拟现场', '不用出门：三维示意场景 + 虚拟同伴，可开启「虚拟游客」自动演示', true),
-          modeButton(card.id, 'demo', '就地练习', '用摄像头和陀螺仪练习「转、抬、摆正」，此刻的方向视为目标方向'),
-          modeButton(card.id, 'site', '我在现场', '摄像头 + 定位 + 罗盘：先带你走到机位，再引导构图'),
+          'section',
+          { class: 'sheet' },
+          h('h2', null, '站位图'),
+          h('p', { class: 'muted' }, '按真实比例绘制。绿色是镜头看得到的范围。'),
+          h('div', { class: 'stg-pair' }, h('figure', null, sideFigure(spot, card), h('figcaption', { class: 'stg-cap' }, `从侧面看：${PHONE_HEIGHT_LABEL[s.phoneHeight]}，镜头${pitchText(s.pitch)}`)), h('figure', null, plan.el, lightText)),
         ),
+        h(
+          'section',
+          { class: 'duo' },
+          h('div', null, h('h2', null, '你来做'), h('p', { class: 'duo-who' }, '拿手机的人'), h('ul', { class: 'ticks' }, h('li', null, card.stand.hint), h('li', null, `镜头朝${headingPhrase(spot, s.heading).replace(/^正对/, '着')}`), ...card.phone.tips.map((x) => h('li', null, x)))),
+          s.subject ? h('div', null, h('h2', null, '让 TA 做'), h('p', { class: 'duo-who' }, `入镜的人，${POSE_LABEL[s.subject.pose]}`), h('ul', { class: 'ticks ta' }, ...card.poseTips.map((x) => h('li', null, x)))) : null,
+        ),
+        h(
+          'section',
+          { class: 'sheet facts' },
+          h('div', null, h('h2', null, '什么时候'), h('p', { class: `big-time ${best?.state === 'now' ? 'now' : ''}` }, windowText(spot, best)), h('p', null, card.light.note), best && best.state !== 'now' ? h('p', { class: 'muted' }, `还有 ${countdown(best.window.startMs - now)}`) : null),
+          h('div', null, h('h2', null, '怎么过去'), h('p', { class: 'muted' }, `站到标记点 ${card.stand.radiusM} 米以内`), h('div', { class: 'btn-row' }, h('a', { class: 'btn small', href: nav.google, target: '_blank', rel: 'noopener' }, 'Google 地图'), h('a', { class: 'btn small ghost', href: nav.apple, target: '_blank', rel: 'noopener' }, 'Apple 地图'))),
+        ),
+        h('section', { class: 'why2' }, h('h2', null, '为什么这样拍好看'), h('p', null, card.why)),
+      ),
+      h(
+        'nav',
+        { class: 'go-bar', 'aria-label': '开始取景引导' },
+        h('a', { class: 'btn', href: `#/guide/${card.id}?mode=site` }, '我在现场，开始拍'),
+        h('a', { class: 'btn ghost', href: `#/guide/${card.id}?mode=sim` }, '先模拟一遍'),
+        h('a', { class: 'go-link', href: `#/guide/${card.id}?mode=demo` }, '就地练习'),
       ),
     ),
   );
-}
-
-function modeButton(cardId: string, mode: string, title: string, desc: string, primary = false) {
-  return h('a', { class: primary ? 'mode primary' : 'mode', href: `#/guide/${cardId}?mode=${mode}` }, h('strong', null, title), h('span', null, desc));
-}
-
-function factorBlock(title: string, q: string, body: (Node | null)[]) {
-  return h('article', { class: 'factor' }, h('header', null, h('span', { class: 'factor-title' }, title), h('span', { class: 'factor-q' }, q)), ...body);
+  draw();
+  drawLines();
+  ribbon.go(start);
+  return () => {
+    cancelAnimationFrame(queued);
+    ribbon.dispose();
+  };
 }
 
 export function backBar(href: string, label: string) {

@@ -739,7 +739,80 @@ async function perfAB(pw, base) {
   writeFileSync(join(OUT, 'perf.json'), JSON.stringify(rows, null, 2));
 }
 
-const SCENARIOS = { 'sim-autopilot': simAutopilot, 'site-pan': sitePan, 'site-off': siteOff, 'site-compass': siteCompass, 'practice-sensor': practiceSensor, lifecycle, 'record-replay': recordReplay, 'review-compare': reviewCompare, field, perf: perfAB };
+/** 浏览页：光带、班次表、站位图。读的都是用户看得到的文字和画面像素 */
+async function browse(pw, base) {
+  const errors = await withBrowser(pw, null, async (page) => {
+    // 翻牌字里给读屏软件的全文
+    const rows = () => page.locator('.bd-row:not([hidden])').evaluateAll((els) => els.map((el) => [...el.querySelectorAll('.flap > .visually-hidden')].map((x) => x.textContent)));
+    const clock = () => page.locator('.rd-time > .visually-hidden').textContent();
+    const shown = () => page.locator('.rd-time .fl-cells').evaluate((el) => el.textContent);
+    // 舞台左上部天空的平均颜色：用来确认画面真的跟着时间变
+    const sky = () => page.locator('.scene-stage canvas').evaluate((c) => { const d = c.getContext('2d').getImageData(c.width * 0.05, c.height * 0.25, 20, 20).data; const m = [0, 0, 0]; for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) m[k] += d[i + k] / (d.length / 4); return m.map(Math.round); });
+    await page.goto(`${base}/?t=${encodeURIComponent(NOW)}#/`);
+    await page.locator('.bd-row').first().waitFor();
+    await page.waitForTimeout(400);
+    const first = await rows();
+    record('browse/班次按多久能拍排序', first.length === 9 && first[0][1] === '桥塔竖构图 · 全身' && first[0][2].startsWith('还剩') && first[1][1] === '大长腿 · 大桥塔楼' && first[1][2] === '6 分钟后', first.slice(0, 3).map((r) => r.join(' ')).join('；'));
+    await page.screenshot({ path: join(OUT, 'browse-home.png') });
+
+    await page.getByRole('button', { name: /曼哈顿晨光/ }).click();
+    await page.waitForTimeout(2200);
+    const dawn = await sky();
+    const picked = [await clock(), await page.locator('.rd-text').innerText()];
+    record('browse/点一班，时间跑到那一班的正中间', picked[0] === '07:16' && (await shown()) === '07:16' && picked[1].includes('还剩') && (await page.locator('.ribbon.hit').count()) === 1, picked.join('，').replace(/\n+/g, ' '));
+
+    // 用滚动模拟手指拨动光带：往后拨 5 小时
+    await page.locator('.lr-scroll').evaluate((el) => { el.scrollLeft += 5 * 46; });
+    await page.waitForTimeout(700);
+    const noon = await sky();
+    const later = await rows();
+    const basis = await page.locator('.bd-basis').textContent();
+    record('browse/拨动光带，画面与班次跟着变', /^12:1\d$/.test(await clock()) && Math.hypot(...noon.map((v, i) => v - dawn[i])) > 40 && JSON.stringify(later) !== JSON.stringify(first) && basis.includes('为准'), `${await clock()}；天空 ${dawn} → ${noon}；${basis}`);
+
+    await page.locator('.lr-scroll').focus();
+    const before = await clock();
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(300);
+    const after = await clock();
+    const min = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+    record('browse/键盘可以拨时间', min(after) - min(before) === 10 && (await page.locator('.lr-scroll').getAttribute('aria-valuetext')).startsWith(after), `${before} → ${after}`);
+
+    await page.getByRole('button', { name: '回到此刻' }).click();
+    await page.waitForTimeout(1900);
+    record('browse/回到此刻', (await clock()) === '15:40' && (await page.locator('.rd-when').textContent()).includes('此刻') && (await page.locator('.rd-back').isHidden()), `${await clock()} ${await page.locator('.rd-when').textContent()}`);
+
+    await page.getByRole('button', { name: '上海', exact: true }).click();
+    await page.waitForTimeout(600);
+    const sh = await rows();
+    record('browse/按城市筛选', sh.length === 3 && (await clock()) === '04:40', `${sh.length} 班，当地 ${await clock()}`);
+
+    await page.getByRole('button', { name: '全部', exact: true }).click();
+    await page.getByRole('button', { name: /大长腿 · 大桥塔楼/ }).click();
+    await page.getByRole('link', { name: '看机位' }).click();
+    await page.locator('.stg').first().waitFor();
+    await page.waitForTimeout(400);
+    const figure = [await page.locator('.stg').first().getAttribute('aria-label'), await page.locator('.stg-cap').last().textContent()];
+    await page.getByRole('button', { name: '此刻', exact: true }).click();
+    await page.waitForTimeout(1500);
+    const nowLight = [await clock(), await page.locator('.rd-text').innerText()];
+    record('browse/站位图与光线说明', figure[0].includes('离地 0.5 米') && figure[0].includes('1.1 米') && figure[1].startsWith('光从') && nowLight[0] === '15:40' && nowLight[1].includes('光线不对'), `${figure.join('；')}；${nowLight.join(' ')}`);
+    await page.screenshot({ path: join(OUT, 'browse-card.png'), fullPage: true });
+
+    // 窄屏：任何一页都不能横向溢出
+    await page.setViewportSize({ width: 340, height: 700 });
+    const over = [];
+    for (const hash of ['#/', '#/spot/golden-gate', '#/card/sunset-silhouette', '#/card/tower-portrait', '#/import', '#/field']) {
+      await page.goto(`${base}/?t=${encodeURIComponent(NOW)}${hash}`);
+      await page.waitForTimeout(350);
+      const px = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      if (px > 0) over.push(`${hash} 溢出 ${px}px`);
+    }
+    record('browse/340 像素宽不横向溢出', over.length === 0, over.join('；') || '6 个页面');
+  });
+  record('browse/无页面错误', errors.length === 0, errors.join('；') || '无');
+}
+
+const SCENARIOS = { browse, 'sim-autopilot': simAutopilot, 'site-pan': sitePan, 'site-off': siteOff, 'site-compass': siteCompass, 'practice-sensor': practiceSensor, lifecycle, 'record-replay': recordReplay, 'review-compare': reviewCompare, field, perf: perfAB };
 
 prepareFixtures();
 const pw = await loadPlaywright();
