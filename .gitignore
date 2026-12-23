@@ -1,0 +1,6 @@
+film/cache/
+__pycache__/
+*.o
+*.so
+*_ispc.h
+film/data
