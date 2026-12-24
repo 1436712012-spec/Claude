@@ -43,10 +43,10 @@ def width(text, f, size, track=0.): return glyphs(text, f, size, track)[3]
 class Plate:
     """One frame of negative with things written on it. gain: what the printer will do to each pixel, undone here."""
 
-    def __init__(s, x, gain): s.x, s.g = x, gain
+    def __init__(s, x, gain): s.x, s.g = x, gain; s.h, s.w = x.shape[:2]
 
     def _box(s, x, y, m):
-        x, y = int(round(x)), int(round(y)); a, b, c, d = max(0, x), max(0, y), min(W, x + m.shape[1]), min(H, y + m.shape[0]); return None if a >= c or b >= d else (slice(b, d), slice(a, c), slice(b - y, d - y), slice(a - x, c - x))
+        x, y = int(round(x)), int(round(y)); a, b, c, d = max(0, x), max(0, y), min(s.w, x + m.shape[1]), min(s.h, y + m.shape[0]); return None if a >= c or b >= d else (slice(b, d), slice(a, c), slice(b - y, d - y), slice(a - x, c - x))
 
     def lay(s, m, x, y, col, a=1.):
         """Expose a mask."""
@@ -103,6 +103,6 @@ def mark(p, lit=(1, 1, 1), col=WHITE, a=1., flare=0., c=MARK, k=1., wipe=(1, 1, 
         x0, x1 = c[0] + (cx - hw) * PX * k, c[0] + (cx + hw) * PX * k; p.bar(x0, x0 + (x1 - x0) * w if w >= 0 else x1, c[1] + cy * PX * k, 2 * hh * PX * k, np.asarray(col) * (1 + flare * .8), a * l)
 
 
-def vignette(vig):
+def vignette(vig, h=H):
     """The printer's fall-off, so that light in the corner prints like light in the middle."""
-    y, x = np.mgrid[0:H, 0:W].astype('f4'); u = ((x + .5) / W - .5) * 2.39 * .82; v = ((y + .5) / H - .5) * .82; r = u * u + v * v; return 1 - vig + vig / (1 + .9 * r) ** 2
+    y, x = np.mgrid[0:h, 0:W].astype('f4'); u = ((x + .5) / W - .5) * 2.39 * .82; v = ((y + .5) / h - .5) * .82; r = u * u + v * v; return 1 - vig + vig / (1 + .9 * r) ** 2

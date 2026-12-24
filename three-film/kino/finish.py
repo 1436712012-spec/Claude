@@ -73,9 +73,13 @@ class View:
         a, b = ray(1.), ray(2.); return a + (b - a) * (up - a[1]) / (b[1] - a[1])
 
 
+BLACK = lab.Look(ev=0., blm=.14, hal=.24, stk=.04, sat=1.08, con=1.24, lift=(0, .003, .006))
+PLAIN = BLACK(blm=.09, hal=.16, stk=.02, dist=0., ca=.0004, grain=.040, vig=.45)          # the answer sheet: made to be read
+
+
 def printer(roll, f):
     """The print recipe for a frame of a roll."""
-    if roll is None: return lab.Look(ev=0., blm=.14, hal=.24, stk=.04, sat=1.08, con=1.24, lift=(0, .003, .006))
+    if roll is None: return PLAIN if f is None else BLACK
     base, f0 = film.PART.get(roll, (roll, 0)); m = importlib.import_module(f'shots.{base}').Set
     if base not in _set: _set[base] = m.__new__(m); _set[base].__dict__.update(getattr(m, 'STUB', {}))
     if base == 's03_rule' and not hasattr(_set[base], 'a'): n = importlib.import_module('shots.s03_title').Set; _set[base].a = n.__new__(n)
@@ -92,12 +96,17 @@ class Bench:
         return s.cam[roll]
 
     def frame(s, n):
-        """Film frame n, finished: 1920 x 1080 RGB."""
-        cut = max((c for c in film.CUTS if film.START[c[0]] <= n), key=lambda c: film.START[c[0]]); name, roll, i, l = cut; f = i + n - film.START[name]; t = n / film.FPS; look = printer(roll, f); d = look.d
-        x = np.zeros((H, W, 3), 'f4') if roll is None else s.neg(roll, f); x = np.ascontiguousarray(x)
-        if d['vig'] not in _vig: _vig[d['vig']] = ink.vignette(d['vig'])
-        gain = (1 / (_vig[d['vig']][..., None] * np.asarray(d['wb'], 'f4') * 2. ** d['ev'] * max(d['fade'], .02))).astype('f4'); p = ink.Plate(x, gain); titles.write(p, t, name, (n - film.START[name]) / film.FPS, f, roll, s)
+        """Film frame n, finished: 1920 x 1080 RGB. The last reel leaves the 2.39 matte: it is no longer the film speaking."""
+        cut = max((c for c in film.CUTS if film.START[c[0]] <= n), key=lambda c: film.START[c[0]]); name, roll, i, l = cut; f = i + n - film.START[name]; t = n / film.FPS; tall = name == 'end'; look = printer(roll, None if tall else f); d = look.d; h = FH if tall else H
+        x = np.zeros((h, W, 3), 'f4') if roll is None else s.neg(roll, f); x = np.ascontiguousarray(x)
+        if (d['vig'], h) not in _vig: _vig[d['vig'], h] = ink.vignette(d['vig'], h)
+        gain = (1 / (_vig[d['vig'], h][..., None] * np.asarray(d['wb'], 'f4') * 2. ** d['ev'] * max(d['fade'], .02))).astype('f4'); p = ink.Plate(x, gain); titles.write(p, t, name, (n - film.START[name]) / film.FPS, f, roll, s)
+        if tall: s.big = getattr(s, 'big', None) or lab.Lab(FW, FH); return s.big.develop(p.x, look, t).copy()
         im = s.lab.develop(p.x, look, t); full = np.zeros((FH, FW, 3), 'u1'); full[TOP:TOP + H] = im; return titles.caption(full, t, name)
+
+    def slit(s, cut, c, y, h):
+        """A strip of another shot, h pixels high around y, at second c of its cut, as bright as it was printed there."""
+        roll, i, l = CUT[cut]; f = i + min(int(c * film.FPS + 1e-6), l - 1); d = printer(roll, f).d; y0 = int(min(max(y - h // 2, 0), H - h)); return s.neg(roll, f)[y0:y0 + h] * (2. ** d['ev'] * np.asarray(d['wb'], 'f4'))
 
 
 def printing(cut, a=0, b=None):

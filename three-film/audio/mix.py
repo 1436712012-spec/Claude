@@ -140,6 +140,13 @@ def interface():
         U(boom(1.6, 88, 38, n, .22), t0 + 3, -9); [U(glass(f_, 2.6), t0 + 3 + .035 * j, -17 - 2 * j, (-.3, .3)[j % 2]) for j, f_ in enumerate((CH[min(n if k != 'qx' else 0, 5)] * 2, CH[min(n if k != 'qx' else 0, 5)] * 3))]
     for i, (k, t) in enumerate(STAMP.items()):
         n = {'cx': 0}.get(k, int(k[1]) - 1 if k[1].isdigit() else 0); U(thud(40 + i, .35, 92), t, -9, -.35, ('room', -10)); U(burst(.14, 700, 4200, .03, 60 + i), t, -17, -.35, ('room', -10)); U(glass(CH[n], 2.4), t + .02, -18, -.3); U(piano(CH[n], 3.2, .5), t + .02, -14, -.25)
+    # words on threads, numbers that run, answers falling into place: small sounds, so that the eye goes where the hand is
+    from kino.titles import TAGS, SLITS
+    for i, g in enumerate(TAGS): U(glass(2349 if g[6] else 1760, .30), at(g[0], g[1]) + .16, -30, .25); U(click(200 + i, 3600, .03), at(g[0], g[1]), -31, .2)
+    def ratchet(t, d, n, f, p=.3): [U(click(300 + i, 2500 + 1100 * i / n, .03), t + d * i / n, -27 + 5 * i / n, p) for i in range(n)]; U(glass(f, 2.2), t + d, -17, p); U(thud(77, .3, 120), t + d, -17, p)
+    ratchet(at('facade', 14.35 + 1.95), .80, 13, CH[2] * 2); ratchet(at('heater', 8.55), 1.25, 20, CH[3] * 2); ratchet(at('bite', 9.), 1.75, 30, CH[3] * 2)
+    for i, (t, q) in enumerate(zip(RECAP, SLITS)): U(thud(140 + i, .3, 96), t + q[5], -14, .3, ('room', -12)); U(burst(.12, 800, 4600, .025, 160 + i), t + q[5], -22, .3)
+    for i, t in enumerate(RUNG): U(click(170 + i, 3000, .03), t, -26, -.35)
 
 
 # ------------------------------------------------------------------ the score
@@ -196,6 +203,9 @@ def score():
     for i, t in enumerate(RECAP):                                                       # each answer adds its note and keeps it
         d = RECAP_END + .5 - t; M(drum(56, 1.1, i, .4), t, -7 + .5 * i, 0, -10); M(boom(1.8, 84, 36, i, .15), t, -12 + .6 * i); M(strings(CH[i] / 2, d, .03, .02, .55, 100 + i), t, -20, 0, -9); M(strings(CH[i], d, .05, .02, .5, 110 + i), t, -23, 0, -9); M(piano(CH[i], 4., .75), t, -10, -.3 + .12 * i); M(piano(CH[i] / 4, 4., .7), t, -13)
     M(riser(1.7, 21), RECAP_END + .5 - 1.7, -18)
+    for i, t in enumerate(RUNG): M(pluck(CH[i], 2.6, .45, i), t, -17.5 + .4 * i, -.35, -8)              # 答对几题，活多久: the six notes of the six chapters, one per rung
+    M(boom(2.6, 66, 25, 78, .2), LAND, -8.5); M(glass(hz('D6'), 3.2), LAND, -25, -.6, -4); M(strings(hz('D1'), 2.2, .004, 2., .3, 79), LAND, -17)
+    for i, t in enumerate(ROW): M(pluck((CH + [CH[0] * 2])[i], 1.8, .4, 60 + i), t, -23, -.3 + .1 * i, -8)
     # you: the score holds its breath
     c = at('you'); chord(('D1',), c + 9.6, 14.9, -19, 8., .05, .2, 121); chord(('D1', 'Eb1'), at('close') - 3.6, 3.6 + 3.22, -20, 3., .02, .25, 123); [M(strings(hz(n), 5.5 + q, 3.8, .01, .5, 125 + i), at('close') - 5.5, -31, 0, -10) for i, (n, q) in enumerate((('E5', .62), ('F5', 1.80), ('B4', 3.02)))]          # each stroke takes a voice with it
     c = at('knock'); M(fade(lp(strings(hz('Eb1'), 1.42, .5, .02, .5, 131), 900) + strings(hz('A1'), 1.42, .6, .02, .4, 133) * .7, .05, .004), c + 8.05, -7, 0, None)                                               # the note that does not belong
@@ -217,14 +227,15 @@ def main(out):
     send.clear(); w = bus['world']                                                            # time stops for the world, not for the clock
     for i, (a, h) in enumerate(FREEZES):
         A, B = sec(a), sec(a + h); x = w[A - sec(.22):A].copy(); stop = tape_stop(w[A - sec(.02):A + sec(.8)].astype(float), .42); pad = freeze(x, h + .02, i) * np.interp(np.arange(sec(h + .02)) / SR, [0, .10, .9, h - .6, h], [0, 1.05, .55, .30, .22])[:, None]; pad = lp(pad, 2600); w[A:B] = 0; w[A:A + len(pad)][:B - A] += pad[:B - A].astype('f4'); w[A:A + len(stop)] += (stop * .9).astype('f4'); z = np.minimum(1, np.arange(sec(.05)) / sec(.05))[:, None]; w[B:B + len(z)] *= z; back = riser(.5, 90 + i, 4200)[:, None] * [1, 1] * db(-17); w[B - len(back):B] += back.astype('f4')
-    v = np.abs(bus['vo']).max(1); e = sg.sosfiltfilt(_sos('low', 3.2, 1), np.minimum(v * 9, 1.).astype(float)).clip(0, 1); final = np.ones(N); final[sec(at('you')):] = .35
-    duck = lambda d: (10 ** (-d * e * final / 20)).astype('f4')[:, None]
-    mix = bus['world'] * duck(5.5) + bus['mus'] * duck(4.5) * db(-.5) + bus['ui'] * duck(1.5) + bus['vo'] * db(1.5)
+    v = np.abs(bus['vo']).max(1); e = sg.sosfiltfilt(_sos('low', 3.2, 1), np.minimum(v * 9, 1.).astype(float)).clip(0, 1); final = np.ones(N); final[sec(at('you')):] = .62; tune = final.copy(); final[sec(CUE['l05'] - .3):sec(at('close'))] = 1.9; tune[sec(at('recap')):sec(at('you'))] = 2.1; tune[sec(CUE['b03'] - .5):sec(at('rule'))] = 1.45
+    duck = lambda d, k=final: (10 ** (-d * e * k / 20)).astype('f4')[:, None]
+    i = sec(SHUT); [bus[b].__setitem__(slice(i, None), bus[b][i:] * np.exp(-np.arange(len(bus[b]) - i) / 260)[:, None].astype('f4')) for b in ('mus', 'ui')]; x = switch(3); W(x, SHUT, -7, .12); W(verb(x, ir(*ROOMS['room'][:3], s=2))[:, 0], SHUT, -15, .1)      # the last switch, the same as the first
+    mix = bus['world'] * duck(5.5) + bus['mus'] * duck(4.5, tune) * db(-.5) + bus['ui'] * duck(1.5) + bus['vo'] * db(1.5)
     cut = lambda t, d=.012: sec(t)
     for a, b in ((at('knock') - .72, at('knock') + 1.1),):                                    # real silence: nothing at all
         g = np.ones(N, 'f4'); i, j = sec(a), sec(b); k = sec(.02); g[i:j] = 0; g[i - k:i] = np.linspace(1, 0, k); g[j:j + k] = np.linspace(0, 1, k); mix *= g[:, None]
     i = sec(at('knock', 9.47)); mix[i:sec(at('end', .1))] *= np.exp(-np.arange(sec(at('end', .1)) - i) / 300)[:, None].astype('f4')
-    mix = mix[:sec(DUR)]; mix = hp(mix, 26).astype('f4'); f = sec(1.6); mix[-f:] *= (np.linspace(1, 0, f) ** 1.5)[:, None].astype('f4')
+    mix = mix[:sec(DUR)]; mix = hp(mix, 26).astype('f4'); f = sec(.25); mix[-f:] *= np.linspace(1, 0, f)[:, None].astype('f4')
     # glue, loudness, ceiling
     e = np.sqrt(lp((mix ** 2).mean(1).astype(float), 5, 1).clip(1e-10)); th = .20; mix *= (np.minimum(1, th / e) ** .33)[:, None].astype('f4'); g = db(-16. - loudness(mix)); mix *= g
     for _ in range(2): mix = limit(mix, db(-1.6)); g = db(-16. - loudness(mix)); mix *= min(g, 1.12)

@@ -6,7 +6,7 @@ import functools
 import numpy as np
 from PIL import Image, ImageDraw
 from . import engine, film
-from .cues import CUE, COUNT, STAMP, FREEZES, RECAP, RECAP_END, KNOCKS, SPOKEN, at, ph, story
+from .cues import CUE, COUNT, STAMP, FREEZES, RECAP, RECAP_END, KNOCKS, RUNG, LAND, ROW, SHUT, SPOKEN, at, ph, story
 from .ink import *
 
 LIGHT, X0 = (N + 'NotoSansCJK-Light.ttc', 2), 148
@@ -30,7 +30,7 @@ def boxed(p, x, n, word, a, hit, y=MARK[1]):
 
 # (first film second, last, unit) and what gets stamped into its boxes
 CARDS = [(at('s04a', .35), at('s04a', 3.7), '秒', 2), (at('lift', .25), at('lift', 3.45), '分钟', 2), (at('facade', .3), at('facade', 4.3), '小时', 2), (at('drop', .25), at('drop', 3.15), '天', 2), (at('aisles', .9), at('aisles', 4.8), '周', 3), (at('roof', .8), at('roof', 4.9), '个月', 3)]
-STAMPS = [('c1', '秒', '闭嘴', 2.4), ('c2', '分钟', '上锁', 2.3), ('c3', '小时', '关灯', 2.6), ('c4', '天', '存水', 2.2), ('cx', None, '冲水', 2.6), ('c5', '周', '别出门', 2.4), ('c6', '个月', '找到人', 3.4)]
+STAMPS = [('c1', '秒', '闭嘴', 2.4), ('c2', '分钟', '上锁', 2.3), ('c3', '小时', '关灯', 2.6), ('c4', '天', '存水', 2.2), ('cx', None, '冲水', 2.6), ('c5', '周', '别出门', 1.6), ('c6', '个月', '找到人', 3.4)]
 
 
 def cards(p, t):
@@ -70,7 +70,7 @@ def quiz(p, t):
         T, a0, e = COUNT[z['c']], z['ask'][0][0] - .12, z['end']
         if not a0 - .05 <= t < e + .35: continue
         bye = 1 - smooth(e, e + .3, t); n = len(z['opt']); y = [586 - (n - 1 - i) * 70 for i in range(n)]; L = z['ask']; q0 = y[0] - 104 - (len(L) - 1) * 96
-        ask = bye * (1 - .78 * smooth(T + 3.1, T + 3.5, t))
+        ask = bye * (1 - (1. if z['c'] == 'q5' else .78) * smooth(T + 3.1, T + 3.45, t))
         p.text(z['no'], X0 + 2, q0 - 104, SANSB, 30, AMBER, smooth(a0, a0 + .2, t) * ask, track=9); p.bar(X0 + 2, X0 + 2 + 54 * out(a0 + .1, a0 + .5, t), q0 - 84, 2.4, AMBER, ask)
         for i, (s, line) in enumerate(L): p.text(line, X0 - 4, q0 + i * 96, SERIF, 78, WHITE, smooth(s - .06, s + .10, t) * ask, wipe=out(s - .08, s + .62, t), shade=.6)
         o0 = max(z['ask'][-1][0] + z.get('first', .35), T - 1.75); rv = t - (T + 3)
@@ -153,7 +153,7 @@ def thread(p, q, to, u, text, no='', mark_=None, a=1., size=42, sub='', fire=9.)
 
 #        cut, from, to, pin (second of the roll, x, y, distance or height), thread, text, number, sign, the moment it is done, small print
 TAGS = [('wall', .62, 3.6, dict(t=2.2, x=0, y=0, X=(.40, 1.30, -11.68)), (190, -150), '双手护胸', '', None, None, ''),
-        ('eye', .36, 2.5, dict(X=(5.2, 1.5, -2.3)), (-150, -90), '有人喊了一声', '', None, None, ''),
+        ('eye', .36, 2.5, dict(X=(5.2, 1.5, -2.3)), (-250, 92), '有人喊了一声', '', None, None, ''),
         ('lift', 11.45, 16.3, dict(X=(-.36, 2.42, .30)), (-150, -70), '会响', '', False, None, ''),
         ('lift', 12.38, 16.3, dict(X=(.36, 2.42, .30)), (110, -70), '会停', '', False, None, ''),
         ('lift', 13.15, 16.3, dict(X=(.60, 1.75, .05)), (236, 30), '门会开', '', False, None, ''),
@@ -163,12 +163,12 @@ TAGS = [('wall', .62, 3.6, dict(t=2.2, x=0, y=0, X=(.40, 1.30, -11.68)), (190, -
         ('facade', 12.85, 14.25, dict(t=13., x=1092, y=262, d=18.), (110, 40), '被子　不漏光', '', True, None, ''),
         ('inside', 1.76, 4.5, dict(t=2.6, x=936, y=540, d=2.0), (250, 34), '手机静音', '1', None, None, ''),
         ('inside', 2.84, 4.9, dict(t=2.6, x=1080, y=700, d=2.5), (120, -10), '离窗户远一点', '2', None, None, ''),
-        ('vessels', .33, 3.9, dict(t=1., x=1044, y=330, up=.22), (60, -110), '锅', '', None, None, ''),
-        ('vessels', .74, 3.9, dict(t=1., x=1600, y=250, up=.14), (70, -96), '盆', '', None, None, ''),
-        ('vessels', 1.10, 3.9, dict(t=1., x=690, y=430, up=.14), (-60, -84), '杯子', '', None, None, ''),
+        ('vessels', .33, 3.2, dict(t=1., x=1044, y=330, up=.22), (60, -110), '锅', '', None, None, ''),
+        ('vessels', .74, 3.0, dict(t=1., x=1600, y=250, up=.14), (70, -96), '盆', '', None, None, ''),
+        ('vessels', 1.10, 3.0, dict(t=1., x=690, y=430, up=.14), (-60, -84), '杯子', '', None, None, ''),
         ('heater', 2.95, 7.25, dict(X=(-.30, 1.455, -.565)), (110, 268), '先断电', '1', None, 3.55, ''),
-        ('heater', 3.85, 7.25, dict(X=(0, 1.450, -.545)), (92, 196), '关进水阀', '2', None, 5.00, ''),
-        ('heater', 5.48, 7.25, dict(X=(.335, 1.450, -.535)), (-96, 246), '开泄水阀', '3', None, 6.60, ''),
+        ('heater', 3.85, 7.25, dict(X=(0, 1.450, -.545)), (92, 128), '关进水阀', '2', None, 5.00, ''),
+        ('heater', 5.48, 7.25, dict(X=(.335, 1.450, -.535)), (-96, 262), '开泄水阀', '3', None, 6.60, ''),
         ('tub', 4.36, 6.75, dict(t=5.2, x=1452, y=262, d=None), (104, -120), '真凶', '', None, None, '')]
 
 
@@ -236,8 +236,11 @@ def facts(p, t, cut, c, f, roll, bench):
         if k > 0: s = 900 * np.clip(k / 1.75, 0, 1); done = k > 1.75; p.text(f'{int(s) // 60:02d}:{int(s) % 60:02d}', 1346, 218, SANSB, 128, AMBER * (1 + 1.4 * np.exp(-max(0, k - 1.75) / .2) * done), smooth(0, .15, k), shade=.7); p.text('冲满', 1352, 92, SANS, 38, WHITE, smooth(0, .2, k), track=3, shade=.7); p.text('分钟', 1352 + width('15:00', SANSB, 128) + 14, 218, SANS, 38, WHITE, smooth(1.6, 1.8, k), shade=.7)
     elif cut == 'black_tin' and c > .2:
         al = 1 - smooth(3.35, 3.7, c); p.text('没有哪罐午餐肉，', X0 + 250, 372, SERIF, 84, WHITE, al * smooth(.25, .4, c), wipe=out(.25, 1.9, c) ** .7); p.text('值得你出门。', X0 + 250, 492, SERIF, 84, AMBER, al * smooth(2.7, 2.85, c), wipe=out(2.72, 3.5, c))
-    elif cut == 'table':
-        for s, x, y, w, q in ((.62, 1592, 112, '冷藏', '停电 4 小时内吃完'), (1.80, 1452, 384, '冷冻', '满箱能撑 48 小时'), (3.18, 1738, 640, '罐头', '最后再吃')): k = c - s; al = 1 - smooth(6.7, 7.0, c); p.text(w, x, y, SERIF, 62, AMBER * (1 + 1.2 * np.exp(-max(k, 0) / .2)), al * smooth(0, .15, k), wipe=out(0, .3, k), shade=.6); p.text(q, x + 2, y + 46, SANS, 28, WHITE * .9, al * smooth(.25, .45, k), track=1, shade=.7)
+    elif cut == 'table':                                                 # each name lies on the table, just above its own strip of sun
+        from shots.s08c_table import ROW, HALF, TH
+        v = bench.view(roll)
+        for i, (u, w, q) in enumerate(((.62, '冷藏', '停电 4 小时内吃完'), (1.80, '冷冻', '满箱能撑 48 小时'), (3.18, '罐头', '最后再吃'))):
+            k = c - u; e = v.see(f, (-HALF[i], .0, ROW[i] - TH - .016)); x = max(e[0], 60.); w_ = p.text(w, x, e[1], SERIF, 52, AMBER * (1 + 1.2 * np.exp(-max(k, 0) / .2)), smooth(0, .12, k), wipe=out(0, .3, k), shade=.7); p.text(q, x + w_ + 20, e[1] - 3, SANSB, 32, WHITE, smooth(.25, .45, k), track=1, wipe=out(.25, .6, k), shade=.8)
     elif cut == 'answer': answer(p, c)
     elif cut == 'door1' and c > 3.0: counted(p, c, (3.10, 3.60, 4.10), '下', smooth(3.0, 3.1, c))
 
@@ -258,7 +261,118 @@ def answer(p, c):
             e = q[i + 1] if i + 1 < len(q) else 99.; al = smooth(s - .05, s + .1, c) * (1 - smooth(e - .10, e, c)); k = c - s; lockup(p, u, al, wipe=[out(.10 * n, .10 * n + .22, k) for n in range(3)], flare=.7 * np.exp(-max(k, 0) / .2)) if al > 0 else None
 
 
+# ------------------------------------------------------------------ in the dark: first words, the ladder, six answers, four knocks
+def disc(p, c, r, col, a):
+    """A lamp out of focus: flat inside, brighter at the rim, dust on the front element."""
+    R = int(r + 6); X, Y = np.meshgrid(np.arange(-R, R + 1.), np.arange(-R, R + 1.)); d = np.hypot(X, Y); g = np.random.default_rng(3); n = sum(np.sin(X * g.uniform(-.09, .09) + Y * g.uniform(-.09, .09) + g.uniform(0, 6)) for _ in range(9)) / 9; m = np.clip((r - d) / 3. + .5, 0, 1) * (.62 + .30 * smooth(.62, .97, d / r) + .10 * n); q = p._box(c[0] - R, c[1] - R, m); p.x[q[0], q[1]] += (m[q[2], q[3]][..., None] * np.asarray(col, 'f4') * a * p.g[q[0], q[1]]).astype('f4')
+
+
+def glow(p, c, r, col, a): Y, X = np.ogrid[0:p.h, 0:p.w]; p.x += ((np.exp(-(((X - c[0]) ** 2 + (Y - c[1]) ** 2) / r ** 2) ** .55) * a)[..., None] * np.asarray(col, 'f4') * p.g).astype('f4')
+
+
+OFF, LAMP = 3.12, (1356, 316)
+def card(p, c):
+    """The viewer's own lamp. Then the switch, and what the eye keeps of it."""
+    say = lambda col, a: (p.text('先，', X0 + 60, 446, SERIF, 116, col, a * smooth(.70, .82, c)), p.text('把灯关了吧。', X0 + 60 + width('先，', SERIF, 116) - 26, 446, SERIF, 116, col, a * smooth(1.50, 1.62, c), wipe=out(1.50, 2.5, c)))
+    if c < OFF: u = smooth(0, .55, c) * (1 - .045 * (np.sin(c * 47) > .93)) ; disc(p, LAMP, 176, (1., .56, .20), 1.15 * u); disc(p, (1650, 566), 62, (1., .50, .16), .10 * u); glow(p, LAMP, 330, (1., .42, .12), .085 * u); say(WHITE, u)
+    else: u = np.exp(-(c - OFF) / .62); disc(p, LAMP, 176, (.05, .42, .50), .16 * u); glow(p, LAMP, 300, (.05, .35, .45), .010 * u); say(np.array((.05, .42, .50)) * .42, u)
+
+
+LADDER = ('秒', '分钟', '小时', '天', '周', '个月')
+def ladder(p, t):
+    """六道题: six rungs. 答对几题，活多久: how high each one takes you."""
+    a = ph('c01') + .05; e = at('rule', 5.52)
+    if not a <= t < e + .25: return
+    al = 1 - smooth(e, e + .2, t)
+    for i, u in enumerate(LADDER):
+        y = 172 + i * 96; k = t - a - i * .11; h = t - RUNG[i]; hot = np.exp(-max(h, 0) / .22) * (h >= 0); p.text(f'{i + 1} 题', X0, y, SANSB, 34, WHITE * (.42 if h < 0 else .85), al * smooth(0, .12, k), track=1)
+        if h >= 0: p.text('三' + u, X0 + 104, y + 6, SERIF, 60, AMBER * (1 + 1.6 * hot), al * smooth(0, .08, h), wipe=out(0, .25, h)); p.bar(X0, X0 + 330 * out(0, .35, h), y + 26, 2., AMBER * .5, al * .6)
+
+
+# ask again, wait, then stamp: remembering teaches more than reading twice.   cut, second, height of the slit in that shot, unit, answer, when it is said
+SLITS = [('wall', 3.15, 366, '秒', '闭嘴', .78), ('lock', 1.72, 390, '分钟', '上锁', .92), ('facade', 9.42, 176, '小时', '关灯', 1.13), ('vessels', 3.0, 440, '天', '存水', .84), ('table', 5.0, 596, '周', '别出门', .84), ('answer', 17.05, 292, '个月', '找到人', .92)]
+HS, HOLD, LIFT = 100, 1.55, dict(facade=2.2, answer=1.7, vessels=1.35, wall=1.35)
+WINDOW = np.array((.62, .84, 1.)) * 3.2
+
+
+def rows():
+    k = 890 / .92
+    for i in range(6): cx, cy, hw, hh = STROKES[i % 3]; yield 960 + cx * k, 82 + i * 124 + 20 * (i > 2), hw * k
+ROWS = list(rows())
+
+
+def recap(p, t, bench):
+    now = max([i for i, a in enumerate(RECAP) if t >= a - .04] or [-1]); g = np.clip((t - RECAP_END) / .5, 0, 1) ** 2.4
+    for i, (cut, c0, y, unit, word, said) in enumerate(SLITS[:now + 1]):
+        k = t - RECAP[i] + .04; xc, yc, hw = ROWS[i]; full = smooth(RECAP_END - .30, RECAP_END - .12, t); b = 1 - .72 * smooth(0, .25, t - RECAP[min(i + 1, 5)] + .04) * (i < now) * (1 - full)
+        if g < 1:
+            sx, sy, sw, sh = STROKES[i % 3]; X, Y, U, V = xc + (MARK[0] + sx * PX - xc) * g, yc + (MARK[1] + sy * PX - yc) * g, hw + (sw * PX - hw) * g, HS / 2 + (sh * PX - HS / 2) * g; x0, x1 = X - U, X - U + 2 * U * out(0, .30, k)
+        if g <= 0:
+            x = bench.slit(cut, c0 + min(k, HOLD) + max(k - HOLD, 0) * .12, y, HS) * LIFT.get(cut, 1.); L = x @ np.array((.2126, .7152, .0722), 'f4'); x = x + (L[..., None] - x) * (.75 * (1 - b)); u = np.arange(W); m = np.clip(np.minimum(u + 1 - x0, x1 - u), 0, 1) * (1 - .90 * (1 - smooth(210, 480, u - (xc - hw)))) * (1 - .90 * (1 - smooth(150, 420, xc + hw - u))); q = slice(int(yc - HS / 2), int(yc + HS / 2)); p.x[q] += (x * (m * b)[None, :, None] * p.g[q]).astype('f4'); e = np.exp(-k / .16); p.bar(x0, x1, yc - HS / 2, 1.6, WHITE * (.30 * b + 1.2 * e)); p.bar(x0, x1, yc + HS / 2, 1.6, WHITE * (.30 * b + 1.2 * e)); p.bar(x0, x1, yc, HS, WHITE * .5, smooth(RECAP_END - .13, RECAP_END, t) ** 2)
+        elif g < 1: p.bar(X - U, X + U, Y, max(2 * V, 5.), WHITE * .5 + (WINDOW - WHITE * .5) * g)
+        if g <= 0:
+            z = (1 - smooth(RECAP_END - .12, RECAP_END - .02, t)) * smooth(.05, .2, k); c = WHITE * (.42 + .58 * b); mark(p, (1, 1, 1), c, z, 0, c=(xc - hw + 84, yc), k=.56); p.text(unit, xc - hw + 138, yc + 19, LIGHT, 54, c, z, track=1, shade=.7); n = len(word); boxed(p, xc + hw - 30 - n * 82 + 14, n, word, z * (.45 + .55 * b), t - RECAP[i] - said, y=yc)
+
+
+def arrive(p, t):
+    """Six answers fall into three strokes, and the three strokes turn out to be a real window."""
+    if t < LAND: p.x[:] = 0; return
+    k = t - LAND; mark(p, (1, 1, 1), WINDOW, 1 - smooth(.25, 1.0, k), 2.2 * np.exp(-k / .20))
+
+
+BLOOD = np.array((1., .012, .006)) * 1.5
+def count(p, c):
+    """数一数. Three is a person. Four is not."""
+    if c < KNOCKS[0] - .02 or c >= 9.45: return
+    C, k = (960, 330), 3.1; j = sum(np.exp(-(c - h) * 10) * np.sin((c - h) * 88) * (7 if h < 7 else 16) for h in KNOCKS if c >= h); four = c - KNOCKS[3]; n = sum(c >= h - .02 for h in KNOCKS[:3]); fl = max(np.exp(-(c - h) / .17) for h in KNOCKS[:3] if c >= h - .02); d = 1 if four < 0 else .16 + .84 * np.exp(-four / .10); mark(p, [float(n > i) for i in range(3)], WHITE, d, 1.2 * fl, c=(C[0], C[1] + j), k=k)
+    if four >= -.02: y = C[1] + .955 * PX * k - j * 1.4; w = .80 * PX * k; tilt = .070 + .012 * np.sin(four * 40) * np.exp(-four * 4); v = (1 + 1.8 * np.exp(-max(four, 0) / .14)) * (1 - .35 * (np.sin(four * 61) > .80)); a = np.array((C[0] + 26, y)); q = np.array((np.cos(tilt), -np.sin(tilt))) * w; glow(p, a, 300, BLOOD, .030 * v); p.line(a - q, a + q, 2 * .034 * PX * k, BLOOD * v)
+
+
+# ------------------------------------------------------------------ the answer sheet, full frame
+SHEET = [('秒', '闭嘴', '别跟着跑，也别逆着人流。斜着走到边上，双手护胸，不喊叫。'),
+         ('分钟', '上锁', '走楼梯，不坐电梯。进屋先反锁，再用重物把门顶住。'),
+         ('小时', '关灯', '用被子遮窗，一丝光都别漏。手机静音，离窗户远一点。'),
+         ('天', '存水', '每人每天 4 升，至少存 3 天。热水器里还有：|断电 → 关进水阀 → 开泄水阀和热水龙头，烧开 1 分钟再喝。'),
+         ('周', '别出门', '停电后，冷藏 4 小时内吃完；冷冻满箱约撑 48 小时；罐头最后吃。'),
+         ('个月', '找到人', '求救信号三下一组，光、哨子、火堆都行。停 1 分钟，再来三下。'),
+         (None, '冲水', '被猫狗咬伤抓伤：肥皂 + 流动水冲 15 分钟，别包扎，尽快打狂犬疫苗。')]
+
+
+def sheet_(p, c):
+    a = 1 - smooth(17.25, 17.55, c)
+    if a <= 0: return
+    p.text('答对几题，活到哪一行', X0 - 4, 132, SERIF, 62, WHITE, a * smooth(4.95, 5.15, c), wipe=out(4.95, 5.5, c)); p.text('暂停，截图，发给家里人', 1772, 128, SANS, 32, AMBER, a * smooth(8.6, 8.9, c), align='r', track=2); p.bar(X0, X0 + 1624 * out(5.1, 5.8, c), 170, 2., WHITE * .5, a)
+    for i, (u, w, s) in enumerate(SHEET):
+        k = c + at('end') - ROW[i]; y = 238 + i * 97 + 4 * (i > 5); z = a * smooth(0, .12, k); hot = 1 + 1.6 * np.exp(-max(k, 0) / .2)
+        if k <= 0: continue
+        if u: mark(p, (1, 1, 1), WHITE, z, 0, c=(X0 + 42, y), k=.52, wipe=[out(.04 * j, .04 * j + .2, k) for j in range(3)]); p.text(u, X0 + 94, y + 19, LIGHT, 52, WHITE, z)
+        else: p.text('附加题', X0, y + 18, LIGHT, 50, WHITE, z, track=2)
+        p.text(w, X0 + 268, y + 21, SERIF, 58, AMBER * hot, z, wipe=out(.05, .25, k)); L = s.split('|')
+        for j, q in enumerate(L): p.text(q, X0 + 492, y + 12 + (j * 42 - 21 if len(L) > 1 else 0), SANS, 35 if len(L) < 2 else 32, WHITE * .92, a * smooth(.1, .3, k), track=.5, shade=0)
+        p.bar(X0, X0 + 1624 * out(.1, .6, k), y + 49 + (2 if i == 5 else 0), 1.2, WHITE * .16, a)
+    z = a * smooth(8.6, 8.9, c); p.text('被困时，有节奏地敲。能打电话，就打 110 · 119 · 120。', X0, 962, SANS, 32, WHITE * .85, z, track=1); p.text('刚才的敲门声，是四下。别开。', 1772, 962, SANSB, 32, RED, a * smooth(9.6, 9.9, c), align='r', track=1)
+
+
+def end(p, c):
+    """The house lights. What was invented, what was not, one page to keep - and the last question's answer."""
+    if c < 4.9: a = 1 - smooth(4.5, 4.75, c); p.text('丧尸是假的。', X0 + 110, 470, SERIF, 92, WHITE, a * smooth(.60, .75, c), wipe=out(.6, 1.3, c)); p.text('停电、台风、地震、踩踏，是真的。', X0 + 110, 616, SERIF, 92, AMBER, a * smooth(2.35, 2.5, c), wipe=out(2.35, 3.7, c))
+    sheet_(p, c)
+    if c >= 17.6:
+        k = c + at('end') - SHUT; u = 1. if k < 0 else np.exp(-k / .16) * .10; x, y = X0 + 110, 560
+        for s, w in ((17.70, '现在，'), (18.32, '把屏幕也'), (18.94, '关了吧。')): x += p.text(w, x, y, SERIF, 116, WHITE, u * smooth(s, s + .12, c), wipe=out(s, s + .4, c)) - (24 if w[-1] == '，' else 0)
+        p.text('最后一题的答案', X0 + 114, 392, SANSB, 34, AMBER, u * smooth(17.65, 17.85, c), track=9); z = u * smooth(19.3, 19.8, c); p.text('《三》　全片由代码逐帧计算而成', X0 + 114, 918, SANS, 26, DIM * 1.3, z, track=2, shade=0); p.text('人体 MakeHuman (CC0)　动作 mocap.cs.cmu.edu　旁白 Kokoro TTS　字体 思源宋体 / 思源黑体', X0 + 114, 960, SANS, 24, DIM, z, track=1, shade=0)
+
+
 # ------------------------------------------------------------------ everything
 def write(p, t, cut, c, f, roll, bench):
     """t: film seconds, c: seconds into the cut, f: frame on the roll."""
+    if cut == 'card': return card(p, c)
+    if cut == 'recap': return recap(p, t, bench)
+    if cut == 'knock': return count(p, c)
+    if cut == 'end': return end(p, c)
+    if cut in ('s03', 'rule'):
+        s = at('s03'); p.text('假如丧尸爆发，你能活多久？', 962, 716, SANSB, 42, WHITE, smooth(s + 3.30, s + 3.55, t) * (1 - smooth(s + 5.10, s + 5.40, t)), track=12, align='c', wipe=out(s + 3.30, s + 4.2, t)); return ladder(p, t)
+    if cut == 'you':
+        if t < LAND + 1.05: g = np.clip((t - RECAP_END) / .5, 0, 1); arrive(p, t); recap(p, t, bench) if g < 1 else None
+        a = smooth(1.55, 1.8, c) * (1 - smooth(6.3, 6.7, c)); p.text('最后一题', X0 + 2, 150, SANSB, 30, AMBER, a, track=9); p.bar(X0 + 2, X0 + 2 + 54 * out(1.6, 2.1, c), 170, 2.4, AMBER, a); return
     freeze(p, t); facts(p, t, cut, c, f, roll, bench); tags(p, t, cut, c, f, roll, bench); cards(p, t); quiz(p, t)

@@ -31,6 +31,10 @@ COUNT = dict(q1=at('q1', 2.1), q2=at('lift', 7.15), q3=at('facade', 7.55), q4=at
 FREEZES = [(at('q1'), film.FREEZE['s04a_run'][1]), *((at(c, film.FREEZE[r][0]), film.FREEZE[r][1]) for c, r in (('lift', 's05b_lift'), ('facade', 's06a_facade'), ('drop', 's07a_drop'), ('bite', 's07c_bite'))), (at('q5'), 6.92)]
 STAMP = dict(c1=at('wall', 2.78), c2=at('lock', 3.02), c3=story('facade', 's06a_facade', 5.36), c4=at('drop', 11.92), cx=at('bite', 6.95), c5=at('black_tin', 3.95), c6=at('dawn', 1.1))
 KNOCKS = (4.9, 5.5, 6.1, 7.9)      # in the dark, at the very end
+RUNG = [at('s03', 9.05 + (i + 1) / 3) for i in range(6)]      # the ladder: a third of a second apart, so that rungs 3 and 6 land with the second and third lid
+LAND = RECAP_END + .5                                          # six answers have become one window
+ROW = [at('end', 5.45 + i * .408) for i in range(7)]           # the answer sheet, line by line
+SHUT = at('end', 21.62)                                        # the screen goes off
 
 
 def ph(k, i=0, e=0): return CUE[k] + SPOKEN[k][1][i][e]            # when phrase i of a line begins (e=1: ends)

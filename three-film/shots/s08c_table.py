@@ -86,7 +86,7 @@ class Set:
         K.add_set('mask', g.done()); g = Mesh(); g.box((0, 0, 0), (1, .012, 1), (.05, .05, .05), (0, .9, 0, 0)); K.add_set('lid', g.done())
 
     def at(s, t):
-        w = wobble(t, 4, .2); k = ease(np.clip((t - 3.6) / 3.5, 0, 1), 1.5); c = lerp((.0, 0, .015), (.0, 0, .150), k); H = lerp(2.42, 1.98, k) - .04 * smooth(0, 3.6, t); cam = Cam((c[0] + .004 * w[0], H, c[2] + .10 + .004 * w[1]), (c[0], 0, c[2]), 40, focus=H - .03, f=9.); pr = [('table', None), ('mask', None)]
+        w = wobble(t, 4, .2); k = ease(np.clip((t - 3.6) / 3.5, 0, 1), 1.5); c = lerp((.0, 0, -.018), (.0, 0, .150), k); H = lerp(2.50, 1.98, k) - .04 * smooth(0, 3.6, t); cam = Cam((c[0] + .004 * w[0], H, c[2] + .10 + .004 * w[1]), (c[0], 0, c[2]), 40, focus=H - .03, f=9.); pr = [('table', None), ('mask', None)]
         for i, (q, ha, hb) in enumerate(s.slot): o = ease(np.clip((t - LIT[i]) / .48, 0, 1), 1.6); x0 = q[0] - ha - .02 + (2 * ha + .04) * o; x1 = q[0] + ha + .04; pr += [('lid', T((x0 + x1) / 2, GY - .014, q[2]) @ S(max(x1 - x0, 1e-3), 1, hb * 2 + .05))] if o < .999 else []       # each stroke is written from left to right
         f = np.floor(t * 24 + .5) / 24
         pr += [(f'b{i}' if f >= e else f'a{i}', None) for i, e in enumerate(EAT1)] + [(f'd{i}' if f >= e else f'c{i}', None) for i, e in enumerate(EAT2)] + [('cans', None)]
