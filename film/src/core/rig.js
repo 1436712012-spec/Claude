@@ -78,7 +78,8 @@ function solve(t, B, M, G = {}, A = {}) {
   const up = (p, a, l) => [p[0] + Math.sin(a) * l, p[1] - Math.cos(a) * l];
   const s1 = up(hip, d0, seg), s2 = up(s1, d1, seg), s3 = up(s2, d2, seg);
   const chest = mixP(s2, s3, .62), nk = lean * .55 + hun * .9 + (A.neck || 0) * DEG, neckTop = up(s3, nk, B.neck);
-  const shw = 13 * g.sway * (A.shrugTwist || 1), shB = add(chest, up([0, 0], d2, seg * .12)), shR = [shB[0] - shw * c, shB[1] + 2], shL = [shB[0] + shw * c, shB[1] + 1];
+  // a body turned a little toward us keeps its near shoulder back and its far one forward, whatever the arms are doing
+  const tw = B.turn || 0, shw = (B.shw || 13) * g.sway * (A.shrugTwist || 1), shB = add(chest, up([0, 0], d2, seg * .12)), shR = [shB[0] - tw - shw * c, shB[1] + 2], shL = [shB[0] + tw * 1.25 + shw * c, shB[1] + 1];
   if (A.shrug) { shR[1] -= A.shrug; shL[1] -= A.shrug; }
 
   const hd = A.head || {}, H = { yaw: 42, pitch: 0, roll: 0, dx: 0, dy: 0, ...hd };

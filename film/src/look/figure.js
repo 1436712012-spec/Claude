@@ -3,7 +3,7 @@
 // All colours are plain hex; every surface goes through S.part so one drawing serves every kind of light.
 const U = require('../core/util'), G = require('../core/gfx'), P = require('./pen'), F = require('./face');
 const { DEG, clamp, lerp, smooth, mix, rgba, darken, lighten, noise1, hash } = U, { rib, shape, line, union, inter } = P, { ell } = G;
-const YOUTH = { thigh: 121, shin: 118, foot: 47, fh: 14, torso: 118, neck: 15, up: 76, fore: 71, hand: 25, R: 46, muz: 0, brow: 0, ear: 1, eye: 1, wThigh: 22, wKnee: 13.5, wCalf: 13.5, wAnk: 7.4, wHip: 24, wBelly: 22, wChest: 28.5, wNeck: 9.4, wSh: 12.6, wElb: 8.4, wFore: 8.8, wWr: 6, tail: 0, crouch: .977 };
+const YOUTH = { thigh: 121, shin: 118, foot: 47, fh: 14, torso: 118, neck: 15, up: 76, fore: 71, hand: 25, R: 46, muz: 0, brow: 0, ear: 1, eye: 1, wThigh: 22, wKnee: 13.5, wCalf: 13.5, wAnk: 7.4, wHip: 24, wBelly: 22, wChest: 28.5, wNeck: 9.4, wSh: 12.6, wElb: 8.4, wFore: 8.8, wWr: 6, tail: 0, crouch: .977, turn: 7, shw: 7 };
 const FAR = (S, col) => mix(darken(col, .16), S.L.far || '#4a4a7a', .14);
 const norm = (a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [dx / l, dy / l]; };
 // centre line of a bent limb, with a soft joint
