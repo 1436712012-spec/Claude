@@ -5,7 +5,7 @@ HIT = (2.75, 3.45, 4.15); BLIND = 5.10
 
 
 class Set:
-    dur = 10.5
+    dur = 12.0
 
     def __init__(s, K):
         facade(K); bodies(K, ['z1', 'z3', 'z6', 'z2'] + ZED); s.d = []
@@ -26,5 +26,7 @@ class Set:
             add = d.add(d.h + yaw, t); R = face_right(d.h + yaw); add['Head'] = axis(R, -.50 * (1 - dn) + .30 * dn) @ add['Head']; add['Neck'] = axis(R, -.30 * (1 - dn)) @ add['Neck']; ch.append((d.name, 0, a.pose(t, tw=tw, add=add, yaw=yaw, offset=off, look=((.10, 0, -.08)[i] * (1 - dn), 0)), (1., 1., 1.)))
         hit = max([np.exp(-(t - h) * 12) for h in HIT if t >= h] or [0]); sp = dust(300, ((-3, .3, .4), (3, 5.5, 8)), t, 3, .0045, (1., .60, .26), 5. * lit, (.05, -.03, .05), lambda p: np.exp(-((p[:, 1] - 4.6 + .42 * p[:, 2]) / 1.1) ** 2) * np.exp(-(p[:, 0] / (1.1 + .25 * p[:, 2])) ** 2)) if lit > .02 else None
         return Shot(cam, L, [((0, WY + 1.5, .55), col * 1.0 * lit * (1 - .25 * n), 3.5)] if lit > .01 else [], Fog(.030, (.0040, .0070, .0110), .66, 9., 0, .7, .22, (.35, .02, .1), 60), ((.0065, .0110, .0175), (.0025, .0035, .0050)), None, ch, pr, sp, P=[[]] * 15 + [[.52, .9, 0, 0]], ssr=1., ao=.8)
+
+    def drift(s, cam, q, t): cam.eye = cam.eye + np.array([.35, .22, -2.9]) * q; cam.focus = cam.focus - 2.9 * q; return cam
 
     def look(s, t): return Look(ev=.55, blm=.15, hal=.32, stk=.03, stc=(1., .7, .4), sat=1.12, con=1.26, lift=(0, .005, .011), gain=(1.02, 1., .97))

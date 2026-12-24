@@ -259,8 +259,9 @@ def build(seed=0, gender='male', age='young', weight='average', muscle='average'
     inner_leg = (bottom in ('trousers',)) & (y < waist_y) & (y > ank_y + .05)
     inner_leg = inner_leg | ((bottom == 'shorts') & (y < waist_y) & (y > knee_y + .03)) | ((bottom in ('skirt', 'longskirt')) & (y < waist_y) & (y > {'skirt': knee_y + .12, 'longskirt': ank_y + .3}.get(bottom, 9)))
     inner_top = (y > crotch) & (y < neck_y - .03) & (arm < .5) & (headw < .5)
-    inner_arm = (arm > .5) & (hand < .25) if long_sleeve else (arm > .5) & (np.minimum(el, er) > .12) & (np.minimum(ftl, ftr) > .30)
+    inner_arm = (arm > .5) & (hand < .25) & (np.minimum(ftl, ftr) > .11) if long_sleeve else (arm > .5) & (np.minimum(el, er) > .12) & (np.minimum(ftl, ftr) > .30)
     feet = y < ank_y + .035
+    inner_leg &= arm < .3                       # in the bind pose the hands hang below the waist: keep the fingers
     vis = ~(inner_leg | inner_top | inner_arm | feet)
     q = bQ[vis[bQ].any(1)]; u, q = compact(q); v = V[u]
     c = np.array(col['skin']) * (1 + .12 * vnoise(v * 30, seed + 9))[:, None]
@@ -379,13 +380,13 @@ CAST = {
 }
 
 
-def cast(name, cache='/tmp/kino_cast'):
+def cast(name, cache=os.environ.get('CAST_CACHE', '/tmp/claude-0/s/328614251981/scratchpad/cast')):
     os.makedirs(cache, exist_ok=True); p = f'{cache}/{name}.npz'
     if os.path.exists(p) and os.path.getmtime(p) > os.path.getmtime(__file__): return {k: v for k, v in np.load(p).items()}
     m = build(**CAST[name]); out = {}
     for L, n in (('0', 10 ** 9), ('1', 9000), ('2', 2600), ('3', 900)):
         f, b, t = pack(lod(m, n)); out[f'f{L}'], out[f'b{L}'], out[f't{L}'] = f, b, t
-    out['head'], out['tail'] = m['head'], m['tail']; np.savez(p, **out)
+    out['head'], out['tail'] = m['head'], m['tail']; q = f'{p}.{os.getpid()}.npz'; np.savez(q, **out); os.replace(q, p)
     return out
 
 

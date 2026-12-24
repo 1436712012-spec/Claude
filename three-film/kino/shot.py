@@ -2,14 +2,35 @@
 import os, sys, time, importlib, subprocess
 import numpy as np
 from PIL import Image
-from . import engine, lab
+from . import engine, film, lab
 
 FPS = 24
 ROOT = os.environ.get('RENDER', '/tmp/claude-0/s/328614251981/scratchpad/render')
 
 
+class Stopped:
+    """A question. The story clock stops, the rain hangs in the air, and only the camera keeps moving."""
+
+    def __init__(s, scene, base, f0):
+        s.s, s.base, s.t0, s.cull = scene, base, f0 / FPS, None
+        for a in ('shutter', 'K'):
+            if hasattr(scene, a): setattr(s, a, getattr(scene, a))
+
+    def at(s, t):
+        t += s.t0; T0, H = film.FREEZE[s.base][:2]; u = film.tau(s.base, t); a = s.s.at(u); a.clock = u; q = (t - T0) / H
+        if q > 0:
+            if getattr(s.s, 'close', False): s.cull = lambda M: False                 # a shot about a hand keeps its owner
+            if s.cull is None: c = s.s.drift(s.s.at(u).cam, 1., t).eye; s.cull = lambda M: np.hypot(*(M[0][:, :3] @ [0, .95, 0] + M[0][:, 3] - c)[[0, 2]]) < 1.45      # nobody may stop in front of the lens
+            a.chars = [x for x in a.chars if not s.cull(x[2])]; q = min(q, 1.); a.cam = s.s.drift(a.cam, q * q * (3 - 2 * q), t); v = film.speed(s.base, t); p = a.sprites
+            if v < 1 and p is not None and len(p) and (p[:, 11] == 1).any(): p = p.copy(); r = p[:, 11] == 1; p[r, 4:7] *= .06 + .94 * v; p[r, 3] *= 1.5 - .5 * v; p[r, 8:11] *= 3.2 - 2.2 * v; a.sprites = p      # streaks become beads
+        return a
+
+    def look(s, t): return s.s.look(film.tau(s.base, t + s.t0))
+
+
 def load(name, k):
-    m = importlib.import_module(f'shots.{name}'); s = m.Set(k); return s
+    base, f0 = film.PART.get(name, (name, 0)); s = importlib.import_module(f'shots.{base}').Set(k)
+    return Stopped(s, base, f0) if name in film.PART or (name in film.FREEZE and name not in [b for b, _ in film.PART.values()]) else s
 
 
 def still(name, times, K=6, out=None, scale=1., raw=False):

@@ -60,6 +60,12 @@ class Cam:
         s.focus = focus if focus is not None else np.linalg.norm(s.at - s.eye); s.f = f
 
 
+def orbit(cam, c, yaw=0., push=0., lift=0., aim=0.):
+    """Swing the camera round the vertical axis through c, move in by `push` metres, and let it look at c by `aim`."""
+    c = np.asarray(c, float); a = np.radians(yaw); R = np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]]); e = c + R @ (cam.eye - c); at = c + R @ (cam.at - c); at = at * (1 - aim) + c * aim
+    d = nrm(at - e); e = e + d * push + [0, lift, 0]; return Cam(e, at, cam.mm, cam.focus - push, cam.f, cam.roll, cam.shift, cam.near, cam.far)
+
+
 class Light:
     """Shadow-casting key light. kind 'spot' or 'dir'. size = physical radius of the source (soft shadows)."""
 
@@ -78,6 +84,7 @@ class Shot:
 
     def __init__(s, cam, lights=(), points=(), fog=None, amb=((0, 0, 0), (0, 0, 0)), sky=None, chars=(), props=(), sprites=None, rings=(), P=None, ssr=1., ao=1., dyn_static=True):
         s.cam, s.lights, s.points, s.fog, s.amb, s.sky, s.chars, s.props, s.sprites, s.rings, s.P, s.ssr, s.ao = cam, list(lights), list(points), fog or Fog(), amb, sky, list(chars), list(props), sprites, list(rings), P or [], ssr, ao
+        s.clock = None          # story time, when it differs from film time (see film.tau)
 
 
 R2 = np.array([[(.5 + .7548776662466927 * i) % 1, (.5 + .5698402909980532 * i) % 1] for i in range(256)])
@@ -175,7 +182,7 @@ class Kino:
         ctx = s.ctx; s.facc.clear(0, 0, 0, 0); rs = np.random.default_rng(int(t * 1000) * 7 + seed); jr = rs.uniform(0, 1, 2); rot0 = rs.uniform(0, 6.28)
         order = rs.permutation(K)
         for k in range(K):
-            ts = t + ((k + .5) / K - .5) * shutter / fps; shot = scene(ts); cam = shot.cam; j = (R2[k] + jr) % 1; ki = int(order[k])
+            ts = t + ((k + .5) / K - .5) * shutter / fps; shot = scene(ts); cam = shot.cam; tc = ts if shot.clock is None else shot.clock; j = (R2[k] + jr) % 1; ki = int(order[k])
             s._upload_chars(shot.chars); asp = s.w / s.h; tx = 18. / cam.mm; ty = tx / asp
             V = look(cam.eye, cam.at, cam.roll); P = persp(tx, ty, cam.near, cam.far, (2 * j[0] - 1) / s.w, (2 * j[1] - 1) / s.h, *cam.shift); VP = P @ V; iV = np.linalg.inv(V)
             # lights -----------------------------------------------------
@@ -205,9 +212,9 @@ class Kino:
             fog = shot.fog; Pm = np.zeros((16, 4))
             for i, r in enumerate(shot.P[:16]): Pm[i, :len(r)] = r
             sk = shot.sky if shot.sky is not None else np.zeros((6, 4))
-            com = dict(VP=VP, iV=iV, eye=tuple(cam.eye), tn=(tx, ty), shf=(cam.shift[0] + (2 * j[0] - 1) / s.w, cam.shift[1] + (2 * j[1] - 1) / s.h), time=float(ts), sub=ki, subs=K, seed=float(rs.uniform(0, 1)), res=(float(s.w), float(s.h)), far=float(cam.far),
+            com = dict(VP=VP, iV=iV, eye=tuple(cam.eye), tn=(tx, ty), shf=(cam.shift[0] + (2 * j[0] - 1) / s.w, cam.shift[1] + (2 * j[1] - 1) / s.h), time=float(tc), sub=ki, subs=K, seed=float(rs.uniform(0, 1)), res=(float(s.w), float(s.h)), far=float(cam.far),
                        nL=len(ls), lpos=pos, ldir=dirs, lcol=cols, lpar=par, LM=mats, nP=min(16, len(shot.points)), ppos=pts, pcol=pcs, ring=rg, nR=min(4, len(shot.rings)), PM=Pm, amb0=tuple(shot.amb[0]), amb1=tuple(shot.amb[1]), sky=np.asarray(sk, float), aoK=float(shot.ao), ssrK=float(shot.ssr),
-                       fogd=(fog.density, fog.g, fog.height, fog.base), fogc=(*fog.color, fog.sky), fogn=(fog.noise, fog.scale, fog.maxd, 0.), wind=tuple(fog.wind * ts), focus=(float(cam.focus), float(cam.f), float(cam.mm), 0.),
+                       fogd=(fog.density, fog.g, fog.height, fog.base), fogc=(*fog.color, fog.sky), fogn=(fog.noise, fog.scale, fog.maxd, 0.), wind=tuple(fog.wind * tc), focus=(float(cam.focus), float(cam.f), float(cam.mm), 0.),
                        nz=0, nz3=1, decal=12, t0=2, t1=3, t2=4, td=5, tl=6, tv=7, s0=8, s1=9, s2=10, s3=11)
             for p in (s.p_static, s.p_char, *s.pr.values(), s.p_spr): s.set(p, **com)
             s.noise.use(0); s.noise3.use(1); s.decal.use(12)

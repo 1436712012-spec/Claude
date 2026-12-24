@@ -7,7 +7,8 @@ FONTS = os.environ.get('FONTS', '/tmp/claude-0/s/328614251981/scratchpad/fonts')
 def noto(kind, size): return ImageFont.truetype(f'{NOTO}/Noto{kind}.ttc', size, index=2)      # index 2 = SC
 def face(name, size): return ImageFont.truetype(f'{FONTS}/{name}.ttf', size)
 # name: (x, y, w, h) in pixels
-R = dict(tin=(0, 0, 1024, 384), exit=(1024, 0, 768, 256), three=(1792, 0, 256, 256), note=(0, 384, 640, 512), shopA=(640, 384, 1024, 256), shopB=(640, 640, 1024, 256), seven=(1664, 256, 384, 192), poster=(0, 896, 512, 720), phone=(512, 896, 360, 720), fu=(880, 896, 320, 320), couA=(1210, 896, 110, 700), couB=(1330, 896, 110, 700), num=(1450, 896, 220, 110), w0=(16, 1636, 400, 400), w1=(432, 1636, 400, 400), w2=(848, 1636, 400, 400), w3=(1264, 1636, 400, 400))
+R = dict(tin=(0, 0, 1024, 384), exit=(1024, 0, 768, 256), three=(1792, 0, 256, 256), note=(0, 384, 640, 512), shopA=(640, 384, 1024, 256), shopB=(640, 640, 1024, 256), seven=(1664, 256, 384, 192), poster=(0, 896, 512, 720), phone=(512, 896, 360, 720), fu=(880, 896, 320, 320), couA=(1210, 896, 110, 700), couB=(1330, 896, 110, 700), num=(1450, 896, 220, 110), w0=(16, 1636, 400, 400), w1=(432, 1636, 400, 400), w2=(848, 1636, 400, 400), w3=(1264, 1636, 400, 400),
+         litre=(1680, 896, 340, 150), milk=(1680, 1060, 170, 220), dump=(1860, 1060, 180, 220), soup=(1680, 1290, 360, 150), fish=(1680, 1450, 360, 150))
 
 
 def uv(name, flip=False):
@@ -48,6 +49,10 @@ def atlas():
     x, y, w, h = R['num']; d.rectangle((x, y, x + w, y + h), fill=(196, 190, 176, 255)); cen('2403', noto('SansCJK-Bold', 72), (x, y, w, h), (60, 30, 24, 255), -6)
     # the four most dangerous words, as shop light boxes
     for i, c in enumerate('出去看看'): x, y, w, h = R[f'w{i}']; d.rectangle((x, y, x + w, y + h), fill=(7, 5, 5, 255)); cen(c, noto('SerifCJK-Black', 340), (x, y, w, h), (255, 40, 24, 255), -14)
+    x, y, w, h = R['litre']; d.rectangle((x, y, x + w, y + h), fill=(188, 191, 188, 255)); cen('60 升', noto('SansCJK-Black', 104), (x, y - 4, w, 124), (26, 58, 112, 255), -8, 2); d.rectangle((x + 30, y + 128, x + w - 30, y + 136), fill=(26, 58, 112, 255))
+    x, y, w, h = R['milk']; d.rectangle((x, y, x + w, y + h), fill=(206, 214, 222, 255)); d.rectangle((x, y + 128, x + w, y + h), fill=(38, 92, 168, 255)); cen('鲜牛奶', noto('SansCJK-Black', 46), (x, y + 44, w, 66), (28, 70, 140, 255)); cen('冷藏', noto('SansCJK-Bold', 34), (x, y + 146, w, 50), (225, 236, 248, 255))
+    x, y, w, h = R['dump']; d.rectangle((x, y, x + w, y + h), fill=(176, 34, 30, 255)); d.ellipse((x + 18, y + 96, x + w - 18, y + 204), fill=(228, 216, 190, 255)); cen('速冻水饺', noto('SansCJK-Black', 38), (x, y + 18, w, 62), (250, 226, 170, 255)); cen('猪肉白菜', noto('SansCJK-Bold', 26), (x, y + 126, w, 44), (120, 40, 26, 255))
+    for k, tx, bg, fg in (('soup', '番茄罐头', (168, 30, 24), (248, 232, 206)), ('fish', '豆豉鲮鱼', (196, 146, 40), (60, 22, 14))): x, y, w, h = R[k]; d.rectangle((x, y, x + w, y + h), fill=(*bg, 255)); d.rectangle((x, y + 10, x + w, y + 18), fill=(*fg, 255)); d.rectangle((x, y + h - 18, x + w, y + h - 10), fill=(*fg, 255)); cen(tx, noto('SansCJK-Black', 72), (x, y, w, h), (*fg, 255), -8, 4)
     # phone screen: airplane mode, muted, 3 % battery
     x, y, w, h = R['phone']; d.rectangle((x, y, x + w, y + h), fill=(200, 214, 236, 255)); cen('03:00', noto('SansCJK-Light', 104), (x, y + 90, w, 130), (30, 40, 60, 255)); d.rounded_rectangle((x + 40, y + 330, x + w - 40, y + 420), 26, fill=(236, 242, 252, 255)); cen('静音', noto('SansCJK-Medium', 44), (x + 40, y + 330, w - 80, 90), (40, 50, 70, 255), -4); d.rounded_rectangle((x + 40, y + 446, x + w - 40, y + 536), 26, fill=(236, 242, 252, 255)); cen('电量 3%', noto('SansCJK-Medium', 40), (x + 40, y + 446, w - 80, 90), (190, 50, 40, 255), -4)
     return im

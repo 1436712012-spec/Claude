@@ -17,6 +17,8 @@ class Set:
         r = np.random.default_rng(5); p = r.uniform((-9, 0, -16), (9, 6, 5), (900, 3)); p[:, 1] = (p[:, 1] - t * r.uniform(7.5, 9, 900)) % 6; B = .9 * (np.exp(-((p[:, 0] + 1) / 3.2) ** 2) + .3) * np.exp(-(p[:, 2] + 9) ** 2 / 60); rain = np.concatenate([p, np.full((900, 1), .0016), np.tile([.02, -.30, .03], (900, 1)), np.full((900, 1), .05), np.outer(B, (1, .88, .72)), np.ones((900, 1))], 1).astype('f4')
         return Shot(cam, L, [(LAMP[0], (3, 2.4, 1.7), 5.), (LAMP[1], (3, 2.4, 1.7), 5.), ((-3.2, 3.4, 7.5), (1.5, 2.2, 3.1), 14.)], Fog(.060, (.012, .017, .023), .70, 5.5, 0, .55, .16, (.5, .02, .3), 60), ((.010, .015, .021), (.004, .005, .006)), None, ch, [('street', None), ('wrecks', None), ('lamps', None, (1, 1, 1, 60 * fl))], rain, P=[[]] * 15 + [[.50, 1., 0, 0]], ao=.5)
 
+    def drift(s, cam, q, t): return orbit(cam, (.05, 1.15, 1.1), 15 * q, .55 * q)
+
     @staticmethod
     def _xz(c): M = c[2][0]; return M[:, :3] @ np.array([0, .95, 0]) + M[:, 3]
     def look(s, t): return Look(ev=.55, blm=.14, hal=.30, stk=.05, sat=1.05, con=1.25, lift=(0, .005, .010), gain=(1.03, 1., .96))

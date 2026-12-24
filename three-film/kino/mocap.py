@@ -74,6 +74,11 @@ CHILD = {'Hips': 'LowerBack', 'LHipJoint': 'LeftUpLeg', 'LeftUpLeg': 'LeftLeg', 
 LIMB = {'LeftUpLeg', 'LeftLeg', 'RightUpLeg', 'RightLeg', 'LeftArm', 'LeftForeArm', 'RightArm', 'RightForeArm', 'LeftHand', 'RightHand', 'LeftFingerBase', 'RightFingerBase', 'LeftHandFinger1', 'RightHandFinger1', 'LThumb', 'RThumb'}
 
 
+def hold(side, d, n):
+    """Fingers along d with the palm turned towards n: the pair that Actor.pose(palm=...) wants."""
+    d, n = np.asarray(d, float), np.asarray(n, float); d = d / np.linalg.norm(d); l = np.cross(d, n) if side == 'Right' else np.cross(n, d); return d, l / np.linalg.norm(l)
+
+
 class Actor:
     """One body + one clip. pose(t) -> (31, 3, 4) skinning matrices."""
 
@@ -108,8 +113,9 @@ class Actor:
     def _f(s, t): return np.clip((s.t0 + t * s.rate) / s.c.dt, 0, s.c.n - 1.001)
     def _root(s, f): i = int(f); a = f - i; return s.c.root[i] * (1 - a) + s.c.root[min(i + 1, s.c.n - 1)] * a
 
-    def pose(s, t, tw=None, add=None, yaw=0., offset=None, look=None, reach=None):
-        """tw: remapped clip time; add: {bone: 3x3 world-space rotation}; look: (yaw, pitch) for the head chain."""
+    def pose(s, t, tw=None, add=None, yaw=0., offset=None, look=None, reach=None, palm=None, grip=None):
+        """tw: remapped clip time; add: {bone: 3x3 world-space rotation}; look: (yaw, pitch) for the head chain;
+        palm: {side: (where the fingers point, where the thumb points)}; grip: {side: radians the fingers close}."""
         f = s._f(t if tw is None else tw); i = int(f); a = f - i; D = s.c.D[i] * (1 - a) + s.c.D[min(i + 1, s.c.n - 1)] * a
         if a > 1e-3: x = D[:, 0]; x = x / np.sqrt((x * x).sum(1, keepdims=True)); y = D[:, 1]; y = y - x * (x * y).sum(1, keepdims=True); y /= np.sqrt((y * y).sum(1, keepdims=True)); D = np.stack([x, y, np.cross(x, y)], 1)
         R = s.Ry @ D @ s.A
@@ -132,9 +138,19 @@ class Actor:
         P[:, 1] += s.lift; lo = min(P[BI[b]][1] - s.H[BI[b]][1] for b in ('LeftToeBase', 'RightToeBase', 'LeftFoot', 'RightFoot')); P[:, 1] -= min(lo, 0.)
         o = s.pos if offset is None else s.pos + offset
         for side, (goal, pole) in (reach or {}).items(): s._reach(R, P, side, (np.asarray(goal, float) - o) / s.scale, np.asarray(pole, float))
+        for side in {**(palm or {}), **(grip or {})}:
+            h, k, f1, th = (BI[side + n] for n in ('Hand', 'FingerBase', 'HandFinger1', 'Thumb')) if side + 'Thumb' in BI else (BI[side + 'Hand'], BI[side + 'FingerBase'], BI[side + 'HandFinger1'], BI[side[0] + 'Thumb']); d = s.H[f1] - s.H[h]; d = d / np.linalg.norm(d); l = s.H[th] - s.H[h]; l = l - d * (l @ d); l /= np.linalg.norm(l)
+            if palm and side in palm:
+                a, b = (np.asarray(v, float) for v in palm[side]); a = a / np.linalg.norm(a); b = b - a * (a @ b); b /= np.linalg.norm(b); Q = np.stack([a, b, np.cross(a, b)], 1) @ np.stack([d, l, np.cross(d, l)], 1).T
+                for m in SUB[h]: R[m] = Q
+                for m in SUB[h][1:]: P[m] = P[PI[m]] + R[PI[m]] @ (s.H[m] - s.H[PI[m]])
+            if grip and side in grip: g = grip[side]; g = g if np.ndim(g) else (g, g * .35); sg = -1. if side == 'Left' else 1.; R[f1] = axis(R[k] @ l, sg * g[0]) @ R[f1]; R[th] = axis(R[h] @ d, -sg * .85 * g[1]) @ axis(R[h] @ np.cross(d, l), -.55 * g[1]) @ R[th]
         M = np.empty((31, 3, 4)); S = s.scale; o = s.pos if offset is None else s.pos + offset
         M[:, :, :3] = R * S; M[:, :, 3] = P * S - np.einsum('jab,jb->ja', R * S, s.H) + o
         s.P = P * S + o
+        s.fist = {}
+        for side in (palm or {}):                      # where something held in this hand would sit, and which way the thumb runs along it
+            h, f1 = BI[side + 'Hand'], BI[side + 'HandFinger1']; a, b = (np.asarray(v, float) for v in palm[side]); a = a / np.linalg.norm(a); b = b - a * (a @ b); b /= np.linalg.norm(b); n = np.cross(a, b) * (-1 if side == 'Right' else 1); s.fist[side] = (s.P[h] * .22 + s.P[f1] * .78 + n * .026 * S, b, n)
         return M
 
 

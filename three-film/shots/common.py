@@ -3,7 +3,7 @@ import numpy as np
 from kino.engine import *
 from kino.lab import Look
 from kino.human import cast, BI
-from kino.mocap import Actor, clip, axis, face_right, ry
+from kino.mocap import Actor, clip, axis, face_right, ry, hold
 from kino.build import *
 from kino import props
 
@@ -12,6 +12,54 @@ def bodies(K, names):
     for n in names:
         if n not in BODY: BODY[n] = cast(n)
         if (n, '0') not in K.bodies: K.add_body(n, BODY[n])
+
+
+ARM = {k: [BI[k + b] for b in ('Arm', 'ForeArm', 'Hand', 'FingerBase', 'HandFinger1')] + [BI[k[0] + 'Thumb']] for k in ('Left', 'Right')}
+
+
+def limb(K, name, side='Right'):
+    """Only one arm of a body, for close shots where the owner would stand in the way of the lesson."""
+    n = f'{name}:{side}'
+    if n not in BODY:
+        b = dict(BODY[name] if name in BODY else cast(name)); on = np.isin(np.arange(31), ARM[side])
+        for L in '0123': f, i, t = b[f'f{L}'], b[f'b{L}'].astype(int), b[f't{L}']; w = (f[:, 12:16] * on[i]).sum(1); b[f't{L}'] = t[(w[t] > .5).all(1)]
+        BODY[n] = b
+    if (n, '0') not in K.bodies: K.add_body(n, BODY[n])
+    return n
+
+
+def curl(K, name, L=0., R=0.):
+    """The same body with its fingers bent at the two outer joints (radians at the middle joint); the knuckles belong to Actor.pose(grip)."""
+    n = f'{name}^{L:.2f},{R:.2f}'
+    if n not in BODY:
+        b = dict(BODY[name] if name in BODY else cast(name)); H = b['head']
+        for lod in '0123':
+            f, i = b[f'f{lod}'].copy(), b[f'b{lod}'].astype(int); w = f[:, 12:16]
+            for side, g in (('Left', L), ('Right', R)):
+                h, f1, th = BI[side + 'Hand'], BI[side + 'HandFinger1'], BI[side[0] + 'Thumb']; on = (w * (i == f1)).sum(1) > .30
+                if not g or not on.any(): continue
+                d = nrm(H[f1] - H[h]); l = H[th] - H[h]; l = nrm(l - d * (l @ d)); pn = np.cross(d, l) * (-1 if side == 'Right' else 1); V, N = f[on, :3].astype(float), f[on, 3:6].astype(float); q = V - H[f1]; e = q[(q @ d) > np.percentile(q @ d, 70)].mean(0); e = nrm(e - l * (e @ l)); m = np.cross(e, l); m = m * np.sign(m @ pn); ln = np.percentile(q @ e, 98); ax = np.cross(e, m)
+                for u0, a in ((.68, .60 * g), (.40, g)):
+                    q = V - H[f1]; u = q @ e; c = H[f1] + e * u0 * ln + m * np.median((q @ m)[np.abs(u - u0 * ln) < .2 * ln]); k = smooth(-.10 * ln, .10 * ln, u - u0 * ln) * a; v = V - c; cs, sn = np.cos(k)[:, None], np.sin(k)[:, None]
+                    V = c + v * cs + np.cross(ax, v) * sn + np.outer(v @ ax, ax) * (1 - cs); N = N * cs + np.cross(ax, N) * sn + np.outer(N @ ax, ax) * (1 - cs)
+                f[on, :3], f[on, 3:6] = V, N
+            b[f'f{lod}'] = f
+        BODY[n] = b
+    if (n, '0') not in K.bodies: K.add_body(n, BODY[n])
+    return n
+
+
+class Grab:
+    """An arm that reaches in from outside the frame and closes its hand exactly on a target."""
+
+    def __init__(s, name, side='Right', scale=1., clipname='77_02', t0=.6, heading=np.pi):
+        s.a = Actor(BODY[name], clipname, t0=t0, heading=heading, stay=True, scale=scale, rate=.0); s.side = side; s.a.pose(0.); s.sh = s.a.P[BI[side + 'Arm']].copy()
+
+    def pose(s, t, target, shoulder, fingers, palm, grip, pole, thumb=.3):
+        """target: centre of the grip; shoulder: where the arm comes from; fingers, palm: directions of the hand."""
+        target = np.asarray(target, float); off = np.asarray(shoulder, float) - s.sh; g = target.copy(); pm = {s.side: hold(s.side, fingers, palm)}; kw = dict(offset=off, palm=pm, grip={s.side: (grip, thumb)})
+        for _ in range(4): M = s.a.pose(t, reach={s.side: (g, pole)}, **kw); g = g + target - s.a.fist[s.side][0]
+        return M
 
 
 # ------------------------------------------------------------------ the dead
