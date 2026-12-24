@@ -37,6 +37,7 @@ const look = o => ({ ...LOOK, ...o });
 const ink = (ctx, st, p, w = st.lw) => { if (!st.ink || w <= 0) return; ctx.strokeStyle = st.ink; ctx.lineWidth = w; ctx.stroke(p); };
 // Parts of one mass share a single outline: ink every part first, then fill every part.
 function mass(ctx, st, parts, w = st.lw) {
+  if (st.S) { const S = st.S, k = S.L.lw * 2 * (st.slw || 1); if (k) for (const [p, c] of parts) if (c) { ctx.strokeStyle = rgba(mix(darken(c, .55), '#4a2030', .3), .92); ctx.lineWidth = k; ctx.lineJoin = 'round'; ctx.stroke(p); } for (const [p, c] of parts) if (c) S.part(ctx, p, c, { lw: 0, soft: st.soft || 9 }); return; }
   if (st.ink && w > 0) { ctx.strokeStyle = st.ink; ctx.lineWidth = w * 2; for (const [p] of parts) ctx.stroke(p); const k = st.weight == null ? .32 : st.weight; if (k) { ctx.save(); ctx.translate(-w * k * .5, w * k); for (const [p] of parts) ctx.stroke(p); ctx.restore(); } } // heavier on the shadow side
   for (const [p, c] of parts) if (c) { ctx.fillStyle = c; ctx.fill(p); if (st.cel) { ctx.save(); ctx.clip(p); const q = new G.Path2D(); q.rect(-3000, -3000, 6000, 6000); q.addPath(p, { a: 1, b: 0, c: 0, d: 1, e: st.cel[0], f: st.cel[1] }); ctx.fillStyle = st.celC || rgba(darken(c, .5), .3); ctx.fill(q, 'evenodd'); ctx.restore(); } }
 }

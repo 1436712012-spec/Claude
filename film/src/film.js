@@ -8,7 +8,10 @@ const { W, H, S } = G;
 
 const ORDER = ['strata', 'plate', 'savanna', 'cave', 'pottery', 'egypt', 'greek', 'scroll', 'manuscript', 'leonardo', 'wave', 'steam', 'starry', 'flight', 'silent', 'guernica', 'pop', 'moon', 'papercut', 'pixel', 'desktop', 'phone', 'lockdown', 'ai', 'future', 'finale', 'credits'];
 // Prehistory gets 42 seconds, the ancients 40, and the last two hundred years everything else.
-const DUR = { strata: 8, plate: 8, savanna: 12, cave: 8, pottery: 6, egypt: 8, greek: 8, scroll: 10, manuscript: 6, leonardo: 8, wave: 8, steam: 14, starry: 14, flight: 10, silent: 14, guernica: 8, pop: 12, moon: 10, papercut: 14, pixel: 12, desktop: 12, phone: 16, lockdown: 10, ai: 10, future: 20, finale: 24, credits: 18 };
+const DUR0 = { strata: 8, plate: 8, savanna: 12, cave: 8, pottery: 6, egypt: 8, greek: 8, scroll: 10, manuscript: 6, leonardo: 8, wave: 8, steam: 14, starry: 14, flight: 10, silent: 14, guernica: 8, pop: 12, moon: 10, papercut: 14, pixel: 12, desktop: 12, phone: 16, lockdown: 10, ai: 10, future: 20, finale: 24, credits: 18 };
+const TRY = process.env.FILM_ORDER ? process.env.FILM_ORDER.split(',').map(q => q.split(':')) : null; // e.g. FILM_ORDER=street80:8,night16:8 to rehearse a few scenes
+if (TRY) ORDER.splice(0, ORDER.length, ...TRY.map(q => q[0]));
+const DUR = TRY ? Object.fromEntries(TRY.map(([k, d]) => [k, +d || DUR0[k] || 8])) : DUR0;
 const AX = 800, GY = 880; // walker's anchor on screen, ground line at zoom 1
 
 const stub = (id, i) => ({ id, draw(ctx, e) { ctx.fillStyle = `hsl(${i * 47 % 360},30%,60%)`; ctx.fillRect(0, 0, W, H); G.text(ctx, id, 300 - e.camL * .4 % 400 + 400, 300, 90, 'FBangers', '#0004'); ctx.save(); e.world(ctx); ctx.fillStyle = '#0003'; ctx.fillRect(-4000, 0, 14000, 400); for (let k = -10; k < 60; k++) ctx.fillRect(k * 200, 0, 8, 30); e.walker(ctx); e.dog(ctx); ctx.restore(); } });
@@ -26,7 +29,7 @@ function load(m) {
   return o;
 }
 const eras = []; let T = 0;
-ORDER.forEach((id, i) => { const f = path.join(__dirname, 'eras', id + '.js'); const m = load(fs.existsSync(f) ? require(f) : stub(id, i)); eras.push({ ...m, id, i, t0: T, t1: T + DUR[id], dur: DUR[id] }); T += DUR[id]; });
+ORDER.forEach((id, i) => { const f = ['scenes', 'eras'].map(d => path.join(__dirname, d, id + '.js')).find(q => fs.existsSync(q)); const m = load(f ? require(f) : stub(id, i)); eras.push({ ...m, id, i, t0: T, t1: T + DUR[id], dur: DUR[id] }); T += DUR[id]; });
 const TOTAL = T;
 const eraAt = t => { for (let i = eras.length - 1; i >= 0; i--) if (t >= eras[i].t0) return eras[i]; return eras[0]; };
 
