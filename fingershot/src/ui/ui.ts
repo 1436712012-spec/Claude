@@ -21,6 +21,9 @@ const NAMES = { none: '', gun: '枪', sword: '剑', palm: '掌', fist: '拳' };
 export interface Settings { level: number; music: number; sound: number; steady: number; trigger: 'thumb' | 'auto'; sense: number; side: 'auto' | 'Right' | 'Left'; quality: 'auto' | 'high' | 'low'; calm: boolean; depth: boolean; camera: string; }
 export const DEFAULTS: Settings = { level: 1, music: 0.8, sound: 0.85, steady: 0.5, trigger: 'thumb', sense: 1, side: 'auto', quality: 'auto', calm: false, depth: true, camera: '' };
 
+/** the lamp before anybody lit it: folded paper, one sheet, seven planes */
+const CRANE = `<svg class="crane" viewBox="-104 -84 208 150"><g class="far"><path class="w1" d="M-2 4 L26 -78 L22 8Z"/></g><path class="p1" d="M-14 14 L-96 -34 L-22 26Z"/><path class="p2" d="M-14 14 L-96 -34 L0 2Z"/><path class="p3" d="M16 14 L70 -44 L24 26Z"/><path class="p4" d="M16 14 L70 -44 L0 2Z"/><path class="p5" d="M70 -44 L94 -28 L64 -31Z"/><path class="belly" d="M-22 26 L0 2 L24 26 L1 44Z"/><g class="near"><path class="w2" d="M-4 6 L-40 -70 L20 14Z"/><path class="w3" d="M-4 6 L-40 -70 L-18 18Z"/></g><circle class="flame" cx="1" cy="22" r="5"/></svg>`;
+
 export class UI {
   root = h('div'); private sec: Record<string, HTMLElement> = {}; private hover: HTMLElement | null = null; private dwell = 0;
   /** set by the game: something was chosen / touched, for the sounds */
@@ -30,12 +33,12 @@ export class UI {
   private place = h('div', 'place'); private score = h('div', 'score'); private num = h('span', '', '0'); private chain = h('div', 'chain'); private chainB = h('b', '', ''); private chainBar = h('i'); private boss = h('div', 'boss'); private bossName = h('div', 'brush'); private bar1 = h('u'); private bar2 = h('s'); private win = h('div', 'window'); private winC = h('canvas'); private winP = h('p'); private callE = h('div', 'call brush'); private shown = { score: -1, chain: -1, hp: -1, mult: 0 }; private callT = 0;
   // lens
   private lensSay = h('div', 'say'); private lensHint = h('div', 'hint'); private lensMoon = h('div', 'moon'); private lensC = h('canvas'); private lensWait = h('div', 'wait'); private lensBar = h('i'); private lensWaitP = h('p'); private roleL = h('div', 'role'); private roleR = h('div', 'role'); private lensBelow = h('div', 'below');
-  private loadCut = h('div', 'cut'); private tutorSay = h('div', 'say'); private tutorDots = h('div', 'dots');
+  private loadCut = h('div', 'cut'); private loadSay = h('p', '', '裁纸中'); private tutorSay = h('div', 'say'); private tutorDots = h('div', 'dots');
 
   constructor(host: HTMLElement) {
     this.root.id = 'ui'; host.append(this.root);
     const S = (id: string, ...kids: Kid[]) => { const e = h('section', '', ...kids); e.id = id; this.sec[id] = e; this.root.append(e); return e; };
-    this.loadCut.append(h('i'), h('b'), svg(`<svg viewBox="0 0 100 100" style="transform:rotate(90deg)">${medallionPath('blade')}</svg>`)); S('load', h('div', '', this.loadCut, h('p', '', '裁纸中')));
+    this.loadCut.append(h('i'), h('b'), svg(`<svg viewBox="0 0 100 100" style="transform:rotate(90deg)">${medallionPath('blade')}</svg>`)); S('load', h('div', '', this.loadCut, this.loadSay));
     S('title'); this.lensMoon.append(this.lensC, this.lensWait); this.lensWait.append(this.lensWaitP, this.lensBar); S('lens', this.lensSay, h('div', 'frame', this.roleL, this.lensMoon, this.roleR), this.lensHint, this.lensBelow);
     this.chain.append(this.chainB, this.chainBar); this.score.append(this.num, this.chain); const bar = h('div', 'bar', this.bar2, this.bar1); this.boss.append(this.bossName, bar); this.win.append(this.winC, this.winP); S('hud', this.place, this.score, this.boss, this.win, this.callE);
     S('card'); S('perks'); S('tutor', this.tutorSay, this.tutorDots, Object.assign(strip('跳过', 'skip', 'small quiet'), {})).lastElementChild!.classList.add('skip'); S('pause'); S('out'); S('dawn'); S('trouble'); S('set');
@@ -58,6 +61,8 @@ export class UI {
   private near(x: number, y: number): HTMLElement | null { let best: HTMLElement | null = null, d = innerHeight * 0.05; for (const e of this.root.querySelectorAll<HTMLElement>('section.on [data-shoot]')) { const r = e.getBoundingClientRect(), q = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom)); if (q < d && r.width) { d = q; best = e; } } return best; }
   shoot(): boolean { if (!this.hover || !this.hover.isConnected) return false; this.choose(this.hover); return true; }
 
+  /** browsers let the music in only after a click, so the first click is the one that lights the lamp */
+  knock(): Promise<void> { const s = this.sec.load; this.loadSay.replaceChildren('点一下，把灯点亮', h('small', '', '这一夜有音乐')); this.loadCut.before(svg(CRANE)); s.classList.add('ask'); return new Promise((ok) => { const go = () => { removeEventListener('click', go); removeEventListener('keydown', go); s.classList.add('lit'); ok(); }; addEventListener('click', go); addEventListener('keydown', go); }); }
   loading(k: number) { this.loadCut.style.setProperty('--k', String(k)); }
 
   title(o: { best: number; level: number; levels: { name: string; line: string }[]; camera: boolean; again: boolean }): Promise<string> {

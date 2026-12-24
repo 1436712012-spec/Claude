@@ -10,5 +10,6 @@ export interface Sound {
   update(real: number, w: World): void;
   volume(music: number, effects: number): void;
   pause(on: boolean): void;
+  /** the tab went out of sight */
+  sleep(on: boolean): void;
 }
-export class Silence implements Sound { unlock() {} scene() {} hear() {} touch() {} update() {} volume() {} pause() {} }

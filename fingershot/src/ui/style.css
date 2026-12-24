@@ -29,6 +29,23 @@ a { color: var(--warm); }
 #load .cut i { display: block; height: 1px; background: repeating-linear-gradient(90deg, rgba(255, 220, 166, .5) 0 .5em, transparent .5em 1em); }
 #load .cut b { position: absolute; left: 0; top: -.06em; height: .14em; width: calc(var(--k, 0) * 100%); background: linear-gradient(90deg, transparent, #ffd79a 30%, #fff0cf); box-shadow: 0 0 1.2em #ffb648; border-radius: 1em; transition: width .25s linear; }
 #load svg { position: absolute; top: -1.05em; left: calc(var(--k, 0) * 100% - .4em); width: 2.1em; height: 2.1em; fill: var(--warm); transition: left .25s linear; }
+#load { transition: opacity .55s ease, visibility 0s .55s, background 1.2s; }
+#load.ask { cursor: pointer; pointer-events: auto; }
+#load.ask p { animation: breathe 2.6s ease-in-out infinite; color: var(--warm); }
+#load.ask .cut { opacity: 0; transition: opacity .8s; }
+#load .crane { position: static; display: block; width: calc(var(--u) * 21); height: auto; margin: 0 auto calc(var(--u) * -.4); overflow: visible; opacity: 0; animation: unfold 1.4s .1s ease-out forwards; --a: #262a55; --b: #333868; --c: #1d2046; --d: #3c4176; stroke: rgba(255, 224, 170, .34); stroke-width: .7; stroke-linejoin: round; }
+#load .crane path { transition: fill 1s ease, stroke 1s; } #load .crane .p1, #load .crane .p3 { fill: var(--c); } #load .crane .p2, #load .crane .p4, #load .crane .w2 { fill: var(--b); } #load .crane .p5, #load .crane .w3 { fill: var(--d); } #load .crane .w1 { fill: var(--c); } #load .crane .belly { fill: var(--a); }
+#load .crane .near, #load .crane .far { transform-origin: 0 8px; animation: rest 4.2s ease-in-out infinite; } #load .crane .far { animation-delay: -.5s; }
+#load .crane .flame { fill: #ffb95a; stroke: none; opacity: .5; animation: ember 2.4s ease-in-out infinite; filter: blur(1.6px); }
+#load.lit .crane { --a: #fff3cf; --b: #ffd98f; --c: #f0a850; --d: #ffe6b0; filter: drop-shadow(0 0 2.2em #ff9d38) drop-shadow(0 0 .6em #ffcf80); transition: filter .9s; stroke: rgba(150, 70, 20, .45); }
+#load.lit .crane .near, #load.lit .crane .far { animation: beat .62s ease-in-out 2; } #load.lit .crane .flame { opacity: 1; animation: none; r: 11px; fill: #fff8e4; transition: all .5s; }
+@keyframes unfold { 0% { opacity: 0; transform: scale(.7) rotate(-9deg); filter: blur(5px); } 100% { opacity: 1; transform: none; filter: none; } }
+@keyframes rest { 50% { transform: scaleY(.93); } } @keyframes beat { 0%, 100% { transform: none; } 45% { transform: scaleY(-.35) skewX(6deg); } }
+#load p small { display: block; margin-top: .5em; font-size: .78em; color: var(--soft); opacity: .8; }
+#load.lit { background: radial-gradient(70% 70% at 50% 47%, #6b4a3a, #1a1433 60%, #07081a 90%); }
+#load.lit p { opacity: 0; animation: none; transition: opacity .3s; }
+@keyframes breathe { 50% { opacity: .55; } }
+@keyframes ember { 50% { opacity: .95; } }
 #load p { margin-top: 1.6em; text-align: center; color: var(--soft); letter-spacing: .3em; font-size: .92em; }
 
 /* title */
