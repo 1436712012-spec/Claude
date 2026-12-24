@@ -50,7 +50,7 @@
 npm install
 npm run dev          # http://localhost:5173
 npm run build        # dist/web/（放到网上的一组文件）和 dist/弹指破夜.html（单文件）
-npm test             # 手势、规则、乐谱、画质调节、模型容器
+npm test             # 手势、规则、乐谱、画质调节、模型容器、字体
 npm run test:e2e     # 需要 Playwright 和 Chromium：菜单、整夜通关、摄像头、声音、隐私、成品
 ```
 

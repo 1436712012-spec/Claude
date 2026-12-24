@@ -13,7 +13,7 @@
 - 摄像头生命周期：等授权时随时能退、拔线会发现并可重试、藏起标签页或长时间没人会自己关
 - 声音：115 段真实乐器录音（2.46 MB）+ 程序合成的纸声；15 首自适应乐曲
 - 打包：`dist/web/`（30 MB，全部是网页认识的格式）和 `dist/弹指破夜.html`（18 MB 单文件）
-- 测试：73 项单元测试；`npm run test:e2e` 十组浏览器测试（菜单、分次守夜、整夜通关、声音、摄像头、识别与隐私、两份成品）
+- 测试：74 项单元测试；`npm run test:e2e` 十组浏览器测试（菜单、分次守夜、整夜通关、声音、摄像头、识别与隐私、两份成品）
 
 ## 已交付
 - claude.ai 页面（私有，只有主人能打开）：https://claude.ai/artifact/RJjyQHkRs9ahYxMCeQfL65 ，slug `c4d57463-1648-4e74-af39-281957b3c512`，能力 `camera`、`downloads`、`ui`。更新时先 `npm run build`，再用 `publish_files` 传 `dist/web/`，带上 slug 和当前 version
