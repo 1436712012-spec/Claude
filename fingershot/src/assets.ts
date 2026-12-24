@@ -1,7 +1,8 @@
 /** Where the big files come from: next to the page, or packed into it. Either way they arrive gzipped. */
 const cache = new Map<string, Promise<ArrayBuffer>>();
 const seen = new Map<string, [number, number]>();
-export const progress = { get value() { let a = 0, b = 0; for (const [x, y] of seen.values()) { a += x; b += y; } return b ? a / b : 0; } };
+/** how much of these files has arrived, by weight, 0..1 */
+export function received(names: string[]) { let a = 0, b = 0; for (const n of names) { const [x, y] = seen.get(n) ?? [0, sizes[n] ?? 1]; a += x; b += y; } return b ? a / b : 0; }
 
 /** compressed sizes, so that a loading bar can tell the truth from the first byte */
 declare const __SIZES__: Record<string, number>;
@@ -24,6 +25,5 @@ async function load(name: string): Promise<ArrayBuffer> {
   return gunzip(counted(name, r.body as ReadableStream<Uint8Array<ArrayBuffer>>, sizes[name] ?? Number(r.headers.get('content-length')) ?? 1));
 }
 export function asset(name: string): Promise<ArrayBuffer> { let p = cache.get(name); if (!p) { p = load(name); cache.set(name, p); p.catch(() => cache.delete(name)); } return p; }
-export const text = async (name: string) => new TextDecoder().decode(await asset(name));
 /** the vision library takes ownership of its buffers, so hand out copies and forget the original */
 export const once = async (name: string) => { const b = await asset(name); cache.delete(name); return b; };

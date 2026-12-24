@@ -10,6 +10,8 @@ import { CREDITS } from '../ui/credits';
 import type { Sound } from '../audio/sound';
 import { CameraError, type Tracker } from '../vision/tracker';
 import { clamp } from '../render/gfx';
+import { errand, fill, hosted, save } from '../platform';
+import { asset } from '../assets';
 
 class Cut extends Error {}
 const store = { get<T>(k: string, d: T): T { try { const v = localStorage.getItem('poye.' + k); return v ? JSON.parse(v) as T : d; } catch { return d; } }, set(k: string, v: unknown) { try { localStorage.setItem('poye.' + k, JSON.stringify(v)); } catch { /* private window */ } } };
@@ -25,8 +27,8 @@ export class Night {
     const H = { get w() { return view.box.half.w; }, get h() { return view.box.half.h; } };
     this.mouse = new MousePad(canvas, (x, y) => view.box.toPlane(x, y), H); this.hands = new HandsPad(tracker, H); this.pad = this.mouse; view.listen(this.w); this.w.on((h) => { sound.hear(h); this.hear(h); }); this.apply(); this.rope();
     ui.onAim = () => sound.touch('aim'); ui.onShoot = () => { sound.unlock(); sound.touch('choose'); if (this.pad.kind === 'hands') view.nudge(); };
-    ui.onStay = (v) => { if (v.startsWith('level')) { this.settings.level = Number(v.slice(5)); ui.level(this.settings.level); this.save(); const w = this.w; w.lives = w.maxLives = DIFFICULTIES[this.settings.level].lives; w.tell({ type: 'life' }); } };
-    window.addEventListener('keydown', (e: KeyboardEvent) => { if (e.code === 'Escape' || e.code === 'KeyP') { if (this.paused) this.resume?.('go'); else if (this.playing) void this.rest('key'); } });
+    ui.onStay = (v) => { if (v === 'fill') fill(); if (v.startsWith('level')) { this.settings.level = Number(v.slice(5)); ui.level(this.settings.level); this.save(); const w = this.w; w.lives = w.maxLives = DIFFICULTIES[this.settings.level].lives; w.tell({ type: 'life' }); } };
+    window.addEventListener('keydown', (e: KeyboardEvent) => { if (e.code === 'KeyF' && !e.ctrlKey && !e.metaKey) fill(); if (e.code === 'Escape' || e.code === 'KeyP') { if (this.paused) this.resume?.('go'); else if (this.playing) void this.rest('key'); } });
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.playing && !this.paused) void this.rest('key'); });
   }
   private rope() { this.leash = new Promise<never>((_, no) => { this.cut = no; }); this.leash.catch(() => {}); }
@@ -78,7 +80,7 @@ export class Night {
   async run() { for (;;) { try { await this.evening(); } catch (e) { if (!(e instanceof Cut)) throw e; } this.playing = false; this.paused = false; this.ui.setBoss(null); this.view.scoutTo = 0; this.w.wipe(); } }
 
   private async evening() {
-    let how = await this.title(); if (how === 'camera') { if (!(await this.lightUp())) how = 'mouse'; } if (how === 'mouse') this.pad = this.mouse;
+    let how = this.errand ? 'camera' : await this.title(); this.errand = false; if (how === 'camera') { if (!(await this.lightUp())) how = 'mouse'; } if (how === 'mouse') this.pad = this.mouse;
     this.ui.only(); this.w.reset(DIFFICULTIES[this.settings.level]); this.relit = 0; this.view.hushAway(); this.view.showSight = 1; this.view.showCrane = 1; this.ghost = { aim: null, lamp: false };
     if (this.pad.kind === 'hands') await this.zero(); await this.learn(); await this.watches(); await this.dawn();
   }
@@ -88,17 +90,17 @@ export class Night {
     for (let i = 0; i < 4; i++) { this.ghost.aim = [View.LETTERS[i], View.LETTER_Y]; await this.wait(i ? 0.34 : 0.5); view.strike(i); sound.touch('letter', i); await this.wait(0.42); } this.ghost.aim = null; w.noFire = false; sound.scene('title');
     for (;;) {
       const v = await this.on(ui.title({ best: store.get('best', 0), level: this.settings.level, levels: [{ name: '静夜', line: '慢一些，七盏灯' }, { name: '长夜', line: '刚刚好，五盏灯' }, { name: '无明', line: '又快又密，三盏灯' }], camera: !!navigator.mediaDevices?.getUserMedia && !this.noCamera, again: false }));
-      if (v === 'settings') { await this.on(this.openSettings()); continue; } if (v === 'credits') { await this.on(ui.credits(CREDITS)); continue; } sound.unlock(); return v;
+      if (v === 'settings') { await this.on(this.openSettings()); continue; } if (v === 'credits') { await this.on(ui.credits(CREDITS, async () => new TextDecoder().decode(await asset('licences')))); continue; } sound.unlock(); return v;
     }
   }
-  noCamera = false;
+  noCamera = false; private errand = errand.pending;
 
   /** permission, model, and both hands in view */
   private async lightUp(): Promise<boolean> {
     const { ui, tracker, hands } = this; ui.only(); ui.lens(null); this.sound.scene('lens'); this.view.showSight = 0; const phase = { cam: 0, load: 0 }; tracker.onProgress = (v) => { phase.load = v; }; const tick = () => { const k = phase.load; ui.lensProgress(Math.min(0.99, k), !phase.cam ? '请在浏览器的提示里允许使用摄像头' : k < 0.5 ? '正在取来识别手势的模型' : '正在教灯认识你的手'); }; this.watchers.add(tick);
     for (;;) {
-      try { const load = tracker.load('auto'); load.catch(() => {}); await this.on(tracker.openCamera(this.settings.camera || undefined)); phase.cam = 1; ui.lens(tracker.video); await this.on(load); break; }
-      catch (e) { if (e instanceof Cut) throw e; const p = e instanceof CameraError ? e.problem : 'failed'; if (!(e instanceof CameraError)) console.error(e); const v = await this.on(ui.trouble(p, p === 'failed' ? String((e as Error).message).slice(0, 160) : '')); if (v === 'mouse') { this.watchers.delete(tick); tracker.closeCamera(); ui.show('lens', false); return false; } phase.cam = 0; ui.lens(null); }
+      try { const load = tracker.load('auto'); load.catch(() => {}); errand.begin(); await this.on(tracker.openCamera(this.settings.camera || undefined)); errand.end(); phase.cam = 1; ui.lens(tracker.video); await this.on(load); break; }
+      catch (e) { if (e instanceof Cut) throw e; const p = e instanceof CameraError ? e.problem : 'failed'; if (!(e instanceof CameraError)) console.error(e); const v = await this.on(ui.trouble(p, p === 'failed' ? String((e as Error).message).slice(0, 160) : hosted && p === 'denied' ? '刚刚点过允许的话，页面会自己刷新一次，再点一下就能接着走。手机上的 Claude 应用用不了摄像头。' : '')); errand.end(); if (v === 'mouse') { this.watchers.delete(tick); tracker.closeCamera(); ui.show('lens', false); return false; } phase.cam = 0; ui.lens(null); }
     }
     this.watchers.delete(tick); ui.lensProgress(1, ''); this.pad = hands; let hold = 0, single = 0, one = false, left = false, last = this.hour; const pick = ui.answer(); void pick.then((v) => { if (v === 'one') one = true; else if (v === 'mouse') left = true; }); ui.lensChoices(['改用鼠标', 'mouse']); let offered = false; if (this.settings.side === 'auto') hands.pilot.gunSide = 'Right';
     await this.until(() => { const dt = this.hour - last; last = this.hour; const P = hands.pilot; if (this.settings.side === 'auto') P.autoRole(dt); const g = P.gun.seen && P.gun.pose === 'gun', l = P.lamp.seen && P.lamp.pose === 'palm'; hold = clamp(hold + (g && l ? dt / 0.9 : -dt * 1.5), 0, 1); single = g && !P.lamp.seen ? single + dt : Math.max(0, single - dt); if (single > 3.5 && !offered) { offered = true; ui.lensChoices(['只用一只手', 'one'], ['改用鼠标', 'mouse']); } ui.lensUpdate(P, tracker.stats.light, hold); return hold >= 1 || one || left; });
@@ -152,7 +154,7 @@ export class Night {
   private keep() { store.set('best', Math.max(store.get('best', 0), this.w.score)); }
   private async dawn() {
     const { ui, w, view, sound } = this; this.keep(); this.playing = false; sound.scene('dawn'); ui.show('hud', false); view.showSight = 0; await this.wait(2.5); const map = starMap(w, this.relit);
-    for (;;) { const v = await this.on(ui.dawn(map)); if (v === 'save') { const url = map.toDataURL('image/png'), a = document.createElement('a'); a.href = url; a.download = `弹指破夜-${w.stars.length}星.png`; a.click(); } else break; } ui.show('dawn', false);
+    for (;;) { const v = await this.on(ui.dawn(map)); if (v === 'save') { const b = await new Promise<Blob | null>((ok) => map.toBlob(ok, 'image/png')); ui.dawnNote(b && await save(b, `弹指破夜-${w.stars.length}星.png`) ? '收好了，这是你一个人的星空' : '这里存不了文件，截一张图留着吧'); } else break; } ui.show('dawn', false);
   }
 }
 

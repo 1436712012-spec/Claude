@@ -4,6 +4,7 @@ import { drawShadows } from './shadows';
 import type { HandPilot, Hint } from '../vision/hands';
 import type { Perk, World } from '../game/world';
 import type { StageCard } from '../game/stages';
+import { canFill, hosted } from '../platform';
 
 type Kid = Node | string | null | undefined | false;
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', ...kids: Kid[]): HTMLElementTagNameMap[K] { const e = document.createElement(tag); if (cls) e.className = cls; for (const k of kids) if (k) e.append(k); return e; }
@@ -62,12 +63,13 @@ export class UI {
   shoot(): boolean { if (!this.hover || !this.hover.isConnected) return false; this.choose(this.hover); return true; }
 
   /** browsers let the music in only after a click, so the first click is the one that lights the lamp */
-  knock(): Promise<void> { const s = this.sec.load; this.loadSay.replaceChildren('点一下，把灯点亮', h('small', '', '这一夜有音乐')); this.loadCut.before(svg(CRANE)); s.classList.add('ask'); return new Promise((ok) => { const go = () => { removeEventListener('click', go); removeEventListener('keydown', go); s.classList.add('lit'); ok(); }; addEventListener('click', go); addEventListener('keydown', go); }); }
+  knock(say = '点一下，把灯点亮'): Promise<void> { const s = this.sec.load; this.loadSay.replaceChildren(say, h('small', '', '这一夜有音乐')); this.loadCut.before(svg(CRANE)); s.classList.add('ask'); return new Promise((ok) => { const go = () => { removeEventListener('click', go); removeEventListener('keydown', go); s.classList.add('lit'); ok(); }; addEventListener('click', go); addEventListener('keydown', go); }); }
   loading(k: number) { this.loadCut.style.setProperty('--k', String(k)); }
 
   title(o: { best: number; level: number; levels: { name: string; line: string }[]; camera: boolean; again: boolean }): Promise<string> {
     const T = this.sec.title; T.replaceChildren(); const lv = h('div', 'levels'); o.levels.forEach((l, i) => { const b = h('button', i === o.level ? 'on' : '', Object.assign(h('i'), { style: `--full:${[100, 50, 6][i]}%` }), l.name, h('small', '', l.line)); b.dataset.shoot = `level${i}`; b.dataset.stay = ''; lv.append(b); });
     const go = strip(o.camera ? '点亮摄像头' : '开始', o.camera ? 'camera' : 'mouse', 'go'), side = h('div', 'side'); for (const [t, v] of [['设置', 'settings'], ['跋', 'credits']]) { const b = h('button', '', t); b.dataset.shoot = v; side.append(b); }
+    if (canFill()) { const b = h('button', '', '全屏'); b.dataset.shoot = 'fill'; b.dataset.stay = ''; side.prepend(b); } if (hosted) { const s = h('claude-share' as 'div', '', h('button', 'live', '请朋友来')); s.hidden = true; side.prepend(s); }
     T.append(h('div', 'line', '左手掌灯，右手弹指'), go, o.camera ? strip('先用鼠标试玩', 'mouse', 'small quiet second') : null!, h('div', 'note', o.camera ? '摄像头只在这台电脑里辨认手势，画面不保存，也不上传' : '这里用不了摄像头，先用鼠标和键盘玩'), lv, side, o.best ? h('div', 'best', `最远的一夜　${o.best.toLocaleString()}`) : ''); this.show('title'); return this.answer();
   }
   level(i: number) { this.sec.title.querySelectorAll('.levels button').forEach((b, k) => b.classList.toggle('on', k === i)); }
@@ -122,7 +124,8 @@ export class UI {
   }
   pause(hands: boolean, why: 'away' | 'key'): Promise<string> { this.sec.pause.replaceChildren(h('div', 'brush', '歇一歇'), h('p', '', why === 'away' ? '把手举回镜头前，灯会自己亮起来' : '夜还长，不着急'), h('div', 'row', strip('继续', 'go'), hands ? strip('重新校枪', 'zero', 'quiet') : '', strip('设置', 'settings', 'quiet'), strip('回到开头', 'home', 'quiet'))); this.show('pause'); return this.answer(); }
   out(score: number): Promise<string> { this.sec.out.replaceChildren(h('div', 'brush', '灯灭了'), h('p', '', `夜还没破。这一夜到现在：${score.toLocaleString()}`), h('div', 'row', strip('再点一次', 'relight'), strip('回到开头', 'home', 'quiet'))); this.show('out'); return this.answer().then((v) => { this.show('out', false); return v; }); }
-  dawn(map: HTMLCanvasElement): Promise<string> { this.sec.dawn.replaceChildren(map, h('div', 'row', strip('存下这片星空', 'save'), strip('再守一夜', 'home', 'quiet'))); this.show('dawn'); return this.answer(); }
+  private dawnSay = h('div', 'say'); dawnNote(t: string) { this.dawnSay.textContent = t; }
+  dawn(map: HTMLCanvasElement): Promise<string> { this.sec.dawn.replaceChildren(map, h('div', 'row', strip('存下这片星空', 'save'), strip('再守一夜', 'home', 'quiet')), this.dawnSay); this.show('dawn'); return this.answer(); }
 
   /* ---------------------------------------------------------- settings */
   settings(s: Settings, o: { cameras: { id: string; name: string }[]; proof: string; change: (s: Settings, key: keyof Settings) => void; hands: boolean }): Promise<string> {
@@ -134,6 +137,6 @@ export class UI {
     if (o.cameras.length > 1) { const c = h('select'); for (const { id, name } of o.cameras) { const q = h('option', '', name); q.value = id; q.selected = id === s.camera; c.append(q); } c.onchange = () => put('camera', c.value); row('摄像头', c); }
     this.sec.set.replaceChildren(h('div', 'sheet live', h('h2', 'brush', '设置'), g, o.proof ? h('div', 'proof', o.proof) : '', h('div', 'row', strip('好了', 'close'), o.hands ? strip('重新校枪', 'zero', 'quiet') : ''))); this.show('set'); return this.answer().then((v) => { this.show('set', false); return v; });
   }
-  credits(text: string): Promise<string> { const d = h('div'); d.innerHTML = text; this.sec.set.replaceChildren(h('div', 'sheet live', h('h2', 'brush', '跋'), d, h('div', 'row', strip('合上', 'close')))); this.show('set'); return this.answer().then((v) => { this.show('set', false); return v; }); }
+  credits(text: string, licences: () => Promise<string>): Promise<string> { const d = h('div'); d.innerHTML = text; const more = d.querySelector('details')!; more.addEventListener('toggle', () => { const p = more.querySelector('pre')!; if (!p.textContent) void licences().then((t) => { p.textContent = t; }).catch(() => { p.textContent = '没有取到，请稍后再试'; }); }); this.sec.set.replaceChildren(h('div', 'sheet live', h('h2', 'brush', '跋'), d, h('div', 'row', strip('合上', 'close')))); this.show('set'); return this.answer().then((v) => { this.show('set', false); return v; }); }
 }
 function medallionPath(k: string) { return medallion(k).replace(/^<svg[^>]*><circle[^>]*\/><path[^>]*\/>/, '').replace('</svg>', ''); }

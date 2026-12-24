@@ -1,7 +1,7 @@
 /** Webcam → worker plumbing. Owns the camera stream and hands out landmark results. */
 import type { VisionResult } from './worker';
 
-export interface VisionAssets { worker: () => Worker; loader: () => Promise<ArrayBuffer>; wasm: () => Promise<ArrayBuffer>; hand: () => Promise<ArrayBuffer>; face: () => Promise<ArrayBuffer>; }
+export interface VisionAssets { /** source of the worker */ worker: () => Promise<ArrayBuffer>; loader: () => Promise<ArrayBuffer>; wasm: () => Promise<ArrayBuffer>; hand: () => Promise<ArrayBuffer>; face: () => Promise<ArrayBuffer>; /** share of the bytes that have arrived */ received?: () => number; }
 export type CameraProblem = 'denied' | 'missing' | 'busy' | 'insecure' | 'failed';
 export class CameraError extends Error { constructor(public problem: CameraProblem, message: string) { super(message); } }
 
@@ -31,10 +31,10 @@ export class Tracker {
   /** load the model; safe to call early so that it warms up behind the title screen */
   load(delegate: 'auto' | 'GPU' | 'CPU' = 'auto'): Promise<void> {
     this.readyPromise ??= (async () => {
-      const parts: ArrayBuffer[] = []; let done = 0;
-      const got = [this.assets.loader(), this.assets.wasm(), this.assets.hand(), this.assets.face()].map(async (p, i) => { parts[i] = await p; this.onProgress(++done * 0.13); });
-      await Promise.all(got);
-      const w = (this.worker = this.assets.worker());
+      const A = this.assets, clock = A.received ? setInterval(() => this.onProgress(0.52 * A.received!()), 120) : 0; let parts: ArrayBuffer[], code: ArrayBuffer[];
+      try { [code, parts] = await Promise.all([Promise.all([A.worker(), A.loader()]), Promise.all([A.wasm(), A.hand(), A.face()])]); } finally { clearInterval(clock); }
+      // one script, nothing to import: works from a double-clicked file and under a strict content policy alike
+      const w = (this.worker = new Worker(URL.createObjectURL(new Blob([code[0], '\n;\n', code[1]], { type: 'text/javascript' }))));
       await new Promise<void>((ok, fail) => {
         w.onerror = (e) => fail(new Error(e.message || 'worker failed to start'));
         w.onmessage = (e) => {
@@ -44,7 +44,7 @@ export class Tracker {
           else if (m.type === 'ready') { this.delegate = m.delegate; this.onProgress(1); ok(); }
           else if (m.type === 'error') fail(new Error(m.message));
         };
-        w.postMessage({ type: 'init', loader: parts[0], wasm: parts[1], hand: parts[2], face: parts[3], delegate }, parts);
+        w.postMessage({ type: 'init', wasm: parts[0], hand: parts[1], face: parts[2], delegate }, parts);
       });
       w.onmessage = (e) => this.receive(e.data); this.busy = false; this.ready = true;
     })();

@@ -141,3 +141,6 @@ a { color: var(--warm); }
 /* the map of holes */
 #dawn { display: grid; place-content: center; justify-items: center; background: linear-gradient(rgba(255, 236, 200, .10), rgba(70, 30, 30, .25)); } #dawn canvas { width: min(calc(var(--u) * 66), 92vw); aspect-ratio: 16/9; box-shadow: 0 0 0 calc(var(--u) * .5) #f6e7c8, 0 calc(var(--u) * 1.4) calc(var(--u) * 5) rgba(40, 12, 10, .55); animation: develop 2.4s ease-out both; } @keyframes develop { 0% { opacity: 0; transform: translateY(2em) rotate(-1.2deg); filter: brightness(2.4); } 100% { opacity: 1; transform: none; filter: none; } }
 @media (prefers-reduced-motion: reduce) { #perks .bless { animation: none; } }
+
+#set details { margin-top: .8em; font-size: .8em; text-align: left; } #set summary { cursor: pointer; opacity: .8; } #set pre { max-height: 34vh; overflow: auto; white-space: pre-wrap; font: 12px/1.5 ui-monospace, Consolas, monospace; margin-top: .6em; padding: .8em; background: rgba(60, 40, 20, .08); user-select: text; -webkit-user-select: text; touch-action: pan-y; content-visibility: auto; }
+#dawn .say { min-height: 1.6em; margin-top: .4em; color: var(--warm); }

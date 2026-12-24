@@ -18,7 +18,7 @@ const page = `
 import { Tracker } from './src/vision/tracker';
 import { HandPilot } from './src/vision/hands';
 const buf = (u: string) => () => fetch(u).then((r) => r.arrayBuffer());
-const T = new Tracker({ worker: () => new Worker('/worker.js'), loader: buf('/node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.js'), wasm: buf('/node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.wasm'), hand: buf('/assets/models/hand_landmarker.task'), face: buf('/assets/models/blaze_face.tflite') });
+const T = new Tracker({ worker: buf('/worker.js'), loader: buf('/node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.js'), wasm: buf('/node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.wasm'), hand: buf('/assets/models/hand_landmarker.task'), face: buf('/assets/models/blaze_face.tflite') });
 const P = new HandPilot(); const log: any = { n: 0, both: 0, fired: 0, poses: {}, lamp: {}, face: 0, progress: [] };
 T.onProgress = (v) => log.progress.push(+v.toFixed(2));
 T.onResult = (r) => { log.n++; if (r.hands.length === 2) log.both++; if (r.face) log.face++; P.update(r.hands as any, r.aspect, r.t); if (P.gun.fired) log.fired++; log.poses[P.gun.pose] = (log.poses[P.gun.pose] ?? 0) + 1; log.lamp[P.lamp.pose] = (log.lamp[P.lamp.pose] ?? 0) + 1; };

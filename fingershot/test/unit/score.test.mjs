@@ -1,7 +1,6 @@
 /** Every bar of the evening must add up, stay inside the reach of its instrument and keep to the five notes. */
-import test from 'node:test'; import assert from 'node:assert/strict'; import path from 'node:path'; import { bundle, ROOT } from '../../tools/serve.mjs';
-const js = await bundle(path.join(ROOT, 'src/audio/score.ts'), { format: 'esm', sourcemap: false }), S = await import('data:text/javascript;base64,' + Buffer.from(js).toString('base64'));
-const js2 = await bundle(path.join(ROOT, 'src/audio/band.ts'), { format: 'esm', sourcemap: false }), B = await import('data:text/javascript;base64,' + Buffer.from(js2).toString('base64'));
+import test from 'node:test'; import assert from 'node:assert/strict'; import { load } from './_load.mjs';
+const S = await load('src/audio/score.ts'), B = await load('src/audio/band.ts');
 const REACH = { zheng: [38, 90], xiao: [59, 86], flute: [60, 92], erhu: [55, 86], strings: [24, 93], tremolo: [44, 80], spic: [36, 72], pizz: [28, 64], horn: [36, 74], glass: [70, 88], bowed: [58, 80], chime: [60, 96], bell: [56, 76], handbell: [78, 98], muyu: [46, 58] };
 /** plays a piece on paper */
 function perform(piece, heat, seconds, dark = false) {

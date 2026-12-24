@@ -9,8 +9,11 @@ import { FaceDetector, HandLandmarker } from '@mediapipe/tasks-vision';
 declare const self: DedicatedWorkerGlobalScope & { ModuleFactory?: unknown };
 
 const realFetch = self.fetch.bind(self);
+/** the compiled recogniser lies in memory under this name; asking for it is not a request to anybody */
+const WASM = 'blob:recogniser'; let wasm: ArrayBuffer | null = null;
 self.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input instanceof Request ? input.url : input);
+  if (url === WASM && wasm) return Promise.resolve(new Response(wasm, { headers: { 'content-type': 'application/wasm' } }));
   if (/^(blob:|data:)/.test(url)) return realFetch(input as RequestInfo, init);
   let host = 'unknown'; try { host = new URL(url).host; } catch { /* keep the placeholder */ }
   self.postMessage({ type: 'blocked', host });
@@ -19,7 +22,8 @@ self.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
 // the other ways out of a worker are not used by anyone here, so they are simply closed
 for (const k of ['XMLHttpRequest', 'WebSocket', 'EventSource', 'WebTransport'] as const) { try { Object.defineProperty(self, k, { value: undefined, configurable: true }); } catch { /* not present */ } }
 
-export interface InitMessage { type: 'init'; loader: ArrayBuffer; wasm: ArrayBuffer; hand: ArrayBuffer; face: ArrayBuffer | null; delegate: 'auto' | 'GPU' | 'CPU'; }
+/** the library's own loader is appended to this script by whoever starts the worker */
+export interface InitMessage { type: 'init'; wasm: ArrayBuffer; hand: ArrayBuffer; face: ArrayBuffer | null; delegate: 'auto' | 'GPU' | 'CPU'; }
 export interface FrameMessage { type: 'frame'; image: ImageBitmap; t: number; face: boolean; }
 export interface VisionResult {
   type: 'result'; t: number; ms: number; aspect: number; delegate: string;
@@ -29,7 +33,6 @@ export interface VisionResult {
 }
 
 let factory: unknown;
-let wasmUrl = '';
 let model: Uint8Array;
 let hand: HandLandmarker | null = null;
 let face: FaceDetector | null = null;
@@ -38,7 +41,7 @@ let auto = false;
 const times: number[] = [];
 let gpuMean = 0;
 
-const fileset = () => { self.ModuleFactory = factory; return { wasmLoaderPath: '', wasmBinaryPath: wasmUrl }; };
+const fileset = () => { self.ModuleFactory = factory; return { wasmLoaderPath: '', wasmBinaryPath: WASM }; };
 const makeHand = (d: 'GPU' | 'CPU') => HandLandmarker.createFromOptions(fileset(), {
   baseOptions: { modelAssetBuffer: model.slice(), delegate: d }, runningMode: 'VIDEO', numHands: 2,
   // a held pose is easy to follow and hard to find again, so be strict when searching and loyal when tracking
@@ -46,9 +49,8 @@ const makeHand = (d: 'GPU' | 'CPU') => HandLandmarker.createFromOptions(fileset(
 });
 
 async function init(m: InitMessage) {
-  importScripts(URL.createObjectURL(new Blob([m.loader], { type: 'text/javascript' })));
-  factory = self.ModuleFactory;
-  wasmUrl = URL.createObjectURL(new Blob([m.wasm], { type: 'application/wasm' }));
+  factory = self.ModuleFactory; if (!factory) throw new Error('the recogniser is missing');
+  wasm = m.wasm;
   model = new Uint8Array(m.hand);
   auto = m.delegate === 'auto';
   delegate = m.delegate === 'CPU' ? 'CPU' : 'GPU';
