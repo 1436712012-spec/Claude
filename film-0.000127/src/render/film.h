@@ -225,6 +225,8 @@ struct Splatter {
 };
 
 // ---------------------------------------------------------------- camera
+// second framing: magnify by z around (x, y), in half-heights with y up; lets one shot be re-framed natively inside another
+struct Reframe { float z = 1, x = 0, y = 0; }; inline Reframe& RF() { static Reframe r; return r; }
 struct Cam {
   V3 pos, X, Y, Z; float f = 1.6f; // f: focal length in units of half frame height
   float focus = 5, aperture = 0;   // aperture: CoC scale in half-heights (thin lens)
@@ -235,9 +237,9 @@ struct Cam {
   }
   // returns depth (<=0: behind); sx,sy in px, k = px per world unit at that depth
   inline float project(const V3& p, float& sx, float& sy, float& k) const {
-    V3 d = p - pos; float z = dot(d, Z); if (z < 1e-4f) return -1; k = f * h * 0.5f / z; sx = w * 0.5f + dot(d, X) * k; sy = h * 0.5f - dot(d, Y) * k; return z; }
-  inline float coc(float z) const { return aperture * f * h * 0.5f * std::fabs(z - focus) / (z * focus); } // radius px
-  inline V3 ray(float px, float py) const { return norm(Z * f + X * ((px - w * 0.5f) / (h * 0.5f)) + Y * ((h * 0.5f - py) / (h * 0.5f))); }
+    V3 d = p - pos; float z = dot(d, Z); if (z < 1e-4f) return -1; const Reframe& R = RF(); k = f * h * 0.5f / z * R.z; sx = w * 0.5f + dot(d, X) * k - R.x * h * 0.5f * R.z; sy = h * 0.5f - dot(d, Y) * k + R.y * h * 0.5f * R.z; return z; }
+  inline float coc(float z) const { return aperture * f * h * 0.5f * RF().z * std::fabs(z - focus) / (z * focus); } // radius px
+  inline V3 ray(float px, float py) const { const Reframe& R = RF(); return norm(Z * f + X * ((px - w * 0.5f) / (h * 0.5f) / R.z + R.x) + Y * ((h * 0.5f - py) / (h * 0.5f) / R.z + R.y)); }
 };
 
 // ---------------------------------------------------------------- film back end
