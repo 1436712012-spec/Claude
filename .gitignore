@@ -1,0 +1,7 @@
+film/node_modules/
+film/assets/fonts/
+film/native/*.so
+film/out/
+film/audio/build/
+__pycache__/
+*.pyc
