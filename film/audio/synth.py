@@ -76,8 +76,8 @@ def xiao(notes, vel=.5):
     end = max(s + l for s, _, l in notes) + .8; n = int(end * SR); t = tt(end)[:n]; f = np.full(n, notes[0][1], np.float64); e = np.zeros(n)
     for s, h, l in notes: i = int(s * SR); f[i:] = h; e[i:i + int(l * SR)] = 1
     k = int(.055 * SR); w = np.hanning(k); w /= w.sum(); f = np.exp(fftconvolve(np.log(np.r_[np.full(k, f[0]), f, np.full(k, f[-1])]), w, "same"))[k:-k]
-    k = int(.16 * SR); w = np.hanning(k); w /= w.sum(); e = np.clip(fftconvolve(e, w, "same"), 0, 1); vib = np.clip(e, 0, 1) * .0052 * np.sin(2 * np.pi * 5.1 * t) * np.clip(smooth_noise(end, .8)[0][:n] + .8, 0, 1); ph = 2 * np.pi * np.cumsum(f * (1 + vib)) / SR
-    tone = np.sin(ph) + .30 * np.sin(2 * ph + .4) + .13 * np.sin(3 * ph + 1) + .04 * np.sin(4 * ph); br = bp(noise(end, 1)[0][:n], 500, 5200) * (.10 + .10 * np.abs(np.diff(e, prepend=0)) * SR / 12); y = (tone * (1 + .10 * np.sin(2 * np.pi * 5.1 * t + 1)) + br) * e
+    k = int(.16 * SR); w = np.hanning(k); w /= w.sum(); e = np.clip(fftconvolve(e, w, "same"), 0, 1); e *= np.clip(t / .03, 0, 1) ** 2 * (3 - 2 * np.clip(t / .03, 0, 1)); vib = np.clip(e, 0, 1) * .0052 * np.sin(2 * np.pi * 5.1 * t) * np.clip(smooth_noise(end, .8)[0][:n] + .8, 0, 1); ph = 2 * np.pi * np.cumsum(f * (1 + vib)) / SR
+    tone = np.sin(ph) + .30 * np.sin(2 * ph + .4) + .13 * np.sin(3 * ph + 1) + .04 * np.sin(4 * ph); br = bp(noise(end, 1)[0][:n], 500, 5200) * (.10 + .10 * np.abs(np.diff(e, prepend=e[0])) * SR / 12); y = (tone * (1 + .10 * np.sin(2 * np.pi * 5.1 * t + 1)) + br) * e
     return (pan(y, -.08) * vel * .30).astype(np.float32)
 
 def taiko(vel=1.0, f=62, d=2.2):
