@@ -68,11 +68,12 @@ function critter(c, p, e, lt, curl = 0) { // the lead as a living fossil
 }
 
 module.exports = {
+  warp: [[0, .75], [1.2, 2.5], [3.0, 5.4], [3.9, 8.9], [4.4, 9.9], [5.3, 12.0], [6.4, 13.75], [7.0, 14.45], [8.0, 16.0]], cadN: [[0, 2], [3.99, 2], [4, 12, 'step'], [8, 12]],
   speed: [[0, 260], [2.4, 260], [3.4, 110], [6.6, 110], [7.6, 240], [8.5, 26], [9.6, 26], [10, 220], [11, 220], [11.4, 300], [13.4, 300], [13.7, 55], [14.42, 55], [14.5, 900, 'out'], [16, 660]],
   cad: [[0, 2], [9.45, 2], [9.5, 8, 'step'], [14.45, 8], [16, 8]],
   cam: lt => ({ z: K(lt, [[0, 1], [8, 1], [9.4, 1.75], [10.8, 1.62], [12.3, 1.06], [14.35, 1.16], [14.6, 1.0, 'out'], [16, 1]]), oy: K(lt, [[0, -40], [8, -40], [9.4, -170], [10.8, -190], [12.3, -370], [14.4, -390], [16, -120]]), ox: K(lt, [[0, 0], [8, 0], [9.4, 0], [10.8, 60], [12.4, 110], [13.7, 40], [14.4, 30], [16, 160]]), r: lt > 14.45 && lt < 15.1 ? Math.sin(lt * 90) * .006 * (15.1 - lt) : 0 }),
   act(lt, { phi }) {
-    const wake = smooth(8.5, 9.4, lt), fly = lt > 14.48 ? (lt - 14.48) : 0, wx = require('../film').walkX(lt), rise = smooth(13.45, 14.35, lt) * (wx > REX + 60 ? 1 : 0) * 10, h = (rexTop(wx) + rise) * (1 - smooth(14.4, 14.6, lt)), look = K(lt, [[9.2, 50], [9.5, 8], [10.2, 8], [10.5, 55], [13.55, 55], [13.75, -38], [14.15, -38], [14.3, 4]]), slope = clamp((rexTop(wx + 14) - rexTop(wx - 14)) / 28, -.6, .6), nap = 1 - wake;
+    const wake = smooth(8.5, 9.4, lt), fly = lt > 14.48 ? (lt - 14.48) : 0, wx = require('../film').walkX(require('../film').eras[0].iw(lt)), rise = smooth(13.45, 14.35, lt) * (wx > REX + 60 ? 1 : 0) * 10, h = (rexTop(wx) + rise) * (1 - smooth(14.4, 14.6, lt)), look = K(lt, [[9.2, 50], [9.5, 8], [10.2, 8], [10.5, 55], [13.55, 55], [13.75, -38], [14.15, -38], [14.3, 4]]), slope = clamp((rexTop(wx + 14) - rexTop(wx - 14)) / 28, -.6, .6), nap = 1 - wake;
     return { B: CRIT, G: { quad: 1, lean: 72, reach: 6, bob: 3, lift: 9, bias: -6, tailUp: lerp(1.0, -.5, smooth(12.7, 13.2, lt) * (1 - smooth(14.45, 14.6, lt))) - nap * 1.1, tailCurl: lerp(.16, -.03, smooth(12.7, 13.2, lt) * (1 - smooth(14.45, 14.6, lt))) - nap * .5, headBob: .8 }, A: { dy: -h, crouch: lerp(.32, .72, wake), jump: fly ? 230 * Math.sin(clamp(fly / 2.1) * Math.PI) : 0, spin: fly ? -clamp(fly / 1.75) * TAU : -Math.atan(slope) * .6, squash: lt < 9.6 ? 1 + .1 * Math.sin((lt - 8.6) * 9) * hump(8.6, 9.6, lt) : 1, head: { yaw: look, dy: nap * 17, roll: nap * 14, pitch: K(lt, [[8.4, -30], [9.3, 8], [13.5, 4], [13.8, -10], [14.2, -4]]) } }, face: A.express(lt, [[0, { is: 'closed', eo: .1 }], [8.7, { eo: .5 }, .2], [9.15, { eo: 1.2 }, .1], [9.6, { is: 'happy', op: 0 }], [13.7, { is: 'sus', eo: .8 }], [14.2, { is: 'shock' }, .06]]) };
   },
   margin: 300,
@@ -85,7 +86,7 @@ module.exports = {
     rex(c, lt);
     // signage from a museum that does not exist yet
     const lab = (x, y, a, b, al) => { if (al <= 0) return; c.save(); c.globalAlpha = al; G.text(c, a, x, y, 40, 'FSerifBlack', '#fdf3da', { stroke: 'rgba(30,17,9,.85)', sw: 8 }); G.text(c, b, x, y + 42, 27, 'FSerifMed', '#f1dfb8', { stroke: 'rgba(30,17,9,.85)', sw: 6 }); c.restore(); };
-    { const q = smooth(12.0, 12.35, lt), f = Math.max(0, lt - 14.52); if (q > 0 && f < 1.4) { c.save(); c.translate(REX + 880 + f * 1300, 165 - f * 420 + f * f * 330); c.rotate(f * 5.2); c.scale(1 + f * .5, 1 + f * .5); lab(0, 0, '霸王龙', '6600 万年前下线。', q); G.text(c, '但仍然对你过敏。', 0, 80, 27, 'FSerifMed', '#f1dfb8', { stroke: 'rgba(30,17,9,.85)', sw: 6, a: q }); c.restore(); } }
+    { const q = smooth(12.0, 12.35, lt), f = Math.max(0, lt - 14.52); if (q > 0 && f < .55) { c.save(); c.globalAlpha = 1 - smooth(.15, .5, f); c.translate(REX + 880 + f * 2600, 165 + f * 500); c.rotate(f * 5.2); c.scale(1 + f * .5, 1 + f * .5); lab(0, 0, '霸王龙', '6600 万年前下线。', q); G.text(c, '但仍然对你过敏。', 0, 80, 27, 'FSerifMed', '#f1dfb8', { stroke: 'rgba(30,17,9,.85)', sw: 6, a: q }); c.restore(); } }
     const p = e.pose, sh = c; if (lt > 7) { c.save(); c.translate(e.x, 0); if (lt < 9.4) c.globalAlpha = 1; c.translate(0, p.dy); if (p.spin) { c.translate(0, p.hip[1]); c.rotate(p.spin); c.translate(0, -p.hip[1]); } c.scale(1 / Math.sqrt(p.squash), p.squash); critter(c, p, e.face, lt); c.restore(); }
     // breath in, breath out
     const nx = REX + 89.5 * RS, ny = RY + 21.5 * RS; P.particles(c, lt, 70, 5, (i, r) => { const a = r.r(-1.3, .9), d = r.r(120, 330); return { t0: 13.5 + r() * .6, life: .42, x: nx + Math.cos(a) * d, y: ny + Math.sin(a) * d, vx: -Math.cos(a) * d / .42, vy: -Math.sin(a) * d / .42 }; }, (q, x, y, u) => { q.fillStyle = `rgba(240,222,180,${.7 * u})`; q.fill(ell(x, y, 3.2 * (1 - u * .6))); });
@@ -99,8 +100,8 @@ module.exports = {
     if (on < 1) { c.fillStyle = `rgba(5,3,2,${1 - on})`; c.fillRect(0, 0, W, H); }
     // two lines of narration, then he takes over
     const say = (s, a, b, y, z) => { const q = smooth(a, a + .45, lt) * (1 - smooth(b - .3, b, lt)); if (q > 0) G.text(c, s, W / 2, y - (1 - q) * 8, z, 'FSerifMed', '#f6e9cd', { align: 'center', track: 10, a: q, stroke: `rgba(8,4,2,.6)`, sw: 7 }); };
-    say('很久很久以前……', .8, 2.35, 930, 54); say('准确地说，是六千万年前。', 2.45, 4.5, 930, 54);
-    const q = smooth(9.5, 9.8, lt) * (1 - smooth(11.7, 12.0, lt)); if (q > 0) { c.save(); c.globalAlpha = q; G.text(c, '6000 万年前', 1050, 250, 92, 'FSerifBlack', '#fbf0d6', { stroke: 'rgba(20,11,6,.75)', sw: 12 }); G.text(c, '你的祖先。体重约等于半个鸡蛋。', 1054, 318, 42, 'FSerifMed', '#f2dfb7', { stroke: 'rgba(20,11,6,.75)', sw: 8 }); G.text(c, '一步 ＝ 100 万年', 1054, 380, 32, 'FSerifMed', '#d9b987', { stroke: 'rgba(20,11,6,.75)', sw: 7 }); c.restore(); }
+    say('很久很久以前。准确地说，是六千万年前。', 1.0, 6.2, 930, 54);
+    const q = smooth(9.4, 9.8, lt) * (1 - smooth(12.6, 13.0, lt)); if (q > 0) { c.save(); c.globalAlpha = q; G.text(c, '6000 万年前', 1050, 250, 92, 'FSerifBlack', '#fbf0d6', { stroke: 'rgba(20,11,6,.75)', sw: 12 }); G.text(c, '你的祖先。体重约等于半个鸡蛋。', 1054, 318, 42, 'FSerifMed', '#f2dfb7', { stroke: 'rgba(20,11,6,.75)', sw: 8 }); G.text(c, '一步 ＝ 100 万年', 1054, 380, 32, 'FSerifMed', '#d9b987', { stroke: 'rgba(20,11,6,.75)', sw: 7 }); c.restore(); }
   },
   post(b, w, h, e) { },
   cues: [[.6, 'rumble'], [2.5, 'drip'], [3.6, 'title'], [8.7, 'bones'], [9.15, 'pop'], [11.8, 'rexwake'], [13.45, 'inhale'], [14.45, 'sneeze'], [14.8, 'teeth']],

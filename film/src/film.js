@@ -6,19 +6,33 @@ const U = require('./core/util'), G = require('./core/gfx'), R = require('./core
 const { clamp, lerp, smooth, K } = U;
 const { W, H, S } = G;
 
-const ORDER = ['strata', 'plate', 'savanna', 'cave', 'pottery', 'egypt', 'greek', 'scroll', 'manuscript', 'leonardo', 'wave', 'starry', 'silent', 'guernica', 'pop', 'moon', 'pixel', 'desktop', 'phone', 'captcha', 'finale', 'credits'];
-const DUR = { strata: 16, plate: 16, savanna: 18, cave: 16, pottery: 10, egypt: 14, greek: 14, scroll: 16, manuscript: 14, leonardo: 14, wave: 12, starry: 16, silent: 16, guernica: 12, pop: 12, moon: 12, pixel: 14, desktop: 12, phone: 18, captcha: 26, finale: 28, credits: 20 };
+const ORDER = ['strata', 'plate', 'savanna', 'cave', 'pottery', 'egypt', 'greek', 'scroll', 'manuscript', 'leonardo', 'wave', 'steam', 'starry', 'flight', 'silent', 'guernica', 'pop', 'moon', 'papercut', 'pixel', 'desktop', 'phone', 'lockdown', 'ai', 'future', 'finale', 'credits'];
+// Prehistory gets 42 seconds, the ancients 40, and the last two hundred years everything else.
+const DUR = { strata: 8, plate: 8, savanna: 12, cave: 8, pottery: 6, egypt: 8, greek: 8, scroll: 10, manuscript: 6, leonardo: 8, wave: 8, steam: 14, starry: 14, flight: 10, silent: 14, guernica: 8, pop: 12, moon: 10, papercut: 14, pixel: 12, desktop: 12, phone: 16, lockdown: 10, ai: 10, future: 20, finale: 24, credits: 18 };
 const AX = 800, GY = 880; // walker's anchor on screen, ground line at zoom 1
 
 const stub = (id, i) => ({ id, draw(ctx, e) { ctx.fillStyle = `hsl(${i * 47 % 360},30%,60%)`; ctx.fillRect(0, 0, W, H); G.text(ctx, id, 300 - e.camL * .4 % 400 + 400, 300, 90, 'FBangers', '#0004'); ctx.save(); e.world(ctx); ctx.fillStyle = '#0003'; ctx.fillRect(-4000, 0, 14000, 400); for (let k = -10; k < 60; k++) ctx.fillRect(k * 200, 0, 8, 30); e.walker(ctx); e.dog(ctx); ctx.restore(); } });
+// Folded time: an era may be staged at one length and shown at another. `warp` maps shown seconds to staged seconds
+// (monotone cubic), and only the acting and scenery fold; the steps stay on the metronome through speedN and cadN.
+function fold(pts) {
+  const n = pts.length, h = [], d = [], m = []; for (let i = 0; i < n - 1; i++) { h[i] = pts[i + 1][0] - pts[i][0]; d[i] = (pts[i + 1][1] - pts[i][1]) / h[i]; } m[0] = d[0]; m[n - 1] = d[n - 2];
+  for (let i = 1; i < n - 1; i++) { const a = 2 * h[i] + h[i - 1], b = h[i] + 2 * h[i - 1]; m[i] = (a + b) / (a / d[i - 1] + b / d[i]); }
+  const f = x => { if (x <= pts[0][0]) return pts[0][1] + (x - pts[0][0]) * m[0]; if (x >= pts[n - 1][0]) return pts[n - 1][1] + (x - pts[n - 1][0]); let i = 0; while (x > pts[i + 1][0]) i++; const t = (x - pts[i][0]) / h[i], t2 = t * t, t3 = t2 * t; return (2 * t3 - 3 * t2 + 1) * pts[i][1] + (t3 - 2 * t2 + t) * h[i] * m[i] + (-2 * t3 + 3 * t2) * pts[i + 1][1] + (t3 - t2) * h[i] * m[i + 1]; };
+  const g = y => { let a = -30, b = 60; for (let i = 0; i < 46; i++) { const q = (a + b) / 2; f(q) < y ? (a = q) : (b = q); } return (a + b) / 2; }; return { f, g };
+}
+function load(m) {
+  const o = { ...m }; o.w = t => t; o.iw = t => t; o.speedAt = lt => K(lt, m.speedN || m.speed || [[0, 290]]); o.cadAt = lt => K(lt, m.cadN || m.cad || [[0, 2]]);
+  if (m.warp) { const { f, g } = fold(m.warp); o.w = f; o.iw = g; if (!m.speedN) o.speedAt = lt => K(f(lt), m.speed) * (f(lt + 1e-3) - f(lt - 1e-3)) / 2e-3; for (const k of ['act', 'dogAct', 'cam']) if (m[k]) o[k] = (lt, x) => m[k](f(lt), x); o.cues = (m.cues || []).map(([t, ...r]) => [g(t), ...r]); }
+  return o;
+}
 const eras = []; let T = 0;
-ORDER.forEach((id, i) => { const f = path.join(__dirname, 'eras', id + '.js'); const m = fs.existsSync(f) ? require(f) : stub(id, i); eras.push({ ...m, id, i, t0: T, t1: T + DUR[id], dur: DUR[id] }); T += DUR[id]; });
+ORDER.forEach((id, i) => { const f = path.join(__dirname, 'eras', id + '.js'); const m = load(fs.existsSync(f) ? require(f) : stub(id, i)); eras.push({ ...m, id, i, t0: T, t1: T + DUR[id], dur: DUR[id] }); T += DUR[id]; });
 const TOTAL = T;
 const eraAt = t => { for (let i = eras.length - 1; i >= 0; i--) if (t >= eras[i].t0) return eras[i]; return eras[0]; };
 
 // ---------- motion of the walker: speed and cadence tracks integrated once ----------
 const DT = 1 / 120, PRE = 6, N = Math.ceil((TOTAL + PRE * 2) / DT), X = new Float64Array(N + 1), PH = new Float64Array(N + 1);
-for (let i = 0, x = 0, p = -PRE * 2; i <= N; i++) { X[i] = x; PH[i] = p; const t = i * DT - PRE, e = eraAt(clamp(t, 0, TOTAL - 1e-6)), lt = clamp(t, 0, TOTAL) - e.t0; x += K(lt, e.speed || [[0, 290]]) * DT; p += (t < 0 ? 2 : K(lt, e.cad || [[0, 2]])) * DT; }
+for (let i = 0, x = 0, p = -PRE * 2; i <= N; i++) { X[i] = x; PH[i] = p; const t = i * DT - PRE, e = eraAt(clamp(t, 0, TOTAL - 1e-6)), lt = clamp(t, 0, TOTAL) - e.t0; x += e.speedAt(lt) * DT; p += (t < 0 ? 2 : e.cadAt(lt)) * DT; }
 const samp = (A, t) => { const q = clamp((t + PRE) / DT, 0, N - 1e-6), i = Math.floor(q); return lerp(A[i], A[i + 1], q - i); };
 const walkX = t => samp(X, t), phi = t => samp(PH, t);
 const tOf = p => { let a = 0, b = N; while (b - a > 1) { const m = (a + b) >> 1; PH[m] <= p ? (a = m) : (b = m); } return (a + (p - PH[a]) / (PH[b] - PH[a] || 1)) * DT - PRE; };
@@ -48,7 +62,7 @@ const camera = memo(t => { const e = eraAt(t), p = eras[e.i - 1], n = eras[e.i +
 
 // Everything an era needs to draw one frame.
 function envFor(e, t, qt = t) {
-  const c = camera(qt), camL = c.x - e.x0, lt = qt - e.t0, gy = GY + c.oy, wx = walkX(qt) - e.x0;
+  const c = camera(qt), camL = c.x - e.x0, lt = e.w(qt - e.t0), gy = GY + c.oy, wx = walkX(qt) - e.x0;
   const env = {
     t: qt, lt, era: e, dur: e.dur, len: e.len, cam: c, camL, gy, x: wx, phi: phi(qt), M, W, H, AX, GY,
     // world plane: walker's own plane, origin at the era's first step on the ground
@@ -57,7 +71,7 @@ function envFor(e, t, qt = t) {
     layer(ctx, p, zk = .35 + .65 * p) { const z = 1 + (c.z - 1) * zk; if (c.r) { ctx.translate(AX, gy); ctx.rotate(c.r * Math.min(1, .3 + p)); ctx.translate(-AX, -gy); } ctx.translate(AX, lerp(GY, gy, Math.min(1.2, .4 + .6 * p))); ctx.scale(z, z); ctx.translate(-camL * p, 0); return z; },
     sx: (x, p = 1) => AX + (x - camL * p) * (1 + (c.z - 1) * (p === 1 ? 1 : .35 + .65 * p)), sy: y => gy + y * c.z,
     get pose() { return walkerPose(qt).pose; }, get face() { return walkerPose(qt).face; }, get dogS() { return dogState(qt); },
-    seamVisible: true,
+    at: q => walkX(e.t0 + e.iw(q)) - e.x0, // where he stands at a given staged moment
     walker(ctx, look, wear, o = {}) { const A = require('./core/actor'), s = walkerPose(qt); return A.drawActor(ctx, s.pose, o.face || s.face, look || A.look({}), wear || {}, { x: wx + (o.dx || 0), y: o.dy || 0, k: o.k || 1 }); },
     dog(ctx, look, wear, o = {}) { const s = dogState(qt); if (!s) return null; return D.drawDog(ctx, s.pose, o.face || s.face, look || D.dogLook({}), wear || {}, { x: wx + s.off, y: s.y + (o.dy || 0), k: s.k }); },
     dogX: () => { const s = dogState(qt); return s ? wx + s.off : 0; },
@@ -75,11 +89,14 @@ function strip(e, name, p, y0, y1, draw, k = S) {
 const drawStrip = (ctx, s, dx = 0, dy = 0) => ctx.drawImage(s.cv, s.x0 + dx, s.y0 + dy, s.w, s.h);
 
 const main = G.surface();
-let inited = {};
-function drawEra(e, t, surf) { if (!inited[e.id]) { inited[e.id] = 1; if (e.init) e.init(envFor(e, e.t0), API); } const qt = e.fps ? Math.floor(t * e.fps + 1e-4) / e.fps : t; const env = envFor(e, t, qt); surf.ctx.save(); e.draw(surf.ctx, env, API, surf); surf.ctx.restore(); return env; }
+function drawEra(e, t, surf) { const qt = e.fps ? Math.floor(t * e.fps + 1e-4) / e.fps : t; const env = envFor(e, t, qt); surf.ctx.save(); e.draw(surf.ctx, env, API, surf); surf.ctx.restore(); return env; }
 
+// The seam runs at him faster than he walks: quick across the screen, slower as it passes through his body.
+const seamAt = (e, d) => { const [a, b] = e.sweep || [400, 330], u = Math.abs(d); return (d < 0 ? 1 : -1) * (a * u + b * u * u); };
+const tidy = i => { for (const k in strips) { const j = ORDER.indexOf(k.split('/')[0]); if (j < i - 1 || j > i + 1) delete strips[k]; } };
+let lastEra = -1;
 function render(t) {
-  t = clamp(t, 0, TOTAL - 1e-4); const c = main.ctx, i = eraAt(t).i, cam = camera(t); const seam = e => AX + (e.x0 - cam.x) * cam.z; main.clear();
+  t = clamp(t, 0, TOTAL - 1e-4); const c = main.ctx, i = eraAt(t).i, cam = camera(t); const seam = e => AX + (seamAt(e, t - e.t0) - cam.ox) * cam.z; main.clear(); if (i !== lastEra) { tidy(i); lastEra = i; }
   let a = i, b = i; const mR = k => (eras[k].margin || 260); if (i > 0 && !eras[i].cut && seam(eras[i]) > -mR(i)) a = i - 1; if (eras[i + 1] && !eras[i + 1].cut && seam(eras[i + 1]) < W + mR(i + 1)) b = i + 1;
   if (b > i && a < i) a = i; // never more than two worlds at once
   drawEra(eras[a], t, main);

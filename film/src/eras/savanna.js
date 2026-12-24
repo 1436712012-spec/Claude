@@ -21,6 +21,7 @@ const M0 = () => ({ x: 0 });
 function monkeyShadow() {}
 
 module.exports = {
+  warp: [[0, 1.3], [1.2, 3.1], [2.9, 5.4], [3.5, 6], [5, 7.5], [5.7, 8.2], [6.6, 9.6], [7.0, 10.05], [7.6, 10.85], [8.5, 11.9], [9.0, 12.8], [9.5, 13.5], [9.75, 14], [10, 14.5], [11, 16.25], [11.5, 17.1], [12, 18]], speedN: [[0, 250], [3.2, 250], [3.55, 130], [4.9, 110], [5.1, 60], [5.9, 90], [6.6, 170], [7, 130], [8.2, 130], [8.7, 250], [12, 285]],
   speed: [[0, 250], [5.7, 250], [6.05, 130], [7.4, 110], [7.6, 60], [8.4, 90], [9.4, 170], [10, 130], [11.8, 120], [12.4, 250], [16, 262], [18, 285]],
   cad: [[0, 2]],
   cam: lt => ({ z: K(lt, [[0, 1], [3.4, .94], [5.6, .98], [6.1, 1.22, 'out'], [7.4, 1.12], [8.2, 1.18], [9.6, 1.24], [10.9, 1.66], [12, 1.6], [12.8, 1.16], [14.4, 1.32], [15.6, 1.08], [18, 1]]), oy: K(lt, [[0, 0], [2.6, 10], [4, 50], [5.8, 0], [6.6, 40], [7.5, 0], [8.2, 26], [9.6, 30], [10.9, 60], [12, 50], [13, 0], [14.4, 20], [15.6, 0], [18, 0]]), ox: K(lt, [[0, 40], [5.4, 90], [6.6, 10], [8, 10], [12, 60], [13, 80], [18, 40]]), r: lt > 14.49 && lt < 14.9 ? .006 * Math.sin(lt * 80) * (14.9 - lt) / .4 : lt > BOLT && lt < BOLT + .5 ? .005 * Math.sin(lt * 90) * (BOLT + .5 - lt) * 2 : 0 }),
@@ -76,7 +77,7 @@ module.exports = {
       const mx = 372; c.fillStyle = '#050308'; c.fillRect(mx, -196, 88, 206); c.fillStyle = 'rgba(255,220,170,.55)'; c.fillRect(mx, -196, 2.5, 206); for (const [dx, f, k] of [[-56, 1, 0], [146, -1, 1]]) { const q = R.solve(k * .7, R.BODY.ape, { x: () => 0, phi: () => .3 + k * .5, tOf: () => 0 }, { lean: 20, hunch: 24, quad: 0 }, { hands: { R: { p: [92, -30 + Math.sin(lt * 8 + k * 2) * 22], pose: 'flat', a: -40 } }, head: { yaw: 70, pitch: 14 } }); A.drawActor(c, q, A.getEx({ mode: 'closed' }), A.look({ ...DARK, ink: tone(d), fur: tone(d - .05), furD: tone(d - .05), skin: tone(d - .05), skinD: tone(d - .05), hair: tone(d - .05), eyeW: tone(d - .05), lw: 0 }), {}, { x: mx + dx, y: 6, k: .4, flip: f }); } });
     // his own plane
     c.save(); e.world(c); const g = strip(e, 'ground', 1, -160, 420, (k, x0, x1) => { const p = [[x0, 420]]; for (let x = x0; x <= x1 + 30; x += 30) p.push([x, 2 + noise1(x * .01, 4) * 3]); p.push([x1 + 30, 420]); k.fillStyle = '#12070c'; k.fill(poly(p)); const r = rng(6); for (let x = x0; x < x1; x += 13 + r() * 26) P.grass(k, x, 6, 16 + r() * 44, 4 + r.i(0, 4), '#12070c', x | 0, .12, 1.8); for (let i = 0; i < 500; i++) { const x = r.r(x0, x1), y = r.r(16, 380); k.fillStyle = `rgba(255,150,90,${r() * .07})`; k.fill(ell(x, y, 8 + r() * 36, 1 + r() * 2.4)); } }); drawStrip(c, g);
-    const wx = t => F().walkX(e.era.t0 + t) - e.era.x0;
+    const wx = e.at;
     // footprints in ash, three and a half million years before anyone photographs them
     c.fillStyle = 'rgba(255,170,110,.26)'; for (let k = 0; k < 24; k++) { const st = LAND + .5 + k * .5; if (st > lt - .55 || st > 16.5) break; c.fill(ell(wx(st + .3) - 4, 13, 21, 4.4)); }
     // the tree that will volunteer
@@ -120,9 +121,9 @@ module.exports = {
     const bar = 134 * smooth(-1.2, .9, lt) * (1 - smooth(16.4, 18.2, lt)); c.fillStyle = '#040203'; c.fillRect(0, 0, W, bar); c.fillRect(0, H - bar, W, bar);
     const say = (s, a0, b, y, z, o = {}) => { const q = smooth(a0, a0 + .4, lt) * (1 - smooth(b - .3, b, lt)); if (q > 0) G.text(c, s, o.x || 130, y, z, o.f || 'FSerifBlack', o.col || '#fff1da', { track: o.tr == null ? 4 : o.tr, a: q, align: o.al || 'left', stroke: 'rgba(30,8,14,.42)', sw: o.sw || 8 }); };
     say('400 万年前', .5, 5.6, 262, 86); say('非洲。天气很好，宜出门。', .8, 5.6, 330, 42, { f: 'FSerifMed', tr: 3 });
-    say('人类站起来了', LAND + .02, 9.6, 292, 128, { x: W / 2, al: 'center', tr: 26, sw: 12 }); say('官方说法：', LAND + .75, 9.7, 520, 40, { x: 1130, f: 'FSerifMed', tr: 5 }); say('为了看得更远。', LAND + .95, 9.7, 576, 40, { x: 1130, f: 'FSerifMed', tr: 5 });
-    say('他舔了一口皮，', 11.25, 13.0, 260, 60, { f: 'FSerifMed' }); say('决定去找皮里面的东西。', 11.75, 13.0, 338, 60, { f: 'FSerifMed' });
-    say('240 万年前', 13.1, 16.1, 262, 86); say('发明了工具，', 13.4, 16.1, 330, 42, { f: 'FSerifMed', tr: 3 }); say('以及工伤。', 14.6, 16.1, 330, 42, { f: 'FSerifMed', tr: 3, x: 400 });
+    say('人类站起来了', LAND + .02, 9.6, 292, 128, { x: W / 2, al: 'center', tr: 26, sw: 12 }); say('官方说法：', LAND + .6, 10.2, 520, 40, { x: 1130, f: 'FSerifMed', tr: 5 }); say('为了看得更远。', LAND + .75, 10.2, 576, 40, { x: 1130, f: 'FSerifMed', tr: 5 });
+    say('他舔了一口皮，', 11.1, 13.45, 260, 60, { f: 'FSerifMed' }); say('决定去找皮里面的东西。', 11.4, 13.45, 338, 60, { f: 'FSerifMed' });
+    say('240 万年前', 13.45, 16.1, 262, 86); say('发明了工具，', 13.6, 16.1, 330, 42, { f: 'FSerifMed', tr: 3 }); say('以及工伤。', 14.55, 16.1, 330, 42, { f: 'FSerifMed', tr: 3, x: 400 });
   },
   cues: [[.3, 'ember'], [3.3, 'twinkle'], [5.4, 'plop'], [SLIP, 'slip'], [LAND, 'tada'], [HAT, 'plop'], [9.3, 'giggle'], [LICK, 'lick'], [LICK + .75, 'heaven'], [13.5, 'clack'], [14, 'clack'], [14.5, 'thumb'], [BOLT, 'thunder'], [BOLT + .2, 'fire'], [TORCH, 'whoosh']],
 };

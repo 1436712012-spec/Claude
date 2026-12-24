@@ -114,7 +114,7 @@ void pigment(u8*b,int w,int h,float sc,float amt,float edge,int ox,int oy,u32 se
 
 // Wraps a flat frieze around a turned pot: every row is a circle of radius rad[y], lit from the upper left.
 // Rows far from eye level bend like the rims of a real vessel. flat 0..1 fades the lighting out.
-void pot(u8*s,u8*d,int w,int h,float cx,float r0,float bend,float ye,float flat,float*rad,u32 bg){
+void pot(u8*s,int sw,int ox,u8*d,int w,int h,float cx,float r0,float bend,float ye,float flat,float*rad,u32 bg){
   float lx=-.46f,ly=-.42f,lz=.78f,hx=-.26f,hy=-.24f,hz=.935f;int br=bg>>16&255,bgc=bg>>8&255,bb=bg&255;
   #pragma omp parallel for
   for(int y=0;y<h;y++){float R=rad[y],sl=(rad[y+1<h?y+1:h-1]-rad[y>0?y-1:0])*.5f,ny0=sl;
@@ -122,7 +122,7 @@ void pot(u8*s,u8*d,int w,int h,float cx,float r0,float bend,float ye,float flat,
       float gx=(x-w*.42f)/w,gy=(y-h*.4f)/h,g=fclampf(1.25f-1.5f*sqrtf(gx*gx+gy*gy),.25f,1.3f);float b0=br*g,b1=bgc*g,b2=bb*g;
       if(cov<=0){o[0]=CL(b0);o[1]=CL(b1);o[2]=CL(b2);o[3]=255;continue;}
       if(ax>.9995f)sx=sx>0?.9995f:-.9995f;float cz=sqrtf(1-sx*sx),u=cx+asinf(sx)*r0-.5f,v=y+(y-ye)*bend*(1-cz);
-      u=fclampf(u,0,w-1.001f);v=fclampf(v,0,h-1.001f);int a=(int)u,b=(int)v;float fu=u-a,fv=v-b;u8*p=s+4*(b*w+a),*q=p+4*w;
+      u=fclampf(u+ox,0,sw-1.001f);v=fclampf(v,0,h-1.001f);int a=(int)u,b=(int)v;float fu=u-a,fv=v-b;u8*p=s+4*(b*sw+a),*q=p+4*sw;
       float il=1/sqrtf(1+ny0*ny0),nx=sx*il,ny=-ny0*il,nz=cz*il,df=nx*lx+ny*ly+nz*lz;if(df<0)df=0;float sp=nx*hx+ny*hy+nz*hz;sp=sp>0?powf(sp,38):0;
       float k=(.26f+.92f*df)*(1-flat)+flat,hl=sp*30*(1-flat);
       for(int c=0;c<3;c++){float t=(p[c]*(1-fu)+p[4+c]*fu)*(1-fv)+(q[c]*(1-fu)+q[4+c]*fu)*fv;t=t*k+hl;float bgv=c==0?b0:c==1?b1:b2;o[c]=CL(bgv+(t-bgv)*cov);}o[3]=255;}}}

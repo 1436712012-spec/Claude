@@ -64,7 +64,7 @@ function drawHumanHead(ctx, st, H, e, B, wear, t, A) {
   if (hasHair) { hs.back.forEach(l => backL.push(lock(l))); [...hs.side, ...hs.side.map(mirror)].forEach(l => sideL.push(lock(l))); mass(ctx, st, [...backL.filter(l => l.z < .25).map(l => [l.p, hcol]), [hairHull, hcol]]); }
   const earAt = s => { const c = P(-.1, -.12, s * .87), z = c[2]; return { c, z, s }; }, drawEar = E => { const x = E.c[0], y = E.c[1], rx = R * .2 * (.42 + .58 * asn), ry = R * .255, a = h.ro + .14 * near; mass(ctx, st, [[ell(x, y, rx, ry, a), st.skin]], st.lw * .85); ctx.strokeStyle = rgba(st.ink || st.skinD, .75); ctx.lineWidth = fine * .8; ctx.beginPath(); ctx.ellipse(x + rx * .1, y + ry * .02, rx * .54, ry * .6, a, near > 0 ? Math.PI * .7 : -Math.PI * .85, near > 0 ? Math.PI * 1.85 : Math.PI * .3); ctx.stroke(); ctx.fillStyle = rgba(st.skinD, .55); ctx.fill(ell(x + rx * .12 * near, y + ry * .08, rx * .34, ry * .4, a)); };
   if (!wear.noEars) for (const s of [1, -1]) { const E = earAt(s); if (E.z <= .05) drawEar(E); }
-  if (!wear.noTuft) tuft(ctx, st, h, sway, (wear.tuftK || 1) * .88, .74);
+  if (!wear.noTuft) tuft(ctx, st, h, sway, (wear.tuftK || 1) * 1.22, .8);
   // face: hull of cranium, cheeks, jaw and chin, with the nose joining the contour in profile
   const back = ct < -.3, nf = lerp(.86, .95, smooth(.74, .98, asn)), face = hull([C(-.1, .17, 0, .92), C(.2, .14, 0, .725), C(.3, -.27, .33, .43), C(.3, -.27, -.33, .43), C(.06, -.4 - jd * .4, .35, .3), C(.06, -.4 - jd * .4, -.35, .3), C(.34, -.5 - jd * .6, .19, .36), C(.34, -.5 - jd * .6, -.19, .36), C(.43, -.72 - jd, 0, .245)]), FP = poly(face), parts = [];
   if (asn > .8) parts.push([poly(hull([C(nf - .17, .1, 0, .06), C(nf, -.225, 0, .06), C(nf - .15, -.33, 0, .08)], 16)), st.skin]); parts.push([FP, st.skin]);
@@ -105,7 +105,7 @@ function drawHumanHead(ctx, st, H, e, B, wear, t, A) {
     ctx.restore(); nearEars(); for (const l of [sideL[0], sideL[hs.side.length]]) if (l && l.z > .12) { ctx.save(); ctx.beginPath(); ctx.rect(l.pr[2][0] - R * .4, lerp(l.pr[1][1], l.pr[2][1], .2), R * .8, R); ctx.clip(); mass(ctx, st, [[l.p, hcol]], st.lw * .7); ctx.restore(); ctx.fillStyle = hcol; ctx.fill(l.p); } ctx.save(); ctx.clip(G.join(hairHull, ...all.map(l => l.p)));
     ctx.fillStyle = rgba(hL, st.shine == null ? .8 : st.shine); if (st.shine !== 0) for (let i = 0; i < 9; i++) { const a = (-62 + i * 17) * DEG, el = (47 + (i % 2) * 6) * DEG, q = (E, k = 1.07) => P(Math.cos(E) * Math.cos(a) * k, Math.sin(E) * k, Math.cos(E) * Math.sin(a) * k), m = q(el); if (m[2] < .1) continue; ctx.fill(stroke([q(el - .16), m, q(el + (.14 + (i % 3) * .05))], R * .045, { prof: v => Math.sin(Math.PI * v) })); }
     ctx.strokeStyle = rgba(st.ink || hD, .55); ctx.lineWidth = fine * .62; for (const l of all) { ctx.beginPath(); ctx.moveTo(lerp(l.pr[0][0], l.pr[1][0], .55), lerp(l.pr[0][1], l.pr[1][1], .55)); ctx.quadraticCurveTo(l.pr[1][0] - R * .02, l.pr[1][1], lerp(l.pr[1][0], l.pr[2][0], .75), lerp(l.pr[1][1], l.pr[2][1], .75)); ctx.stroke(); } ctx.restore();
-    if (!wear.noTuft && wear.tuftFront !== 0) tuft(ctx, st, h, sway, (wear.tuftK || 1) * .88, .74);
+    if (!wear.noTuft && wear.tuftFront !== 0) tuft(ctx, st, h, sway, (wear.tuftK || 1) * 1.22, .8);
   }
   if (wear.head) wear.head(ctx, h, st, e);
   return h;

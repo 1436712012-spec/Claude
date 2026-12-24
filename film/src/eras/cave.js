@@ -5,8 +5,8 @@ const { TAU, DEG, clamp, lerp, smooth, hump, K, E, rng, noise1, fbm1, hash, mix,
 const F = () => require('../film');
 const OC = '#a8431f', OC2 = '#c4672f', CH = '#1d1210', WH = '#f0dfc0', RED = '#8c2a16';
 const LOOK = A.look({ ink: CH, lw: 6, fine: 3.2, fur: OC, furD: '#5e2413', skin: '#d18a52', skinD: '#a85a2e', hair: CH, eyeW: '#f7e8c8', pupil: CH, mouth: '#4a120c', tongue: '#c4553a', teeth: '#f7e8c8', blush: RED, furry: false, far: .72, noBrow: false });
-const BITE = 3.0, TOSS = 4.75, CATCH = 5.5, DOGGO = 8, FIVE = [8.5, 9, 9.5, 10], PAINT = 10.45, RUN = 12.6;
-const wx = (e, t) => F().walkX(e.era.t0 + t) - e.era.x0;
+const BITE = 3.0, TOSS = 4.75, CATCH = 5.5, DOGGO = 8, FIVE = [], PAINT = 10.45, RUN = 12.6;
+const wx = (e, t) => e.at(t);
 let _five; const fives = e => _five || (_five = FIVE.map(t => { const q = F().walkerPose(e.era.t0 + t).pose, h = q.arms.R.ha; return [wx(e, t) + h[0] + 22, h[1] - 20 + (q.dy || 0)]; }));
 
 function handShape(open = 1) { const p = [[0, 40], ...spline([[-24, 34], [-27, 6]], false, 4)], f = [[-56, -14, .95], [-29, -62, .24], [-6, -72, .02], [16, -66, -.2], [36, -46, -.42]]; return [ell(0, 8, 28, 32), ...f.map(([x, y], i) => stroke([[lerp(0, x, .32), lerp(10, y, .3)], [lerp(0, x, .66), lerp(8, y, .66)], [x * (.9 + open * .1), y]], i ? 9.4 : 10.6, { prof: t => 1.05 - .22 * t }))]; }
@@ -22,12 +22,13 @@ function meat(c, x, y, r, bites) { c.save(); c.translate(x, y); c.rotate(r); c.s
 const HERD = [['horse', 260, -470, 2.3, OC], ['deer', 760, -560, 1.7, CH], ['mammoth', 1330, -420, 2.6, '#54281a'], ['horse', 1930, -520, 1.8, CH], ['bison', 2420, -470, 2.4, OC], ['deer', 3180, -500, 2.1, OC2]];
 
 module.exports = {
+  warp: [[0, .9], [1.25, 3.0], [2.0, 4.3], [2.5, 4.75], [3.25, 5.5], [4.0, 7.2], [4.5, 8.0], [5.0, 9.6], [5.25, 10.45], [5.9, 11.4], [6.5, 12.3], [6.75, 12.6], [8.0, 16.0]], speedN: [[0, 285], [2.2, 262], [4.5, 262], [5.1, 200], [6.2, 190], [6.7, 260], [7.0, 640], [8, 640]], cadN: [[0, 2], [6.74, 2], [6.75, 4, 'step'], [7.99, 4], [8, 2, 'step']],
   speed: [[0, 285], [4.5, 260], [8, 265], [10.2, 230], [10.6, 165], [11.8, 170], [12.4, 250], [RUN + .3, 640], [15.6, 700], [16, 640]],
   cad: [[0, 2], [RUN - .11, 2], [RUN - .1, 4, 'step'], [15.99, 4], [16, 2, 'step']],
   cam: lt => ({ z: K(lt, [[0, 1], [2.2, 1.34], [4.4, 1.3], [5.4, 1.02], [7.2, 1.06], [8.2, 1.18], [10.2, 1.2], [11, 1.12], [12.3, 1.04], [13, .86, 'out'], [15.4, .9], [16, 1]]), oy: K(lt, [[0, 0], [2.2, 60], [5.4, 0], [8.4, 70], [10.2, 70], [12.2, 20], [13, -20], [16, 0]]), ox: K(lt, [[0, 40], [2.2, 40], [4.7, -40], [5.4, -150], [7, -90], [8.4, 60], [10.4, 120], [11.4, 190], [12.6, 40], [13.4, -60], [15.2, 60], [16, 40]]), r: lt > RUN && lt < 15.6 ? .0045 * Math.sin(lt * 25) : 0 }),
   act(lt) {
     const run = smooth(RUN - .05, RUN + .3, lt) * (1 - smooth(15.7, 16.2, lt)), hands = {}, B = R.mixBody(R.BODY.erectus, R.BODY.sapiens, smooth(4, 10, lt)); let face, head = {};
-    const five = FIVE.reduce((v, t) => Math.max(v, 1 - clamp(Math.abs(lt - t) / .17)), 0), row = smooth(8.05, 8.3, lt) * (1 - smooth(10.15, 10.4, lt)), chew = lt > BITE + .1 && lt < 4.4 ? Math.sin(lt * 20) : 0, swap = smooth(7.6, 7.9, lt);
+    const five = FIVE.reduce((v, t) => Math.max(v, 1 - clamp(Math.abs(lt - t) / .17)), 0), row = 0, chew = lt > BITE + .1 && lt < 4.4 ? Math.sin(lt * 20) : 0, swap = smooth(7.6, 7.9, lt);
     const torchR = 1 - swap, bite = hump(BITE - .3, BITE + .25, lt), toss = smooth(TOSS - .35, TOSS - .12, lt) * (1 - smooth(TOSS + .15, TOSS + .4, lt));
     if (torchR > 0) hands.R = { p: [lerp(118, 96, smooth(.8, 1.4, lt)), lerp(-46, -20, smooth(.8, 1.4, lt))], w: torchR, pose: 'grip', a: -66 };
     if (lt < TOSS + .1) hands.L = { p: [lerp(146, 78, bite), lerp(-70, -8, bite)], from: bite > .3 ? 'sh' : 'sh', w: smooth(1.0, 1.4, lt) * (1 - toss), pose: 'grip', a: -20 }; if (toss > 0) hands.L = { p: [lerp(60, -120, smooth(TOSS - .3, TOSS - .02, lt)), -90], w: toss, pose: lt > TOSS ? 'open' : 'grip', a: -150, dir: 1 };
@@ -79,7 +80,7 @@ module.exports = {
     const T = G.scratch('words'), tc = T.ctx; let words = 0;
     const say = (s, a0, b, x, y, z, col = '#ffe9c2', al = 'left') => { const q = smooth(a0, a0 + .3, lt) * (1 - smooth(b - .3, b, lt)); if (q > 0) { words = 1; G.text(tc, s, x, y, z, 'FMaShan', col, { a: q, align: al, stroke: 'rgba(28,12,6,.92)', sw: z * .15 }); } };
     say('100 万年前', .7, 4.6, 110, 190, 112); say('学会了用火。', 1.0, 4.6, 114, 268, 62); say('顺便发明了烧烤。', BITE + .3, 4.6, 114, 338, 62);
-    say('3 万年前', 5.1, 8.3, 110, 190, 112); const dx = dg ? e.sx(e.dogX()) : 0, dy = e.sy(-262); say('狼：就吃这一口。', 5.7, 6.75, dx, dy, 60, WH, 'center'); say('狼：只是顺路。', 6.75, 7.95, dx, dy, 60, WH, 'center'); say('狗：汪。', DOGGO, 9.3, dx, dy + 10, 76, '#ffd9a0', 'center');
+    say('3 万年前', 5.1, 8.3, 110, 190, 112); const dx = dg ? e.sx(e.dogX()) : 0, dy = e.sy(-262); say('狼：就吃这一口。', 5.3, 7.7, dx, dy, 60, WH, 'center'); say('狗：汪。', DOGGO, 10.2, dx, dy + 10, 76, '#ffd9a0', 'center');
     say('1.7 万年前', 10.2, 12.8, 110, 190, 112); say('第一位艺术家。', 10.5, 12.8, 114, 268, 62); say('第一位评论家。', 11.45, 12.8, 114, 338, 62);
     G.filter(L, (b, w, h) => { const o = Buffer.allocUnsafe(b.length); G.C.displace(b, o, w, h, 2.5 * G.S, 24 * G.S, seed); G.C.pigment(o, w, h, 5.5 * G.S, .58, .5, Math.round(e.camL * e.cam.z * G.S), 0, 5); return o; });
     c.save(); c.globalCompositeOperation = 'multiply'; c.globalAlpha = .55; c.drawImage(L.cv, 0, 0, W, H); c.restore(); G.blit(c, L, 0, 0, .86);

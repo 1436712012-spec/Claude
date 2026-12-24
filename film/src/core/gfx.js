@@ -29,7 +29,7 @@ for (const sig of [
   'void tex_relief(uint8_t*,int,int,int,int,float,uint32_t,uint32_t,uint32_t,float,float)',
   'void pigment(uint8_t*,int,int,float,float,float,int,int,uint32_t)',
   'void monochrome(uint8_t*,int,int,float,float,float,float,int)',
-  'void pot(uint8_t*,uint8_t*,int,int,float,float,float,float,float,float*,uint32_t)',
+  'void pot(uint8_t*,int,int,uint8_t*,int,int,float,float,float,float,float,float*,uint32_t)',
 ]) { const n = sig.match(/void (\w+)/)[1]; C[n] = lib.func(sig); }
 const num = c => { const v = U.hex(c); return (v[0] << 16 | v[1] << 8 | v[2]) >>> 0; };
 
@@ -40,7 +40,7 @@ function surface(w = W, h = H, k = S) {
   return { cv, ctx, w, h, k, clear() { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.clearRect(0, 0, cv.width, cv.height); ctx.restore(); return this; } };
 }
 const _scratch = {};
-const scratch = name => (_scratch[name] = _scratch[name] || surface()).clear();
+const scratch = (name, w, h) => (_scratch[name] = _scratch[name] || surface(w, h)).clear();
 const blit = (ctx, s, x = 0, y = 0, a = 1, op = 'source-over') => { ctx.save(); ctx.globalAlpha *= a; ctx.globalCompositeOperation = op; ctx.drawImage(s.cv, x, y, s.w, s.h); ctx.restore(); };
 
 // Runs a native filter over a whole surface.
