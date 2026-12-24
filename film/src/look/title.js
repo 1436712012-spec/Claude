@@ -1,0 +1,10 @@
+'use strict';
+// One voice for every caption in the film: a year, a thin rule that draws itself, and one dry line underneath.
+const U = require('../core/util'), G = require('../core/gfx');
+const { clamp, lerp, smooth, rgba, E } = U;
+function text(c, s, x, y, size, font, col, { align = 'left', track = 0, a = 1, sh = .55, shc = '#140a24', blur = 18 } = {}) { if (a <= 0) return; c.save(); c.globalAlpha *= a; c.shadowColor = rgba(shc, sh); c.shadowBlur = blur * G.S; c.shadowOffsetY = 2 * G.S; G.text(c, s, x, y, size, font, col, { align, track }); c.shadowBlur = blur * .3 * G.S; G.text(c, s, x, y, size, font, col, { align, track }); c.restore(); }
+// letters arrive one after another, each rising the last few pixels
+function line(c, s, x, y, size, font, col, lt, t0, t1, o = {}) { const cs = [...s], n = cs.length, out = 1 - smooth(t1 - .35, t1, lt), step = o.step == null ? Math.min(.05, .5 / n) : o.step; if (lt < t0 || out <= 0) return; c.save(); c.font = `${size}px ${font}`; const w = cs.map(q => c.measureText(q).width + (o.track || 0)); let X = x - (o.align === 'center' ? w.reduce((a, b) => a + b, 0) / 2 : o.align === 'right' ? w.reduce((a, b) => a + b, 0) : 0); cs.forEach((q, i) => { const u = E.out ? clamp((lt - t0 - i * step) / .4) : 1, k = 1 - (1 - u) ** 3; text(c, q, X, y + (1 - k) * size * .28, size, font, col, { a: k * out * (o.a || 1), ...o, align: 'left', track: 0 }); X += w[i]; }); c.restore(); }
+// year + rule + remark
+function era(c, lt, { year, say, t0 = .5, t1 = 5, x = 118, y = 176, col = '#fff8ea', size = 74, yf = 'FSerifBlack', sf = 'FSerifMed', ss = 36, ...o }) { line(c, year, x, y, size, yf, col, lt, t0, t1, { track: 5, ...o }); const u = 1 - (1 - clamp((lt - t0 - .15) / .8)) ** 3, out = 1 - smooth(t1 - .35, t1, lt); if (u > 0 && out > 0) { c.save(); c.globalAlpha = .8 * out; c.fillStyle = col; c.shadowColor = 'rgba(20,10,36,.5)'; c.shadowBlur = 10 * G.S; c.fillRect(x + 3, y + 28, 300 * u, 2.4); c.restore(); } [].concat(say || []).forEach((s, i) => line(c, s, x + 2, y + 84 + i * (ss * 1.5), ss, sf, col, lt, t0 + .45 + i * .35, t1, { track: 3, ...o })); }
+module.exports = { text, line, era };

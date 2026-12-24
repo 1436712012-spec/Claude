@@ -1,10 +1,10 @@
 'use strict';
-// One continuous tracking shot. Eras are stretches of the same road; the seam between two eras is a line in the
-// world that sweeps across the walker, so for a moment he is drawn in two centuries at once.
+// One continuous tracking shot. Eras are stretches of the same road. There is no cut and no dividing line: the next
+// world soaks outward from under his feet, so his clothes change from the shoes up while he keeps walking.
 const fs = require('fs'), path = require('path');
 const U = require('./core/util'), G = require('./core/gfx'), R = require('./core/rig'), D = require('./core/dog');
 const { clamp, lerp, smooth, K } = U;
-const { W, H, S } = G;
+const { W, H, S } = G, SET = require('./look/set'), Air = require('./look/air');
 
 const ORDER = ['strata', 'plate', 'savanna', 'cave', 'pottery', 'egypt', 'greek', 'scroll', 'manuscript', 'leonardo', 'wave', 'steam', 'starry', 'flight', 'silent', 'guernica', 'pop', 'moon', 'papercut', 'pixel', 'desktop', 'phone', 'lockdown', 'ai', 'future', 'finale', 'credits'];
 // Prehistory gets 42 seconds, the ancients 40, and the last two hundred years everything else.
@@ -94,20 +94,16 @@ const drawStrip = (ctx, s, dx = 0, dy = 0) => ctx.drawImage(s.cv, s.x0 + dx, s.y
 const main = G.surface();
 function drawEra(e, t, surf) { const qt = e.fps ? Math.floor(t * e.fps + 1e-4) / e.fps : t; const env = envFor(e, t, qt); surf.ctx.save(); e.draw(surf.ctx, env, API, surf); surf.ctx.restore(); return env; }
 
-// The seam runs at him faster than he walks: quick across the screen, slower as it passes through his body.
-const seamAt = (e, d) => { const [a, b] = e.sweep || [400, 330], u = Math.abs(d); return (d < 0 ? 1 : -1) * (a * u + b * u * u); };
+// The next world starts at a footfall just before the boundary and has the whole frame about a second and a half later.
+const SOAK = { from: -.62, to: 1.0, glow: '#fff1c8', gk: .5, feather: 120, rag: 1.9 };
+const soakOf = (e, d) => { const o = { ...SOAK, ...(e.soak || {}) }, u = (d - o.from) / (o.to - o.from); return u <= 0 || u >= 1 ? null : { ...o, u, r: -160 + 2500 * (.16 * u + .84 * Math.pow(u, 2.3)) }; };
 const tidy = i => { for (const k in strips) { const j = ORDER.indexOf(k.split('/')[0]); if (j < i - 1 || j > i + 1) delete strips[k]; } };
 let lastEra = -1;
 function render(t) {
-  t = clamp(t, 0, TOTAL - 1e-4); const c = main.ctx, i = eraAt(t).i, cam = camera(t); const seam = e => AX + (seamAt(e, t - e.t0) - cam.ox) * cam.z; main.clear(); if (i !== lastEra) { tidy(i); lastEra = i; }
-  let a = i, b = i; const mR = k => (eras[k].margin || 260); if (i > 0 && !eras[i].cut && seam(eras[i]) > -mR(i)) a = i - 1; if (eras[i + 1] && !eras[i + 1].cut && seam(eras[i + 1]) < W + mR(i + 1)) b = i + 1;
-  if (b > i && a < i) a = i; // never more than two worlds at once
-  drawEra(eras[a], t, main);
-  for (let k = a + 1; k <= b; k++) {
-    const e = eras[k], s = G.scratch('era2'), sx = seam(e); const env = drawEra(e, t, s); env.seam = sx;
-    c.save(); c.clip(e.edge ? e.edge(env, sx) : G.poly([[sx, -10], [W + 10, -10], [W + 10, H + 10], [sx, H + 10]])); c.drawImage(s.cv, 0, 0, W, H); c.restore();
-    if (e.edgeArt) { c.save(); e.edgeArt(c, env, sx, API); c.restore(); }
-  }
+  t = clamp(t, 0, TOTAL - 1e-4); const c = main.ctx, i = eraAt(t).i, cam = camera(t); main.clear(); if (i !== lastEra) { tidy(i); SET.flush(ORDER.slice(Math.max(0, i - 1), i + 2)); lastEra = i; }
+  let into = null, k = -1; for (const j of [i, i + 1]) if (j > 0 && eras[j] && !eras[j].cut) { const q = soakOf(eras[j], t - eras[j].t0); if (q) { into = q; k = j; } }
+  if (!into) drawEra(eras[i], t, main);
+  else { drawEra(eras[k - 1], t, main); const s = G.scratch('era2'), e = eras[k]; drawEra(e, t, s); const x = AX - cam.ox * cam.z + (into.dx || 0), y = GY + cam.oy + (into.dy || 0), a = Air.bytes(main), b = Air.bytes(s); Air.L.bleed(a.b, b.b, a.w, a.h, x, y, into.r, into.feather, into.rag, S, Air.num(into.glow), into.gk, 11 + k); Air.put(main, a.im); if (e.soakArt) { c.save(); e.soakArt(c, envFor(e, t), into, x, y); c.restore(); } }
   for (const e of eras) if (e.overlay && t >= e.t0 - 4 && t < e.t1 + 4) { c.save(); e.overlay(c, envFor(e, t), API); c.restore(); }
   return main;
 }

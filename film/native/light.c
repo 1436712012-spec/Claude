@@ -46,10 +46,10 @@ void mips(u8*t,int w,int h,u8*o){memcpy(o,t,(size_t)w*h*4);u8*s=o;o+=(size_t)w*h
 static void samp(u8*t,int tw,int th,float u,float v,float lod,float*o){int l=(int)lod;u8*s=t;int w=tw,h=th;while(l>0&&w>8&&h>8){s+=(size_t)w*h*4;w/=2;h/=2;u*=.5f;v*=.5f;l--;}u-=.5f;v-=.5f;int i=(int)floorf(u),j=(int)floorf(v);float f=u-i,g=v-j;int i0=((i%w)+w)%w,i1=(i0+1)%w,j0=j<0?0:j>=h?h-1:j,j1=j+1<0?0:j+1>=h?h-1:j+1;u8*a=s+4*((size_t)j0*w+i0),*b=s+4*((size_t)j0*w+i1),*c=s+4*((size_t)j1*w+i0),*d=s+4*((size_t)j1*w+i1);for(int k=0;k<4;k++)o[k]=(a[k]*(1-f)+b[k]*f)*(1-g)+(c[k]*(1-f)+d[k]*f)*g;}
 // A ground plane in true perspective. hz: horizon, gy: the walker's ground line (scale 1), all in unzoomed film px.
 // tex covers world x (wrapping) and depth: v = v0 at the walker's line, growing toward the horizon downwards in the texture.
-void floor3(u8*dst,int w,int h,float S,u8*tex,int tw,int th,float hz,float gy,float ax,float camx,float d0,float tk,float v0,float z,float sgy,float fogk,u32 fog){
+void floor3(u8*dst,int w,int h,float S,u8*tex,int tw,int th,float hz,float gy,float ax,float camx,float d0,float tk,float v0,float z,float sgy,float fogk,u32 fog,float smin){
   float fr=fog>>16&255,fg=fog>>8&255,fbv=fog&255;
   #pragma omp parallel for
-  for(int y=0;y<h;y++){float yy=gy+((y+.5f)/S-sgy)/z,s=(yy-hz)/(gy-hz);if(s<=.004f)continue;float Z=d0*(1/s-1),v=v0+Z*tk,du=tk/(s*z*S),dv=tk*d0/(s*s*(gy-hz)*z*S),m=du>dv*.35f?du:dv*.35f,lod=m>1?log2f(m):0,f=cf(1-expf(-fmaxf(Z,0)*fogk),0,1),cov=cf((s-.004f)*(gy-hz)*z*S+.5f,0,1);u8*o=dst+4*(size_t)y*w;int L=(int)lod;float lf=lod-L;
+  for(int y=0;y<h;y++){float yy=gy+((y+.5f)/S-sgy)/z,s=(yy-hz)/(gy-hz);if(s<=smin)continue;float Z=d0*(1/s-1),v=v0+Z*tk,du=tk/(s*z*S),dv=tk*d0/(s*s*(gy-hz)*z*S),m=du>dv*.35f?du:dv*.35f,lod=m>1?log2f(m):0,f=cf(1-expf(-fmaxf(Z,0)*fogk),0,1),cov=cf((s-smin)*(gy-hz)*z*S+.5f,0,1);u8*o=dst+4*(size_t)y*w;int L=(int)lod;float lf=lod-L;
     for(int x=0;x<w;x++,o+=4){float X=camx+((x+.5f)/S-ax)/z/s,c[4],e[4];samp(tex,tw,th,X*tk,v,L,c);if(lf>.02f){samp(tex,tw,th,X*tk,v,L+1,e);for(int k=0;k<4;k++)c[k]+=(e[k]-c[k])*lf;}float a=c[3]/255*cov;o[0]=o[0]+(c[0]+(fr-c[0])*f-o[0])*a;o[1]=o[1]+(c[1]+(fg-c[1])*f-o[1])*a;o[2]=o[2]+(c[2]+(fbv-c[2])*f-o[2])*a;if(o[3]<255)o[3]=CL(o[3]+(255-o[3])*a);}}}
 
 // Shafts of light: everything brighter than th smears away from the sun, so leaves and people cut the beams.

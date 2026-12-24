@@ -15,4 +15,6 @@ const CLOSET = {
     back: (c, S, p) => { const s = p.spine[3]; S.part(c, shape([[s[0] - 6, s[1] - 18], [s[0] - 30, s[1] - 14], [s[0] - 42, s[1] + 14], [s[0] - 30, s[1] + 42], [s[0] - 6, s[1] + 36]]), '#d97428', { soft: 14 }); }, belt: (c, S, p, f) => band(c, S, f, -.12, .06, '#d97428'),
     neck: (c, S, p, f) => { const s = p.spine[3]; S.part(c, shape([[s[0] - 24, s[1] + 2], [s[0] - 12, s[1] - 15], [s[0] + 8, s[1] - 16], [s[0] + 21, s[1] - 2], [s[0] + 13, s[1] + 14], [s[0] - 8, s[1] + 18]]), '#ee8a3c', { soft: 9 }); for (const u of [.18, .52]) S.part(c, rib([f.p(.93, u), f.p(.84, u + .04), f.p(.72, u + .02)], 1.7, () => 1), '#fffaf0', { soft: 2, lw: .7 }); } }),
 };
-module.exports = { CLOSET, stripes, band, wear: id => CLOSET[id]() };
+// things people hold
+const phone = (c, S, p, side = 'R', { col = '#20222c', glow = '#a8d8ff', k = 1 } = {}) => { const a = p.arms[side]; c.save(); c.translate(a.ha[0], a.ha[1]); c.rotate(a.ang); c.translate(17, -11); c.rotate(-.5); S.part(c, shape([[-7 * k, -24 * k, 1], [8 * k, -24 * k, 1], [8 * k, 11 * k, 1], [-7 * k, 11 * k, 1]]), col, { soft: 3 }); c.fillStyle = glow; c.fillRect(-9.4 * k, -22 * k, 3.4 * k, 31 * k); c.restore(); };
+module.exports = { phone, CLOSET, stripes, band, wear: id => CLOSET[id]() };
