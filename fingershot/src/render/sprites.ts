@@ -114,7 +114,7 @@ export class Puppets {
         }` });
     for (let i = 0; i < sheets.count + 2; i++) { const g = new THREE.BufferGeometry(); this.attach(g, ib); const m = new THREE.Mesh(g, this.material); m.frustumCulled = false; this.meshes.push(m); this.root.add(m); }
     // the last mesh carries everything that is drawn over the scene without a depth test
-    this.top = this.meshes[this.meshes.length - 1]; const { uniforms, ...rest } = { uniforms: this.material.uniforms }; void rest; const over = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, ...OVER, depthTest: false, side: THREE.DoubleSide, uniforms, vertexShader: this.material.vertexShader, fragmentShader: this.material.fragmentShader }); this.top.material = over; this.top.renderOrder = 900;
+    this.top = this.meshes[this.meshes.length - 1]; const { uniforms } = this.material; const over = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, ...OVER, depthTest: false, side: THREE.DoubleSide, uniforms, vertexShader: this.material.vertexShader, fragmentShader: this.material.fragmentShader }); this.top.material = over; this.top.renderOrder = 900;
   }
   private attach(g: THREE.BufferGeometry, ib: THREE.BufferAttribute) {
     const b = this.buffer; g.setIndex(ib);

@@ -18,7 +18,9 @@ export class Tracker {
   headTracking = true;
   private worker: Worker | null = null;
   private stream: MediaStream | null = null;
-  private busy = false;
+  private busy = false; private sent = 0;
+  /** the camera opens while the model is still loading: frames only count once somebody can read them */
+  private ready = false;
   private count = 0;
   private lastResult = 0;
   private readyPromise: Promise<void> | null = null;
@@ -44,9 +46,9 @@ export class Tracker {
         };
         w.postMessage({ type: 'init', loader: parts[0], wasm: parts[1], hand: parts[2], face: parts[3], delegate }, parts);
       });
-      w.onmessage = (e) => this.receive(e.data);
+      w.onmessage = (e) => this.receive(e.data); this.busy = false; this.ready = true;
     })();
-    this.readyPromise.catch(() => { this.readyPromise = null; this.worker?.terminate(); this.worker = null; });
+    this.readyPromise.catch(() => { this.readyPromise = null; this.worker?.terminate(); this.worker = null; this.ready = false; });
     return this.readyPromise;
   }
 
@@ -76,10 +78,11 @@ export class Tracker {
     let lastTime = -1;
     const frame = async (now: number, meta: VideoFrameCallbackMetadata | null) => {
       next();
-      if (this.busy || !this.worker || v.readyState < 2) return;
+      if (this.busy && now - this.sent > 4000) this.busy = false; // an answer got lost, carry on
+      if (this.busy || !this.ready || !this.worker || v.readyState < 2) return;
       if (!meta && v.currentTime === lastTime) return;
       lastTime = v.currentTime;
-      this.busy = true;
+      this.busy = true; this.sent = now;
       const captured = meta?.captureTime && meta.captureTime > now - 400 && meta.captureTime <= now + 5 ? meta.captureTime : now - 28;
       try {
         const image = await createImageBitmap(v);

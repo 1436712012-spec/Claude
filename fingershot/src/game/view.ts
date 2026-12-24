@@ -34,6 +34,8 @@ export class View {
   /** conveyor speed in sheets per second */
   cruise = 0.55; private rush = 0;
   handBase: [number, number] = [5.6, -2.5]; handHue = 0xb4632a; handScale = 25; showHand = 1; showSight = 1; showCrane = 1;
+  /** 1 = the crane has flown ahead to look at the way (while the player reads) */
+  scoutTo = 0; private scout = 0; private craneAt = new THREE.Vector3();
   /** where the light leaves the fingertip */
   tip: [number, number] = [5, -1]; private tipFlash = 0; private lean = 0;
   private flashes: Flash[] = []; private tracers: Tracer[] = []; private glows: Glow[] = []; private scenery: Scenery | null = null; private old: Scenery | null = null; private jobs: (() => void)[] = []; private coming: Scenery | null = null; private n = 0;
@@ -131,7 +133,7 @@ export class View {
     const P = B.post; if (this.comfort < 1) { P.flash = Math.min(P.flash, 0.16); P.hurt = Math.min(P.hurt, 0.4); B.shake.power = Math.min(B.shake.power, 0.05); } P.hurt = Math.max(0, P.hurt - dt * 1.7); P.flash = Math.max(0, P.flash - P.flash * dt * 5 - dt * 0.05); P.focus += (w.crane.fold - P.focus) * damp(dt, 0.08);
     // the crane sits exactly on its hit point
     const K = this.crane; K.look = w.sight[0]; K.update(dt, w.crane.x, w.crane.y, 0.006); K.fold = w.crane.fold; K.glow = (0.62 + 0.38 * Math.max(0, w.lives) / w.maxLives) * (0.94 + 0.06 * Math.sin(t * 13)) * (1 + 1.6 * w.crane.fold) * (w.over ? 0.12 : 1); if (w.crane.inv > 0 && !w.over) K.glow *= 0.65 + 0.35 * Math.sin(t * 26);
-    this.motes.home.copy(K.pos);
+    this.scout += clamp(this.scoutTo - this.scout, -dt / 0.9, dt / 1.2); this.motes.home.copy(K.pos);
     this.pose(dt, w, c, look);
     for (const f of this.flashes) { f.t += dt; f.rot += f.spin * dt; } this.flashes = this.flashes.filter((f) => f.t < f.T);
     for (const f of this.tracers) f.t += dt; this.tracers = this.tracers.filter((f) => f.t < f.T);
@@ -147,18 +149,18 @@ export class View {
     if (look.points) H.set(look.points); else { const p = look.pose === 'sword' ? 'sword' : look.pose === 'palm' ? 'palm' : look.pose === 'fist' ? 'fist' : 'gun'; if (p === 'gun') H.shape(SHAPES.fire, SHAPES.gun, clamp(c.hammer, 0, 1)); else H.shape(SHAPES[p], SHAPES[p], 0); tau = 0.05; }
     H.update(dt, tau); this.showHand += ((look.seen > 0 ? 1 : 0) - this.showHand) * damp(dt, 0.18);
     // lean the barrel towards the sight; with a live hand only a little, it should stay your own
-    const [sx, sy] = w.sight, J = H.joints, m = H.mirror, base = this.handBase, k = H.kick, cur = Math.atan2(J[8][1] - J[5][1], (J[8][0] - J[5][0]) * m), want = Math.atan2(sy - base[1], sx - base[0]); let d = want - cur; d = Math.atan2(Math.sin(d), Math.cos(d)); this.lean += (clamp(d * (look.points ? 0.45 : 0.9), -0.75, 0.75) - this.lean) * damp(dt, 0.07); void k;
+    const [sx, sy] = w.sight, J = H.joints, m = H.mirror, base = this.handBase, cur = Math.atan2(J[8][1] - J[5][1], (J[8][0] - J[5][0]) * m), want = Math.atan2(sy - base[1], sx - base[0]); let d = want - cur; d = Math.atan2(Math.sin(d), Math.cos(d)); this.lean += (clamp(d * (look.points ? 0.45 : 0.9), -0.75, 0.75) - this.lean) * damp(dt, 0.07);
   }
 
   render(w: World, c: Control, look: HandLook, out: THREE.WebGLRenderTarget | null = null) {
-    const B = this.box, P = this.puppets, A = this.air, T = this.top, t = this.now, C = this.crane, hw = B.half.w, hh = B.half.h;
+    const B = this.box, P = this.puppets, A = this.air, T = this.top, t = this.now, C = this.crane, hw = B.half.w;
     P.begin(); for (const f of w.foes) f.draw(P, w.time);
     // hand
-    const kick = this.hand.kick, swing = 0.10 * clamp(w.sight[0] / 8, -1, 1), hx = this.handBase[0] * hw / 8 + w.sight[0] * 0.10 + kick * 0.10, hy = this.handBase[1] - (1 - this.showHand) * 6.5 + w.sight[1] * 0.06 - kick * 0.12; void swing;
+    const kick = this.hand.kick, hx = this.handBase[0] * hw / 8 + w.sight[0] * 0.10 + kick * 0.10, hy = this.handBase[1] - (1 - this.showHand) * 6.5 + w.sight[1] * 0.06 - kick * 0.12;
     if (this.showHand > 0.02) { P.group(null); this.hand.draw(P, hx, hy, this.handScale, this.lean + kick * 0.10 * -Math.sign(this.hand.mirror), paint(this.handHue, 0xffd27a, 1.3 + this.tipFlash, 0.3), Math.min(1, w.beads / 12 + this.tipFlash)); this.tip = [...this.hand.tip]; }
-    P.flush(); C.root.visible = this.showCrane > 0.02; C.apply(0.88);
+    P.flush(); const away = smoothstep(0, 1, this.scout), lit = this.showCrane * (1 - Math.min(1, away * 2.2)); { const z = -52 * away * away, k = (9 - z) / 9; this.craneAt.set(lerp(C.pos.x, 0.5 + 0.5 * Math.sin(t * 0.7), away) * k, (lerp(C.pos.y, 2.0 + 0.2 * Math.sin(t * 1.1), away) + 1.1 * Math.sin(Math.PI * away)) * k, z); } C.root.visible = this.showCrane > 0.02; C.apply(0.88, this.craneAt);
 
-    this.back.begin(); if (this.showCrane > 0.02) this.back.put(Fx.Glow, C.pos.x, C.pos.y + 0.1, 0, 2.1, 1.7, 0, 0.05 * C.glow, 0.025 * C.glow, 0.008, 1, 0.62); this.back.flush();
+    this.back.begin(); if (lit > 0.02) this.back.put(Fx.Glow, C.pos.x, C.pos.y + 0.1, 0, 2.1, 1.7, 0, 0.05 * C.glow * lit, 0.025 * C.glow * lit, 0.008 * lit, 1, 0.62 * lit); if (away > 0.05) this.back.put(Fx.Glow, this.craneAt.x, this.craneAt.y, this.craneAt.z, 5, 5, 0, 1.1 * away, 0.62 * away, 0.24 * away); this.back.flush();
     A.begin();
     for (const b of w.bullets.list) {
       const far = Math.max(0, -b.z), s = b.r * 1.16 * (1 + 0.55 * Math.min(1, far / 45)), a = Math.min(1, b.t * 7) * (b.z > 1 ? Math.max(0, 1 - (b.z - 1) / 4) : 1); A.put(b.kind, b.x, b.y, b.z, s, s, b.rot, b.ink[0] * 1.15, b.ink[1] * 1.15, b.ink[2] * 1.15, a, b.t);
@@ -169,11 +171,11 @@ export class View {
     for (const v of w.waves) { const k = v.r / v.R, a = (1 - k) ** 0.8, r = v.r / 0.9; A.put(Fx.Ring, v.x, v.y, 0.05, r, r, 0, 2.6 * a, 1.6 * a, 0.7 * a, 1, 0.05 + 0.03 * k); A.put(Fx.Shield, v.x, v.y, 0, r * 0.96, r * 0.96, 0, 1.0 * a, 0.62 * a, 0.28 * a, 1); }
     if (w.guide) { const q = w.guide, p = 0.7 + 0.3 * Math.sin(t * 4), kk = q.k; A.put(Fx.Glow, q.x, q.y, 0, q.r * 1.5, q.r * 1.5, 0, 0.30 * p, 0.17 * p, 0.06 * p); A.put(Fx.Ring, q.x, q.y, 0, q.r, q.r, 0, 1.6 * p, 1.05 * p, 0.45 * p, 1, 0.05); A.put(Fx.Arc, q.x, q.y, 0, q.r * 1.25, q.r * 1.25, 0, 2, 1.4, 0.6, 1, kk); for (let i = 0; i < 5; i++) { const an = t * 0.8 + i / 5 * 6.283; A.put(Fx.Blossom, q.x + Math.cos(an) * q.r, q.y + Math.sin(an) * q.r, 0, 0.17, 0.17, an, 1.4, 0.8, 0.3); } }
     // lamp: flame, energy, lives
-    const x = C.pos.x, y = C.pos.y, g = C.glow, life = w.over ? 0.35 : 0.72 + 0.28 * w.lives / w.maxLives, F = w.crane.fold;
-    if (this.showCrane > 0.02) {
-    A.put(Fx.Glow, x, y, 0.1, 1.0 + 1.2 * F, 1.0 + 1.2 * F, 0, 0.34 * g, 0.17 * g, 0.06 * g); A.put(Fx.Flame, x, y + 0.05, 0.4, 0.15 * life, 0.20 * life, 0, 1.5 * g, 0.75 * g, 0.25 * g, 1, 3); A.put(Fx.Ring, x, y, 0.4, 0.17, 0.17, 0, 0.9, 0.75, 0.5, 1, 0.10);
-    const full = w.energy > 0.995, pulse = full ? 0.75 + 0.25 * Math.sin(t * 7) : 0.55; A.put(Fx.Arc, x, y, 0.4, 1.18 - 0.42 * F, 1.18 - 0.42 * F, 0, (full ? 2.0 : 1.3) * pulse, (full ? 1.5 : 0.85) * pulse, (full ? 0.7 : 0.36) * pulse, 1, w.energy); if (w.focusing) A.put(Fx.Arc, x, y, 0.4, 1.0, 1.0, 0, 0.7, 1.1, 1.4, 1, w.gathered);
-    for (let i = 0; i < w.lives; i++) { const a = -Math.PI / 2 + (i - (w.lives - 1) / 2) * 0.30, R = 1.42 - 0.42 * F; A.put(Fx.Flame, x + Math.cos(a) * R, y + Math.sin(a) * R, 0.35, 0.075, 0.105, 0, 1.3, 0.62, 0.2, 1, i * 3.1); } }
+    const x = C.pos.x, y = C.pos.y, g = C.glow * lit, life = w.over ? 0.35 : 0.72 + 0.28 * w.lives / w.maxLives, F = w.crane.fold;
+    if (lit > 0.02) {
+    A.put(Fx.Glow, x, y, 0.1, 1.0 + 1.2 * F, 1.0 + 1.2 * F, 0, 0.34 * g, 0.17 * g, 0.06 * g); A.put(Fx.Flame, x, y + 0.05, 0.4, 0.15 * life, 0.20 * life, 0, 1.5 * g, 0.75 * g, 0.25 * g, 1, 3); A.put(Fx.Ring, x, y, 0.4, 0.17, 0.17, 0, 0.9 * lit, 0.75 * lit, 0.5 * lit, 1, 0.10);
+    const full = w.energy > 0.995, pulse = (full ? 0.75 + 0.25 * Math.sin(t * 7) : 0.55) * lit; A.put(Fx.Arc, x, y, 0.4, 1.18 - 0.42 * F, 1.18 - 0.42 * F, 0, (full ? 2.0 : 1.3) * pulse, (full ? 1.5 : 0.85) * pulse, (full ? 0.7 : 0.36) * pulse, 1, w.energy); if (w.focusing) A.put(Fx.Arc, x, y, 0.4, 1.0, 1.0, 0, 0.7, 1.1, 1.4, 1, w.gathered);
+    for (let i = 0; i < w.lives; i++) { const a = -Math.PI / 2 + (i - (w.lives - 1) / 2) * 0.30, R = 1.42 - 0.42 * F; A.put(Fx.Flame, x + Math.cos(a) * R, y + Math.sin(a) * R, 0.35, 0.075, 0.105, 0, 1.3 * lit, 0.62 * lit, 0.2 * lit, 1, i * 3.1); } }
     A.flush();
 
     T.begin(); const [sx, sy] = w.sight, tx = this.tip[0], ty = this.tip[1];
@@ -186,8 +188,8 @@ export class View {
     const tr = w.blade.trail; for (let i = 1; i < tr.length; i++) { const k = i / tr.length, v = k * k * clamp(w.blade.speed / 10, 0.15, 1); L.put([tr[i - 1].x, tr[i - 1].y, 0], [tr[i].x, tr[i].y, 0], 0.34 * k, 0.34 * k, 0.9 * v, 1.7 * v, 2.1 * v, 2); } L.flush(); this.motes.flush();
 
     // four lamps: the crane, the fingertip, and the two freshest explosions
-    const G = this.glows, last = (i: number) => { const f = G[G.length - 1 - i]; if (!f) return undefined; const v = (1 - f.t / f.T) ** 1.5; return { x: f.x, y: f.y, z: f.z, r: f.c[0] * v, g: f.c[1] * v, b: f.c[2] * v, reach: f.reach }; }, lamp = this.showCrane * g * (1 + 0.6 * B.sheets.gloom);
-    const all = [{ x, y, z: 0.7, r: 1.5 * lamp, g: 0.78 * lamp, b: 0.3 * lamp, reach: 5 + 3 * B.sheets.gloom + 2 * F }, { x: tx, y: ty, z: 1, r: 1.5 * (0.15 + w.beads * 0.07 + this.tipFlash * 2.2) * this.showHand, g: 0.9 * (0.15 + w.beads * 0.07 + this.tipFlash * 2.2) * this.showHand, b: 0.45 * (0.15 + w.beads * 0.07 + this.tipFlash * 2.2) * this.showHand, reach: 4 + 9 * this.tipFlash * (0.3 + B.sheets.gloom) }]; const a0 = last(0), a1 = last(1); if (a0) all.push(a0); if (a1) all.push(a1); B.lights = all; void hh;
+    const G = this.glows, last = (i: number) => { const f = G[G.length - 1 - i]; if (!f) return undefined; const v = (1 - f.t / f.T) ** 1.5; return { x: f.x, y: f.y, z: f.z, r: f.c[0] * v, g: f.c[1] * v, b: f.c[2] * v, reach: f.reach }; }, lamp = g * (1 + 0.6 * B.sheets.gloom);
+    const all = [{ x, y, z: 0.7, r: 1.5 * lamp, g: 0.78 * lamp, b: 0.3 * lamp, reach: 5 + 3 * B.sheets.gloom + 2 * F }, { x: tx, y: ty, z: 1, r: 1.5 * (0.15 + w.beads * 0.07 + this.tipFlash * 2.2) * this.showHand, g: 0.9 * (0.15 + w.beads * 0.07 + this.tipFlash * 2.2) * this.showHand, b: 0.45 * (0.15 + w.beads * 0.07 + this.tipFlash * 2.2) * this.showHand, reach: 4 + 9 * this.tipFlash * (0.3 + B.sheets.gloom) }]; const a0 = last(0), a1 = last(1); if (a0) all.push(a0); if (a1) all.push(a1); B.lights = all;
     B.render(out);
   }
 }

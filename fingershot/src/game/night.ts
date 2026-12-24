@@ -22,10 +22,10 @@ export class Night {
   onSettings: (s: Settings, k: keyof Settings) => void = () => {};
 
   constructor(public view: View, public ui: UI, public sound: Sound, public tracker: Tracker, canvas: HTMLCanvasElement) {
-    const half = view.box.half; void half; const H = { get w() { return view.box.half.w; }, get h() { return view.box.half.h; } };
+    const H = { get w() { return view.box.half.w; }, get h() { return view.box.half.h; } };
     this.mouse = new MousePad(canvas, (x, y) => view.box.toPlane(x, y), H); this.hands = new HandsPad(tracker, H); this.pad = this.mouse; view.listen(this.w); this.w.on((h) => { sound.hear(h); this.hear(h); }); this.apply(); this.rope();
-    ui.onAim = () => sound.touch('aim'); ui.onShoot = (e) => { sound.unlock(); sound.touch('choose'); if (this.pad.kind === 'hands') { const r = e.getBoundingClientRect(), [x, y] = view.box.toPlane(r.left + r.width / 2, r.top + r.height / 2); void x; void y; view.nudge(); } };
-    ui.onStay = (v) => { if (v.startsWith('level')) { this.settings.level = Number(v.slice(5)); ui.level(this.settings.level); this.save(); } };
+    ui.onAim = () => sound.touch('aim'); ui.onShoot = () => { sound.unlock(); sound.touch('choose'); if (this.pad.kind === 'hands') view.nudge(); };
+    ui.onStay = (v) => { if (v.startsWith('level')) { this.settings.level = Number(v.slice(5)); ui.level(this.settings.level); this.save(); const w = this.w; w.lives = w.maxLives = DIFFICULTIES[this.settings.level].lives; w.tell({ type: 'life' }); } };
     window.addEventListener('keydown', (e: KeyboardEvent) => { if (e.code === 'Escape' || e.code === 'KeyP') { if (this.paused) this.resume?.('go'); else if (this.playing) void this.rest('key'); } });
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.playing && !this.paused) void this.rest('key'); });
   }
@@ -43,7 +43,7 @@ export class Night {
   /* ------------------------------------------------------------- frame */
   frame(real: number, draw = true) {
     const { w, view, ui, pad } = this; real *= this.hurry; this.mouse.update(real); if (pad !== this.mouse) pad.update(real); const c = pad.control; view.hand.mirror = pad.kind === 'hands' && this.hands.pilot.gunSide === 'Left' ? -1 : 1; view.handBase[0] = 5.6 * view.hand.mirror;
-    if (this.ghost.aim) { c.aim = this.ghost.aim; c.aimSeen = true; c.held = false; c.shots = []; } if (this.ghost.lamp) { const t = view.now * 0.5; c.lamp = [-4.6 + Math.sin(t) * 1.5, -1.3 + Math.sin(t * 1.7) * 0.7]; c.lampSeen = true; c.fist = c.push = c.blade = false; }
+    if (this.ghost.aim) { c.aim = this.ghost.aim; c.aimSeen = true; c.held = false; c.shots = []; } if (this.ghost.lamp) { const t = view.now * 0.5; c.lamp = [-5.05 + Math.sin(t) * 0.9, -0.85 + Math.sin(t * 1.7) * 0.4]; c.lampSeen = true; c.fist = c.push = c.blade = false; }
     const menus = ['title', 'lens', 'trouble', 'perks', 'pause', 'out', 'dawn', 'set', 'tutor'].some((s) => ui.isOn(s)); this.menuOpen = menus; document.body.classList.toggle('playing', !menus && !ui.isOn('load'));
     if (this.paused) { const k = 1 - Math.exp(-real / 0.03); this.pointer = [this.pointer[0] + (c.aim[0] - this.pointer[0]) * k, this.pointer[1] + (c.aim[1] - this.pointer[1]) * k]; w.sight = this.pointer; } else this.pointer = [...w.sight];
     if (menus && pad.kind === 'hands' && !this.zeroing) { const [x, y] = view.box.toCss(this.pointer[0], this.pointer[1]), over = ui.aim(c.aimSeen ? x : -1, y, real, this.settings.trigger === 'auto'); if (over) { if (c.shots.length) ui.shoot(); c.shots = []; c.held = false; } }
@@ -66,17 +66,16 @@ export class Night {
   private resume: ((v: string) => void) | null = null;
   async rest(why: 'away' | 'key') {
     if (this.paused) return; this.paused = true; this.pausedBy = why; this.back = 0; this.sound.pause(true); this.pad.settle(); this.ui.show('card', false); let v = '';
-    while (v !== 'go' && v !== 'home' && v !== 'zero') { const pick = this.ui.pause(this.pad.kind === 'hands', why); v = await Promise.race([pick, new Promise<string>((ok) => { this.resume = ok; })]); if (v === 'settings') { this.ui.show('pause', false); await this.openSettings(); } }
+    while (v !== 'go' && v !== 'home' && v !== 'zero') { const pick = this.ui.pause(this.pad.kind === 'hands', why); v = await Promise.race([pick, new Promise<string>((ok) => { this.resume = ok; })]); if (v === 'settings') { this.ui.show('pause', false); if (await this.openSettings() === 'zero' && this.pad.kind === 'hands') v = 'zero'; } }
     this.resume = null; this.ui.show('pause', false); this.pad.settle(); this.w.flow = 0.05; this.sound.pause(false); this.paused = false; if (v === 'home') this.home(); if (v === 'zero') { const was = this.w.crane.inv; this.w.crane.inv = 99; await this.zero(true).catch(() => {}); this.w.crane.inv = Math.max(was, 1.5); }
   }
   async openSettings() {
     let cameras: { id: string; name: string }[] = []; try { cameras = (await this.tracker.cameras()).filter((d) => d.deviceId).map((d, i) => ({ id: d.deviceId, name: d.label || `摄像头 ${i + 1}` })); } catch { /* none */ } const b = this.tracker.blocked;
-    const v = await this.ui.settings(this.settings, { cameras, hands: this.pad.kind === 'hands', proof: this.pad.kind === 'hands' ? `手势识别每秒 ${this.tracker.stats.fps.toFixed(0)} 次，每次 ${this.tracker.stats.ms.toFixed(0)} 毫秒，都在这台电脑里完成。识别库自带的统计回传已拦下 ${b.count} 次。` : '', change: (s, k) => { this.save(); this.apply(); this.onSettings(s, k); } }); if (v === 'zero') this.wantZero = true;
+    const v = await this.ui.settings(this.settings, { cameras, hands: this.pad.kind === 'hands', proof: this.pad.kind === 'hands' ? `手势识别每秒 ${this.tracker.stats.fps.toFixed(0)} 次，每次 ${this.tracker.stats.ms.toFixed(0)} 毫秒，都在这台电脑里完成。识别库自带的统计回传已拦下 ${b.count} 次。` : '', change: (s, k) => { this.save(); this.apply(); this.onSettings(s, k); } }); return v;
   }
-  private wantZero = false;
 
   /* ----------------------------------------------------------- evening */
-  async run() { for (;;) { try { await this.evening(); } catch (e) { if (!(e instanceof Cut)) throw e; } this.playing = false; this.paused = false; this.ui.setBoss(null); this.w.wipe(); } }
+  async run() { for (;;) { try { await this.evening(); } catch (e) { if (!(e instanceof Cut)) throw e; } this.playing = false; this.paused = false; this.ui.setBoss(null); this.view.scoutTo = 0; this.w.wipe(); } }
 
   private async evening() {
     let how = await this.title(); if (how === 'camera') { if (!(await this.lightUp())) how = 'mouse'; } if (how === 'mouse') this.pad = this.mouse;
@@ -115,13 +114,17 @@ export class Night {
       hands.onShot = (p) => { got = [...p]; }; await this.until(() => { const dt = this.hour - last; last = this.hour; t += dt; const G = P.tracks[P.gunSide], ready = G.seen && G.pose === 'gun'; still = ready && G.speed < 0.07 ? still + dt : Math.max(0, still - dt * 2); if ((this.settings.trigger === 'auto' && still > 0.75) || (t > 9 && still > 1.1)) { got = [...G.point] as [number, number]; dwelt++; } if (t > 6 && this.settings.trigger !== 'auto') ui.tutor(i, 5, '校枪', '拇指先抬高，再快快扣下去；扣不响，指着灯笼停一会儿也行'); return !!got || skip; }); hands.onShot = null;
       if (got) { P.calibration.add(got, spots[i]); view.hand.kick = 1.2; w.tell({ type: 'shot', from: 0, to: b.pos, aim: [x, y], beads: 1, auto: false, hit: null, depth: 26 }); b.take(); } else w.kill(b); await this.wait(0.3);
     }
-    if (P.calibration.samples.length >= 3) { const { error } = P.calibration.apply(P.gunReach); void error; if (dwelt >= 3 && this.settings.trigger === 'thumb') { this.settings.trigger = 'auto'; this.save(); this.apply(); ui.call('扳机换成抬手就连射，设置里可以改回来', 4); } else ui.call('准星归你了'); } else P.recentre();
+    if (P.calibration.samples.length >= 3) { const keep = { o: [...P.gunReach.origin] as [number, number], g: [...P.gunReach.gain] as [number, number] }, { error } = P.calibration.apply(P.gunReach);
+      // shots that point nowhere near the lanterns say nothing about the player's reach: keep the standard one, centred on the hand
+      if (error > 0.2) { const S = P.calibration.samples, m = (f: (q: (typeof S)[0]) => number) => S.reduce((a, q) => a + f(q), 0) / S.length; P.gunReach.set(keep.o, [1 / P.gunReach.width, -1 / P.gunReach.height]); P.gunReach.centre([m((q) => q.p[0]), m((q) => q.p[1])], [0.5, 0.45]); }
+      if (dwelt >= 3 && this.settings.trigger === 'thumb') { this.settings.trigger = 'auto'; this.save(); this.apply(); ui.call('扳机换成抬手就连射，设置里可以改回来', 4); } else ui.call('准星归你了'); } else P.recentre();
     this.zeroing = false; w.noFire = false; view.showSight = was || 1; ui.show('tutor', false); hands.settle(); await this.wait(again ? 0.2 : 0.9);
   }
 
   private async learn() {
     const { ui, w } = this, kind = this.pad.kind, done = store.get<string[]>('learned', []); if (done.includes(kind)) return; this.sound.scene('lesson'); w.safe = true; let skip = false; const hear = () => void ui.answer().then((v) => { if (v === 'skip') skip = true; else hear(); }); hear();
-    const list = LESSONS.filter((l) => (kind === 'mouse' || !(l.id === 'shoot' || l.id === 'lamp' && !w || l.id === 'charge' && this.settings.trigger === 'auto')) && !(l.id === 'shoot' && kind === 'hands')), step = (i: number, l: Lesson) => ui.tutor(i, list.length, l.head, l[kind]); const ok = (f: () => boolean, most = 60) => this.until(() => skip || f(), most);
+    // zeroing has already taught hands to shoot; without a hammer there is nothing to charge
+    const list = LESSONS.filter((l) => kind === 'mouse' || (l.id !== 'shoot' && !(l.id === 'charge' && this.settings.trigger === 'auto'))), step = (i: number, l: Lesson) => ui.tutor(i, list.length, l.head, l[kind]); const ok = (f: () => boolean, most = 60) => this.until(() => skip || f(), most);
     for (let i = 0; i < list.length && !skip; i++) {
       const l = list[i]; step(i, l); await this.wait(0.4);
       if (l.id === 'lamp') for (const [x, y] of [[-4.6, 0.9], [2.4, -2.2]]) { const g = (w.guide = { x, y, r: 0.95, k: 0 }); let last = this.hour; await ok(() => { const dt = this.hour - last; last = this.hour; g.k = clamp(g.k + (Math.hypot(w.crane.x - x, w.crane.y - y) < 1 ? dt / 0.55 : -dt), 0, 1); return g.k >= 1; }); w.guide = null; if (!skip) { w.tell({ type: 'gather' }); this.sound.touch('mark'); } await this.wait(0.25); }
@@ -141,8 +144,8 @@ export class Night {
     for (let n = this.from; n < 5; n++) {
       w.stage = n; if (view.stage !== n) { view.travel(n); await this.until(() => view.stage === n, 12); } ui.show('hud'); ui.window(this.pad.kind === 'hands'); ui.stage(n, STAGES[n]); ui.card(STAGES[n]); void this.wait(3.7).then(() => ui.show('card', false)).catch(() => {}); sound.scene('stage', n); sound.touch('card', n); await this.wait(2.4);
       const before = { ...w.stats }; w.run((this.straight ? GUARDIAN : PROGRAMME)[n](w)); for (;;) { await this.until(() => w.idle || w.over); if (!w.over) break; await this.dark(); } ui.setBoss(null); if (n === 4) break;
-      this.straight = false; sound.scene('rest', n); await this.wait(1.0); const S = w.stats, sh = Math.max(1, S.shots - before.shots); const own = w.perks, all = (Object.keys(BLESSINGS) as Perk[]).filter((k) => !own.has(k) && (k !== 'blade' || true)); const choice: Perk[] = []; while (choice.length < 3 && all.length) choice.push(all.splice(Math.floor(Math.random() * all.length), 1)[0]); if (w.lives <= 2 && !choice.includes('wick') && !own.has('wick')) choice[2] = 'wick';
-      view.prefetch(n + 1); const k = await this.on(ui.perks(STAGES[n], [['破', String(S.kills - before.kills)], ['擦光', String(S.grazes - before.grazes)], ['命中', `${Math.round(100 * (S.hits - before.hits) / sh)}%`], ['灯', `${w.lives}/${w.maxLives}`]], choice)); if (k === 'wick') { w.maxLives += 2; w.lives = w.maxLives; } else w.lives = Math.min(w.maxLives, w.lives + 1); w.perks.add(k); w.tell({ type: 'life' }); await this.wait(0.9);
+      this.straight = false; sound.scene('rest', n); await this.wait(1.0); const S = w.stats, sh = Math.max(1, S.shots - before.shots); const own = w.perks, all = (Object.keys(BLESSINGS) as Perk[]).filter((k) => !own.has(k)); const choice: Perk[] = []; while (choice.length < 3 && all.length) choice.push(all.splice(Math.floor(Math.random() * all.length), 1)[0]); if (w.lives <= 2 && !choice.includes('wick') && !own.has('wick')) choice[2] = 'wick';
+      view.prefetch(n + 1); view.scoutTo = 1; const k = await this.on(ui.perks(STAGES[n], [['破', String(S.kills - before.kills)], ['擦光', String(S.grazes - before.grazes)], ['命中', `${Math.round(100 * (S.hits - before.hits) / sh)}%`], ['灯', `${w.lives}/${w.maxLives}`]], choice)); if (k === 'wick') { w.maxLives += 2; w.lives = w.maxLives; } else w.lives = Math.min(w.maxLives, w.lives + 1); w.perks.add(k); view.scoutTo = 0; w.tell({ type: 'life' }); await this.wait(0.9);
     }
   }
   private async dark() { const { w, ui, sound } = this; sound.scene('out'); ui.setBoss(null); await this.wait(1.5); const v = await this.on(ui.out(w.score)); if (v === 'home') { this.keep(); this.home(); await this.wait(1); return; } this.relit++; w.relight(); sound.scene(w.boss ? 'boss' : 'stage', w.stage); if (w.boss) ui.setBoss((w.boss as any).title ?? '', (w.boss as any).sub ?? ''); this.pad.settle(); }

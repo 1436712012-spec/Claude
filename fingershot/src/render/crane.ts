@@ -59,8 +59,8 @@ export class Crane {
     const dx = this.look - this.pos.x; if (Math.abs(dx) > 0.9) this.side = -Math.sign(dx); this.yaw += (this.side * (0.52 + Math.min(0.34, Math.abs(dx) * 0.06)) - this.yaw) * (1 - Math.exp(-dt / 0.22));
     this.blink = Math.max(0, this.blink - dt * 5);
   }
-  apply(scale = 0.72) {
-    const E = new THREE.Euler(0.42 + this.pitch * 0.6, this.yaw - this.roll * 0.35, this.roll, 'ZYX'); this.mat.makeRotationFromEuler(E); this.mat.scale(new THREE.Vector3(scale, scale, scale)); this.mat.setPosition(this.pos); this.root.matrix.copy(this.mat); this.root.matrixWorldNeedsUpdate = true;
+  apply(scale = 0.72, at: THREE.Vector3 = this.pos) {
+    const E = new THREE.Euler(0.42 + this.pitch * 0.6, this.yaw - this.roll * 0.35, this.roll, 'ZYX'); this.mat.makeRotationFromEuler(E); this.mat.scale(new THREE.Vector3(scale, scale, scale)); this.mat.setPosition(at); this.root.matrix.copy(this.mat); this.root.matrixWorldNeedsUpdate = true;
     const u = this.material.uniforms; u.uFlap.value = this.flap; u.uFold.value = this.fold; u.uGlow.value = this.glow; u.uBlink.value = this.blink;
   }
   get speed() { return Math.hypot(this.vel.x, this.vel.y); }
