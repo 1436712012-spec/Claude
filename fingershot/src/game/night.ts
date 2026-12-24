@@ -57,7 +57,7 @@ export class Night {
       try { await tracker.openCamera(this.settings.camera || undefined); this.hands.settle(); this.hands.away = 0; return; } catch (e) { why = e instanceof CameraError ? e.problem : 'failed'; }
     }
   }
-  private toMouse() { this.wanted = false; this.tracker.closeCamera(); this.pad = this.mouse; this.mouse.settle(); if (this.atTitle) { this.view.showSight = 0; this.ghost.lamp = true; } }
+  private toMouse() { this.wanted = false; this.tracker.giveUp(); this.pad = this.mouse; this.mouse.settle(); if (this.atTitle) { this.view.showSight = 0; this.ghost.lamp = true; } }
   /** nobody has been here for a while */
   private doze() { if (this.paused) { this.tracker.closeCamera(); this.pausedBy = 'asleep'; this.resume?.('again'); } else { this.toMouse(); if (!this.playing && !this.atTitle) this.home(); } }
 
@@ -105,12 +105,12 @@ export class Night {
 
   private async evening() {
     let how = this.errand ? 'camera' : await this.title(); this.errand = false; if (how === 'camera') { if (!(await this.lightUp())) how = 'mouse'; } if (how === 'mouse') this.toMouse(); this.atTitle = false;
-    this.ui.only(); this.w.reset(DIFFICULTIES[this.settings.level]); this.relit = 0; this.view.hushAway(); this.view.showSight = 1; this.view.showCrane = 1; this.ghost = { aim: null, lamp: false };
+    this.ui.only(); this.w.reset(DIFFICULTIES[this.settings.level]); this.relit = 0; this.view.hushAway(); this.view.sheathed = false; this.view.showSight = 1; this.view.showCrane = 1; this.ghost = { aim: null, lamp: false };
     if (this.pad.kind === 'hands') await this.zero(); await this.learn(); await this.watches(); await this.dawn();
   }
 
   private async title(): Promise<string> {
-    const { view, ui, w, sound } = this; this.atTitle = true; if (!this.tracker.running) this.pad = this.mouse; ui.only(); w.reset(DIFFICULTIES[this.settings.level]); w.noFire = true; view.showSight = 0; view.showCrane = 1; this.ghost = { aim: [View.LETTERS[0], View.LETTER_Y], lamp: true }; if (view.stage !== 0) { view.travel(0); await this.until(() => !view.travelling, 8); } view.hush(); sound.scene('hush');
+    const { view, ui, w, sound } = this; this.atTitle = true; if (!this.tracker.running) this.pad = this.mouse; ui.only(); w.reset(DIFFICULTIES[this.settings.level]); w.noFire = true; view.sheathed = false; view.showSight = 0; view.showCrane = 1; this.ghost = { aim: [View.LETTERS[0], View.LETTER_Y], lamp: true }; if (view.stage !== 0) { view.travel(0); await this.until(() => !view.travelling, 8); } view.hush(); sound.scene('hush');
     // four shots open the four letters; whoever clicks, and whoever has a slow computer, gets them all at once
     let rush = false; const hurry = () => { rush = true; }, t0 = performance.now(), beat = (s: number) => this.until(() => rush || (!this.byHand && performance.now() - t0 > 7000), s); addEventListener('pointerdown', hurry); addEventListener('keydown', hurry);
     try { await beat(0.9); for (let i = 0; i < 4; i++) { this.ghost.aim = [View.LETTERS[i], View.LETTER_Y]; await beat(i ? 0.34 : 0.5); view.strike(i); sound.touch('letter', i); await beat(0.42); } } finally { removeEventListener('pointerdown', hurry); removeEventListener('keydown', hurry); } w.noFire = false; sound.scene('title');
@@ -125,16 +125,27 @@ export class Night {
   /** a test turns the clock by hand: real time means nothing then */
   byHand = false;
 
-  /** permission, model, and both hands in view */
+  /** permission, model, and both hands in view; false when the player would rather have the mouse */
   private async lightUp(): Promise<boolean> {
-    const { ui, tracker, hands } = this; this.atTitle = false; ui.only(); ui.lens(null); this.sound.scene('lens'); this.view.showSight = 0; const phase = { cam: 0, load: 0 }; tracker.onProgress = (v) => { phase.load = v; }; const tick = () => { const k = phase.load; ui.lensProgress(Math.min(0.99, k), !phase.cam ? '请在浏览器的提示里允许使用摄像头' : k < 0.5 ? '正在取来识别手势的模型' : '正在教灯认识你的手'); }; this.watchers.add(tick);
+    const { ui, tracker, hands, view } = this; this.atTitle = false; ui.only(); this.sound.scene('lens'); view.showSight = 0; view.showCrane = 0; view.sheathed = true;
+    let one = false, left = false, asked = this.hour, loaded = 0, seen = tracker.running; const gone = new Promise<'gone'>((ok) => void ui.answer('lens').then((v) => { if (v === 'one') one = true; else { left = true; ok('gone'); } }));
+    const mouse = () => { this.watchers.delete(tick); errand.end(); this.toMouse(); view.showCrane = 1; view.sheathed = false; ui.show('lens', false); return false; };
+    // some browsers hide the question behind a small icon, and then it looks as if nothing happened
+    const tick = () => { ui.lensProgress(Math.min(0.99, loaded), !seen ? '请在浏览器的提示里允许使用摄像头' : loaded < 0.5 ? '正在取来识别手势的模型' : '正在教灯认识你的手'); if (!seen && this.hour - asked > 7) ui.lensTip('没看到提示？点一下地址栏里的小图标，把摄像头改成“允许”'); };
+    tracker.onProgress = (v) => { loaded = v; }; ui.lens(tracker.running ? tracker.video : null); this.watchers.add(tick);
     for (;;) {
-      try { const load = tracker.load('auto'); load.catch(() => {}); if (!tracker.running) { errand.begin(); await this.on(tracker.openCamera(this.settings.camera || undefined)); errand.end(); } this.wanted = true; phase.cam = 1; ui.lens(tracker.video); await this.on(load); break; }
-      catch (e) { if (e instanceof Cut) throw e; const p = e instanceof CameraError ? e.problem : 'failed'; if (!(e instanceof CameraError)) console.error(e); const v = await this.on(ui.trouble(p, p === 'failed' ? String((e as Error).message).slice(0, 160) : hosted && p === 'denied' ? '刚刚点过允许的话，页面会自己刷新一次，再点一下就能接着走。手机上的 Claude 应用用不了摄像头。' : '')); errand.end(); if (v === 'mouse') { this.watchers.delete(tick); this.toMouse(); ui.show('lens', false); return false; } phase.cam = 0; ui.lens(null); }
+      try {
+        const load = tracker.load('auto'); load.catch(() => {});
+        if (!tracker.running) { errand.begin(); const opened = tracker.openCamera(this.settings.camera || undefined); opened.catch(() => {}); await this.on(Promise.race([opened, gone])); errand.end(); }
+        if (left) return mouse(); this.wanted = seen = true; ui.lens(tracker.video); await this.on(Promise.race([load, gone])); if (left) return mouse(); break;
+      } catch (e) {
+        if (e instanceof Cut) { this.watchers.delete(tick); throw e; } const p = e instanceof CameraError ? e.problem : 'failed'; if (!(e instanceof CameraError)) console.error(e);
+        const v = await this.on(ui.trouble(p, p === 'failed' ? String((e as Error).message).slice(0, 160) : hosted && p === 'denied' ? '刚刚点过允许的话，页面会自己刷新一次，再点一下就能接着走。手机上的 Claude 应用用不了摄像头。' : '')); if (v === 'mouse' || left) return mouse(); seen = false; asked = this.hour; ui.lens(null);
+      }
     }
-    this.watchers.delete(tick); ui.lensProgress(1, ''); this.pad = hands; let hold = 0, single = 0, one = false, left = false, last = this.hour; const pick = ui.answer('lens'); void pick.then((v) => { if (v === 'one') one = true; else if (v === 'mouse') left = true; }); ui.lensChoices(['改用鼠标', 'mouse']); let offered = false; if (this.settings.side === 'auto') hands.pilot.gunSide = 'Right';
+    this.watchers.delete(tick); ui.lensProgress(1, ''); this.pad = hands; let hold = 0, single = 0, offered = false, last = this.hour; if (this.settings.side === 'auto') hands.pilot.gunSide = 'Right';
     await this.until(() => { const dt = this.hour - last; last = this.hour; const P = hands.pilot; if (this.settings.side === 'auto') P.autoRole(dt); const g = P.gun.seen && P.gun.pose === 'gun', l = P.lamp.seen && P.lamp.pose === 'palm'; hold = clamp(hold + (g && l ? dt / 0.9 : -dt * 1.5), 0, 1); single = g && !P.lamp.seen ? single + dt : Math.max(0, single - dt); if (single > 3.5 && !offered) { offered = true; ui.lensChoices(['只用一只手', 'one'], ['改用鼠标', 'mouse']); } ui.lensUpdate(P, tracker.stats.light, hold); return hold >= 1 || one || left; });
-    if (left) { this.toMouse(); ui.show('lens', false); return false; } this.sound.touch('mark'); hands.pilot.recentre(); await this.wait(0.35); ui.show('lens', false); store.set('camera', true); return true;
+    if (left) return mouse(); this.sound.touch('mark'); hands.pilot.recentre(); await this.wait(0.35); view.showCrane = 1; view.sheathed = false; ui.show('lens', false); store.set('camera', true); return true;
   }
 
   /** five lanterns teach the game this player's reach */
@@ -183,7 +194,7 @@ export class Night {
   private async dark() { const { w, ui, sound } = this; sound.scene('out'); ui.setBoss(null); await this.wait(1.5); const v = await this.on(ui.out(w.score)); if (v === 'home') { this.keep(); this.home(); await this.wait(1); return; } this.relit++; w.relight(); sound.scene(w.boss ? 'boss' : 'stage', w.stage); if (w.boss) ui.setBoss((w.boss as any).title ?? '', (w.boss as any).sub ?? ''); this.pad.settle(); }
   private keep() { store.set('best', Math.max(store.get('best', 0), this.w.score)); }
   private async dawn() {
-    const { ui, w, view, sound } = this; this.keep(); this.playing = false; sound.scene('dawn'); ui.show('hud', false); view.showSight = 0; await this.wait(2.5); const map = starMap(w, this.relit);
+    const { ui, w, view, sound } = this; this.keep(); this.playing = false; sound.scene('dawn'); ui.show('hud', false); view.showSight = 0; view.sheathed = true; await this.wait(2.5); const map = starMap(w, this.relit);
     for (;;) { const v = await this.on(ui.dawn(map)); if (v === 'save') { const b = await new Promise<Blob | null>((ok) => map.toBlob(ok, 'image/png')); ui.dawnNote(b && await save(b, `弹指破夜-${w.stars.length}星.png`) ? '收好了，这是你一个人的星空' : '这里存不了文件，截一张图留着吧'); } else break; } ui.show('dawn', false);
   }
 }

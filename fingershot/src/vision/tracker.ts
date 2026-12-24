@@ -19,7 +19,7 @@ export class Tracker {
   onLost: () => void = () => {};
   headTracking = true;
   private worker: Worker | null = null;
-  private stream: MediaStream | null = null;
+  private stream: MediaStream | null = null; private ticket = 0;
   private busy = false; private sent = 0;
   /** the camera opens while the model is still loading: frames only count once somebody can read them */
   private ready = false;
@@ -56,21 +56,24 @@ export class Tracker {
 
   async openCamera(deviceId?: string) {
     if (!navigator.mediaDevices?.getUserMedia) throw new CameraError('insecure', 'camera API unavailable');
-    this.closeCamera();
+    this.closeCamera(); const mine = ++this.ticket, keep = (s: MediaStream) => { if (mine === this.ticket) return s; s.getTracks().forEach((t) => t.stop()); throw new CameraError('failed', 'nobody is waiting for the camera any more'); };
     const video: MediaTrackConstraints = { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 60, min: 15 } };
     if (deviceId) video.deviceId = { exact: deviceId }; else video.facingMode = 'user';
-    try { this.stream = await navigator.mediaDevices.getUserMedia({ video, audio: false }); }
+    try { this.stream = keep(await navigator.mediaDevices.getUserMedia({ video, audio: false })); }
     catch (e) {
+      if (e instanceof CameraError) throw e;
       const n = (e as DOMException).name;
-      if (n === 'OverconstrainedError') this.stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      if (n === 'OverconstrainedError') this.stream = keep(await navigator.mediaDevices.getUserMedia({ video: true }));
       else throw new CameraError(n === 'NotAllowedError' || n === 'SecurityError' ? 'denied' : n === 'NotFoundError' ? 'missing' : n === 'NotReadableError' || n === 'AbortError' ? 'busy' : 'failed', (e as Error).message);
     }
     const S = this.stream; for (const t of S.getVideoTracks()) t.addEventListener('ended', () => { if (this.stream === S) { this.closeCamera(); this.onLost(); } });
     this.video.srcObject = S;
-    await this.video.play();
+    await this.video.play(); if (this.stream !== S) throw new CameraError('failed', 'closed while it was opening');
     this.running = true;
     this.pump();
   }
+  /** the player changed their mind: a permission that is granted later opens nothing */
+  giveUp() { this.ticket++; this.closeCamera(); }
   closeCamera() { this.running = false; this.stream?.getTracks().forEach((t) => t.stop()); this.stream = null; this.video.srcObject = null; this.busy = false; }
   async cameras() { return (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput'); }
   get deviceId() { return this.stream?.getVideoTracks()[0]?.getSettings().deviceId; }

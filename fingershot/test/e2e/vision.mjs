@@ -27,7 +27,8 @@ T.onResult = (r) => { log.n++; if (r.hands.length === 2) log.both++; if (r.face)
 `;
 const app = await bundle(undefined, { entryPoints: undefined, stdin: { contents: page, resolveDir: ROOT, loader: 'ts' } });
 const worker = Buffer.from(await bundle(path.join(ROOT, 'src/vision/worker.ts'), { sourcemap: false, banner: { js: 'const _si = self.setInterval; self.setInterval = (f, t, ...a) => _si(f, t === 60000 ? 1500 : t, ...a);' } })).toString();
-const unguarded = worker.replace('self.fetch = ', 'self.neverUsed = '); assert.notEqual(worker, unguarded);
+// the control only loses the refusal: the same function also hands the recogniser over in memory, and that has to go on working
+const unguarded = worker.replace(/return Promise\.reject\(new TypeError\(["']blocked[^)]*\)\)/, 'return realFetch(input, init)'); assert.notEqual(worker, unguarded);
 const delegate = process.argv[2] ?? 'CPU', seconds = Number(process.argv[3] ?? 12);
 
 async function run(js, secs) {

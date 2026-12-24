@@ -33,7 +33,7 @@ export class View {
   now = 0; stage = -1; ready = false; ppu = PPU.low;
   /** conveyor speed in sheets per second */
   cruise = 0.55; private rush = 0;
-  handBase: [number, number] = [5.6, -2.5]; handHue = 0xb4632a; handScale = 25; showHand = 1; showSight = 1; showCrane = 1; /** the finger is over a panel: no second crosshair underneath */ pointing = false;
+  handBase: [number, number] = [5.6, -2.5]; handHue = 0xb4632a; handScale = 25; showHand = 1; showSight = 1; showCrane = 1; private crane1 = 1; /** the finger is over a panel: no second crosshair underneath */ pointing = false; /** the night is over: the paper gun goes down */ sheathed = false;
   /** 1 = the crane has flown ahead to look at the way (while the player reads) */
   scoutTo = 0; private scout = 0; private craneAt = new THREE.Vector3();
   /** where the light leaves the fingertip */
@@ -147,7 +147,7 @@ export class View {
   private pose(dt: number, w: World, c: Control, look: HandLook) {
     const H = this.hand; let tau = 0.03;
     if (look.points) H.set(look.points); else { const p = look.pose === 'sword' ? 'sword' : look.pose === 'palm' ? 'palm' : look.pose === 'fist' ? 'fist' : 'gun'; if (p === 'gun') H.shape(SHAPES.fire, SHAPES.gun, clamp(c.hammer, 0, 1)); else H.shape(SHAPES[p], SHAPES[p], 0); tau = 0.05; }
-    H.update(dt, tau); this.showHand += ((look.seen > 0 ? 1 : 0) - this.showHand) * damp(dt, 0.18);
+    H.update(dt, tau); this.crane1 += (this.showCrane - this.crane1) * damp(dt, 0.22); this.showHand += ((look.seen > 0 && !this.sheathed ? 1 : 0) - this.showHand) * damp(dt, 0.18);
     // lean the barrel towards the sight; with a live hand only a little, it should stay your own
     const [sx, sy] = w.sight, J = H.joints, m = H.mirror, base = this.handBase, cur = Math.atan2(J[8][1] - J[5][1], (J[8][0] - J[5][0]) * m), want = Math.atan2(sy - base[1], sx - base[0]); let d = want - cur; d = Math.atan2(Math.sin(d), Math.cos(d)); this.lean += (clamp(d * (look.points ? 0.45 : 0.9), -0.75, 0.75) - this.lean) * damp(dt, 0.07);
   }
@@ -158,7 +158,7 @@ export class View {
     // hand
     const kick = this.hand.kick, hx = this.handBase[0] * hw / 8 + w.sight[0] * 0.10 + kick * 0.10, hy = this.handBase[1] - (1 - this.showHand) * 6.5 + w.sight[1] * 0.06 - kick * 0.12;
     if (this.showHand > 0.02) { P.group(null); this.hand.draw(P, hx, hy, this.handScale, this.lean + kick * 0.10 * -Math.sign(this.hand.mirror), paint(this.handHue, 0xffd27a, 1.3 + this.tipFlash, 0.3), Math.min(1, w.beads / 12 + this.tipFlash)); this.tip = [...this.hand.tip]; }
-    P.flush(); const away = smoothstep(0, 1, this.scout), lit = this.showCrane * (1 - Math.min(1, away * 2.2)); { const z = -52 * away * away, k = (9 - z) / 9; this.craneAt.set(lerp(C.pos.x, 0.5 + 0.5 * Math.sin(t * 0.7), away) * k, (lerp(C.pos.y, 2.0 + 0.2 * Math.sin(t * 1.1), away) + 1.1 * Math.sin(Math.PI * away)) * k, z); } C.root.visible = this.showCrane > 0.02; C.apply(0.88, this.craneAt);
+    P.flush(); const away = smoothstep(0, 1, this.scout), lit = this.crane1 * (1 - Math.min(1, away * 2.2)); { const z = -52 * away * away, k = (9 - z) / 9; this.craneAt.set(lerp(C.pos.x, 0.5 + 0.5 * Math.sin(t * 0.7), away) * k, (lerp(C.pos.y, 2.0 + 0.2 * Math.sin(t * 1.1), away) + 1.1 * Math.sin(Math.PI * away)) * k, z); } C.root.visible = this.crane1 > 0.02; C.apply(0.88 * this.crane1, this.craneAt);
 
     this.back.begin(); if (lit > 0.02) this.back.put(Fx.Glow, C.pos.x, C.pos.y + 0.1, 0, 2.1, 1.7, 0, 0.05 * C.glow * lit, 0.025 * C.glow * lit, 0.008 * lit, 1, 0.62 * lit); if (away > 0.05) this.back.put(Fx.Glow, this.craneAt.x, this.craneAt.y, this.craneAt.z, 5, 5, 0, 1.1 * away, 0.62 * away, 0.24 * away); this.back.flush();
     A.begin();

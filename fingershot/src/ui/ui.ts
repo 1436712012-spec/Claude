@@ -98,8 +98,9 @@ export class UI {
   /* ------------------------------------------------------------ camera */
   lens(video: HTMLVideoElement | null) {
     this.lensMoon.querySelector('video')?.remove(); if (video) this.lensMoon.prepend(video); const role = (e: HTMLElement, icon: string, a: string, b: string) => e.replaceChildren(svg(icon), h('h3', 'brush', a), h('p', '', b)); role(this.roleL, MARKS.palm, '左手掌灯', '五指张开'); role(this.roleR, MARKS.gun, '右手弹指', '比一把枪，枪口斜着抬高');
-    this.lensBelow.replaceChildren(); this.lensSay.textContent = '让灯看见你的手'; this.lensHint.textContent = ''; this.lensWait.classList.remove('off'); this.show('lens');
+    this.lensChoices(['改用鼠标', 'mouse']); this.lensSay.textContent = '让灯看见你的手'; this.lensHint.textContent = ''; this.lensWait.classList.remove('off'); this.show('lens');
   }
+  lensTip(t: string) { this.lensHint.textContent = t; }
   lensProgress(k: number, text: string) { this.lensBar.style.setProperty('--k', String(k)); this.lensWaitP.textContent = text; this.lensWait.classList.toggle('off', k >= 1); }
   lensChoices(...c: [string, string][]) { this.lensBelow.replaceChildren(...c.map(([t, v]) => strip(t, v, 'small quiet'))); }
   lensUpdate(p: HandPilot, light: number, hold: number) {
@@ -149,7 +150,7 @@ export class UI {
     const P = this.sec.perks; P.classList.remove('over'); P.replaceChildren(h('div', 'done', h('div', 'brush', `${c.name}已破`), p), hang, h('div', 'ask', '射下一张窗花，带它上路')); this.show('perks'); return this.answer('perks').then((v) => { P.classList.add('over'); setTimeout(() => this.show('perks', false), 850); return v as Perk; });
   }
   pause(hands: boolean, why: 'away' | 'key' | 'asleep'): Promise<string> { this.sec.pause.replaceChildren(h('div', 'brush', '歇一歇'), h('p', '', { away: '把手举回镜头前，灯会自己亮起来', key: '夜还长，不着急', asleep: '好一会儿没见到你，摄像头先关上了；点“继续”再打开' }[why]), h('div', 'row', strip('继续', 'go'), hands ? strip('重新校枪', 'zero', 'quiet') : '', strip('设置', 'settings', 'quiet'), strip('回到开头', 'home', 'quiet'))); this.show('pause'); return this.answer('pause'); }
-  out(score: number): Promise<string> { this.sec.out.replaceChildren(h('div', 'brush', '灯灭了'), h('p', '', `夜还没破。这一夜到现在：${score.toLocaleString()}`), h('div', 'row', strip('再点一次', 'relight'), strip('回到开头', 'home', 'quiet'))); this.show('out'); return this.answer('out').then((v) => { this.show('out', false); return v; }); }
+  out(score: number): Promise<string> { this.sec.out.replaceChildren(h('div', 'brush', '灯灭了'), h('p', '', `夜还没破。这一夜到现在：${score.toLocaleString()}${score ? '，重新点灯留六成' : ''}`), h('div', 'row', strip('再点一次', 'relight'), strip('回到开头', 'home', 'quiet'))); this.show('out'); return this.answer('out').then((v) => { this.show('out', false); return v; }); }
   private dawnSay = h('div', 'say'); dawnNote(t: string) { this.dawnSay.textContent = t; }
   dawn(map: HTMLCanvasElement): Promise<string> { this.sec.dawn.replaceChildren(map, h('div', 'row', strip('存下这片星空', 'save'), strip('再守一夜', 'home', 'quiet')), this.dawnSay); this.show('dawn'); return this.answer('dawn'); }
 

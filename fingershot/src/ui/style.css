@@ -3,7 +3,7 @@
 html, body { height: 100%; overflow: hidden; background: #05060f; color: var(--warm); font-family: WenKai, "Kaiti SC", "KaiTi", "STKaiti", "Noto Serif SC", serif; -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; touch-action: none; overscroll-behavior: none; }
 canvas#stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 body.playing canvas#stage { cursor: none; }
-#ui { position: fixed; inset: 0; pointer-events: none; font-size: calc(var(--u) * 1.5); line-height: 1.5; text-shadow: 0 0 .7em rgba(6, 5, 18, .95), 0 0 .2em rgba(6, 5, 18, .8); }
+#ui { position: fixed; inset: 0; pointer-events: none; font-size: max(calc(var(--u) * 1.5), 10.5px); line-height: 1.5; text-shadow: 0 0 .7em rgba(6, 5, 18, .95), 0 0 .2em rgba(6, 5, 18, .8); }
 #ui > section { position: absolute; inset: 0; opacity: 0; visibility: hidden; transition: opacity .55s ease, visibility 0s .55s; }
 #ui > section.on { opacity: 1; visibility: visible; transition: opacity .7s ease; }
 #ui section.on [data-shoot], #ui section.on .live { pointer-events: auto; }
@@ -56,7 +56,7 @@ a { color: var(--warm); }
 #title .second { margin-top: 1.05em; }
 #title .note { margin-top: 1.35em; font-size: .84em; color: var(--soft); letter-spacing: .06em; }
 #title .levels { position: absolute; left: calc(var(--u) * 3.2); bottom: calc(var(--u) * 3); display: flex; gap: 1.1em; text-align: center; font-size: .92em; }
-#title .levels button { width: 4.6em; opacity: .62; transition: opacity .2s; }
+#title .levels button { width: 4em; opacity: .62; transition: opacity .2s; }
 #title .levels button i { display: block; width: 1.7em; height: 1.7em; margin: 0 auto .25em; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255, 220, 166, .75); background: linear-gradient(100deg, #ffe2ad var(--full), transparent calc(var(--full) + 8%)); }
 #title .levels button small { display: block; font-size: .74em; color: var(--soft); white-space: nowrap; margin: 0 -1.6em; opacity: 0; transition: opacity .2s; }
 #title .levels button.on { opacity: 1; } #title .levels button.on i { filter: drop-shadow(0 0 .7em #ffc768); } #title .levels button.on small, #title .levels button:hover small { opacity: 1; }
@@ -121,6 +121,7 @@ a { color: var(--warm); }
 #perks .bless { position: relative; width: calc(var(--u) * 14.6); text-align: center; transform-origin: 50% calc(var(--u) * -18); animation: sway 5.4s ease-in-out infinite; } #perks .bless:nth-child(2) { animation-delay: -1.9s; animation-duration: 6.1s; } #perks .bless:nth-child(3) { animation-delay: -3.4s; animation-duration: 4.8s; }
 @keyframes sway { 0%, 100% { transform: rotate(-1.5deg); } 50% { transform: rotate(1.5deg); } }
 #perks .bless::before { content: ""; position: absolute; left: 50%; bottom: 100%; height: calc(var(--u) * 26); width: 1px; background: linear-gradient(transparent, rgba(255, 214, 150, .75)); }
+#perks .bless:nth-child(2)::before { height: calc(var(--u) * 6); } /* its thread would run through the words above */
 #perks .bless svg { width: 100%; display: block; fill: #d2402b; filter: drop-shadow(0 .3em .5em rgba(4, 2, 12, .7)); transition: fill .2s, filter .2s; } #perks .bless .disc { fill: rgba(16, 8, 22, .55); } #perks .bless h3 { font-weight: 400; font-size: 2.05em; line-height: 1.25; margin-top: .3em; } #perks .bless p { font-size: .96em; line-height: 1.4; color: #eddcbd; text-wrap: balance; }
 #perks .bless.aimed svg, #perks .bless:hover svg { fill: #ffb24d; filter: drop-shadow(0 0 1.2em #ff8a1e) drop-shadow(0 0 .2em #fff0c0); }
 #perks .bless.shot svg { fill: #fff3d0; animation: burn .8s ease-in both; } @keyframes burn { 0% { filter: brightness(2.6) drop-shadow(0 0 1.6em #ffbf60); } 100% { filter: brightness(1.2) drop-shadow(0 0 3em #ff9a30); transform: scale(1.12); } }
@@ -141,6 +142,13 @@ a { color: var(--warm); }
 /* the map of holes */
 #dawn { display: grid; place-content: center; justify-items: center; background: linear-gradient(rgba(255, 236, 200, .10), rgba(70, 30, 30, .25)); } #dawn canvas { width: min(calc(var(--u) * 66), 92vw); aspect-ratio: 16/9; box-shadow: 0 0 0 calc(var(--u) * .5) #f6e7c8, 0 calc(var(--u) * 1.4) calc(var(--u) * 5) rgba(40, 12, 10, .55); animation: develop 2.4s ease-out both; } @keyframes develop { 0% { opacity: 0; transform: translateY(2em) rotate(-1.2deg); filter: brightness(2.4); } 100% { opacity: 1; transform: none; filter: none; } }
 @media (prefers-reduced-motion: reduce) { #perks .bless { animation: none; } }
+/* a tall window, as beside a conversation: larger letters, and what stood side by side goes below each other */
+@media (max-aspect-ratio: 1/1) {
+  :root { --u: min(1.36vw, 1.5vh); }
+  #title .levels { position: static; margin-top: 2.6em; }
+  #lens .frame { width: 92vw; grid-template-columns: 1fr 1fr; row-gap: calc(var(--u) * 4); } #lens .moon { grid-area: 1 / 1 / 2 / 3; justify-self: center; width: calc(var(--u) * 60); height: calc(var(--u) * 45); } #lens .say { top: 9vh; } #lens .hint { bottom: 15vh; } #lens .below { bottom: 9vh; }
+  #hud .boss { top: calc(var(--u) * 7); } #perks .done { margin-top: 9vh; }
+}
 
 #set details { margin-top: .8em; font-size: .8em; text-align: left; } #set summary { cursor: pointer; opacity: .8; } #set pre { max-height: 34vh; overflow: auto; white-space: pre-wrap; font: 12px/1.5 ui-monospace, Consolas, monospace; margin-top: .6em; padding: .8em; background: rgba(60, 40, 20, .08); user-select: text; -webkit-user-select: text; touch-action: pan-y; content-visibility: auto; }
 #dawn .say { min-height: 1.6em; margin-top: .4em; color: var(--warm); }
