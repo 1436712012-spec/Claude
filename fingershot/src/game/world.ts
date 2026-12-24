@@ -4,6 +4,8 @@ import type { Foe } from './foes';
 import type { Shade } from './shades';
 
 export const CAM = 9;
+/** the curtain of the night hangs here: whatever flies that far leaves a hole in it */
+const SKY = CAM - 150;
 export type P3 = [number, number, number];
 /** a script is a generator: `yield 0.5` waits half a second of game time, `yield` waits one step */
 export type Co = Generator<number | void, void, void>;
@@ -27,6 +29,7 @@ export interface Control {
 }
 export interface Target { foe: Foe; x: number; y: number; z: number; r: number; mult: number; part: number; }
 export interface Wave { x: number; y: number; r: number; R: number; power: number; hit: Set<Foe>; kind: 'burst' | 'window'; }
+/** a hole in the sky; x and y as seen from the middle of the stage */
 export interface Star { x: number; y: number; size: number; stage: number; }
 
 export type Happening =
@@ -41,7 +44,7 @@ export type Happening =
   | { type: 'hurt'; at: P3; left: number }
   | { type: 'gather' } | { type: 'burst'; at: P3; power: number } | { type: 'window' } | { type: 'full' } | { type: 'bead'; n: number } | { type: 'cut'; at: P3; ink: Ink } | { type: 'dry' }
   | { type: 'fire'; at: P3; heavy: boolean } | { type: 'warn'; text: string } | { type: 'boss'; name: string; sub: string; foe: Foe } | { type: 'bossdown'; foe: Foe } | { type: 'phase'; foe: Foe }
-  | { type: 'roar'; power: number } | { type: 'out' } | { type: 'chain'; n: number } | { type: 'clear' } | { type: 'crackle'; at: P3 } | { type: 'star'; x: number; y: number; size: number } | { type: 'life' }
+  | { type: 'roar'; power: number } | { type: 'out' } | { type: 'chain'; n: number } | { type: 'clear' } | { type: 'crackle'; at: P3 } | { type: 'star'; x: number; y: number; size: number } /* one from an earlier watch comes back */ | { type: 'life' }
   /** the last watch: a shot opened a shadow (k = how much of it), a shadow is full of light, a guardian goes home */
   | { type: 'carve'; at: P3; k: number; power: number } | { type: 'lit'; at: P3; foe: Foe } | { type: 'home'; n: number };
 
@@ -171,7 +174,7 @@ export class World {
     if (struck.length || n) this.stats.hits++;
     const depth = stop > -1e8 ? CAM - stop : 1e9, to: P3 = last && stop > -1e8 ? [last.x, last.y, last.z] : [this.eye.x + (x - this.eye.x) * 11, this.eye.y + (y - this.eye.y) * 11, -90];
     if (depth > 1e8 && this.shade && !twin) this.carve(x, y, auto ? 1 : 2 + beads * 1.5, n > 0);
-    if (depth > 1e8) this.stars.push({ x, y, size: auto ? 0.6 : 1 + beads * 0.22, stage: this.stage });
+    if (depth > 1e8) { const [hx, hy] = this.onPlane(x, y, SKY); this.stars.push({ x: hx, y: hy, size: auto ? 0.6 : 1 + beads * 0.22, stage: this.stage }); }
     this.tell({ type: 'shot', from: 0, to, aim: [x, y], beads, auto, hit: last, depth, twin });
     if (this.perks.has('twin') && !twin) { let other: Target | null = null, bd = 3.4; for (const t of this.targets) { if (t.foe.dying || struck.includes(t) || (first && t.foe === first.foe && !t.foe.boss)) continue; const [px, py] = this.flat(t), d = Math.hypot(px - x, py - y); if (d < bd) { bd = d; other = t; } } if (other) { const [px, py] = this.flat(other); this.stats.shots--; this.fire(px, py, 0, true, true); } }
   }

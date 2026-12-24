@@ -12,6 +12,8 @@ const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const svg = (s: string) => { const t = document.createElement('template'); t.innerHTML = s; return t.content.firstChild as SVGElement; };
 const strip = (label: string, value: string, cls = '') => { const b = h('button', `strip ${cls}`, h('span', '', label)); b.type = 'button'; b.dataset.shoot = value; return b; };
 
+/** the tally sticks of the night watch: one is lit for every watch that is over */
+const tally = (n: number) => h('span', 'watches', ...Array.from({ length: 5 }, (_, i) => h('i', i < n ? 'done' : i === n ? 'now' : '')));
 export const BLESSINGS: Record<Perk, { name: string; line: string }> = {
   twin: { name: '并蒂', line: '每一枪，再开一朵打向旁边的敌人' }, pierce: { name: '穿云', line: '子弹能多穿过一层' }, rapid: { name: '连珠', line: '扣住不放时，连射更快' },
   quick: { name: '满月', line: '指尖的光珠攒得更快' }, wick: { name: '长明', line: '添两盏灯，把灯点满' }, graze: { name: '惜光', line: '擦过弹幕，能多收一些光' },
@@ -87,12 +89,17 @@ export class UI {
   knock(say = '点一下，把灯点亮'): Promise<void> { const s = this.sec.load; this.loadSay.replaceChildren(say, h('small', '', '这一夜有音乐')); this.loadCut.before(svg(CRANE)); s.classList.add('ask'); return new Promise((ok) => { const go = () => { removeEventListener('click', go); removeEventListener('keydown', go); s.classList.add('lit'); ok(); }; addEventListener('click', go); addEventListener('keydown', go); }); }
   loading(k: number) { this.loadCut.style.setProperty('--k', String(k)); }
 
-  title(o: { best: number; level: number; levels: { name: string; line: string }[]; camera: boolean; bare: boolean }): Promise<string> {
+  /** way: a night that was left half way */
+  title(o: { way: { watch: number; name: string; onward: boolean } | null; best: number; level: number; levels: { name: string; line: string }[]; camera: boolean; bare: boolean }): Promise<string> {
     const T = this.sec.title; T.replaceChildren(); const lv = h('div', 'levels'); o.levels.forEach((l, i) => { const b = h('button', i === o.level ? 'on' : '', Object.assign(h('i'), { style: `--full:${[100, 50, 6][i]}%` }), l.name, h('small', '', l.line)); b.dataset.shoot = `level${i}`; b.dataset.stay = ''; lv.append(b); });
     const go = strip(o.bare ? '再守一夜' : o.camera ? '点亮摄像头' : '开始', o.camera ? 'camera' : 'mouse', 'go'), side = h('div', 'side'); for (const [t, v] of [['设置', 'settings'], ['跋', 'credits']]) { const b = h('button', '', t); b.dataset.shoot = v; side.append(b); }
     if (canFill() && !o.bare) { const b = h('button', '', '全屏'); b.dataset.shoot = 'fill'; b.dataset.stay = ''; side.prepend(b); } if (hosted) { const s = h('claude-share' as 'div', '', h('button', 'live', '请朋友来')); s.hidden = true; side.prepend(s); }
-    T.append(h('div', 'line', '左手掌灯，右手弹指'), go, o.camera ? strip('先用鼠标试玩', 'mouse', 'small quiet second') : null!, h('div', 'note', o.camera ? '摄像头只在这台电脑里辨认手势，画面不保存，也不上传' : '这里用不了摄像头，先用鼠标和键盘玩'), lv, side, o.best ? h('div', 'best', `最远的一夜　${o.best.toLocaleString()}`) : ''); this.show('title'); return this.answer('title');
+    let way: HTMLElement | null = null; if (o.way) { const on = h('button', '', tally(o.way.watch), '接着守', h('b', 'brush', o.way.name)), anew = h('button', '', '另起一夜'); on.dataset.shoot = 'onward'; anew.dataset.shoot = 'anew'; on.dataset.stay = anew.dataset.stay = ''; way = h('div', 'way', on, anew); }
+    this.way = (onward) => { way?.querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', !i === onward)); if (o.bare) go.firstElementChild!.textContent = way && onward ? '接着守夜' : '再守一夜'; }; this.way(!!o.way?.onward);
+    T.append(h('div', 'line', '左手掌灯，右手弹指'), way!, go, o.camera ? strip('先用鼠标试玩', 'mouse', 'small quiet second') : null!, h('div', 'note', o.camera ? '摄像头只在这台电脑里辨认手势，画面不保存，也不上传' : '这里用不了摄像头，先用鼠标和键盘玩'), lv, side, o.best ? h('div', 'best', `最远的一夜　${o.best.toLocaleString()}`) : ''); this.show('title'); return this.answer('title');
   }
+  /** the choice between the two nights was changed */
+  way: (onward: boolean) => void = () => {};
   level(i: number) { this.sec.title.querySelectorAll('.levels button').forEach((b, k) => b.classList.toggle('on', k === i)); }
 
   /* ------------------------------------------------------------ camera */
@@ -128,7 +135,7 @@ export class UI {
   }
 
   /* ----------------------------------------------------------- playing */
-  stage(n: number, c: StageCard) { const w = h('span', 'watches'); for (let i = 0; i < 5; i++) w.append(h('i', i < n ? 'done' : i === n ? 'now' : '')); this.place.replaceChildren(h('span', 'brush', c.name), w); }
+  stage(n: number, c: StageCard) { this.place.replaceChildren(h('span', 'brush', c.name), tally(n)); }
   card(c: StageCard) { this.sec.card.replaceChildren(h('div', 'slip', h('div', 'name brush', c.name), h('div', 'seal', c.watch), h('div', 'poem', c.line))); this.show('card', false); void this.sec.card.offsetWidth; this.show('card'); }
   call(t: string, seconds = 2.2) { this.callE.textContent = t; this.callE.classList.add('on'); this.callT = seconds; }
   setBoss(name: string | null, sub = '') { if (name) { this.bossName.replaceChildren(name, h('small', '', sub)); this.shown.hp = -1; } this.boss.classList.toggle('on', !!name); }
@@ -149,8 +156,8 @@ export class UI {
     const p = h('p'); for (const [a, b] of stats) p.append(a, h('b', '', b)); const hang = h('div', 'hang'); for (const k of choice) { const b = h('button', 'bless', svg(medallion(k)), h('h3', 'brush', BLESSINGS[k].name), h('p', '', BLESSINGS[k].line)); b.dataset.shoot = k; hang.append(b); }
     const P = this.sec.perks; P.classList.remove('over'); P.replaceChildren(h('div', 'done', h('div', 'brush', `${c.name}已破`), p), hang, h('div', 'ask', '射下一张窗花，带它上路')); this.show('perks'); return this.answer('perks').then((v) => { P.classList.add('over'); setTimeout(() => this.show('perks', false), 850); return v as Perk; });
   }
-  pause(hands: boolean, why: 'away' | 'key' | 'asleep'): Promise<string> { this.sec.pause.replaceChildren(h('div', 'brush', '歇一歇'), h('p', '', { away: '把手举回镜头前，灯会自己亮起来', key: '夜还长，不着急', asleep: '好一会儿没见到你，摄像头先关上了；点“继续”再打开' }[why]), h('div', 'row', strip('继续', 'go'), hands ? strip('重新校枪', 'zero', 'quiet') : '', strip('设置', 'settings', 'quiet'), strip('回到开头', 'home', 'quiet'))); this.show('pause'); return this.answer('pause'); }
-  out(score: number): Promise<string> { this.sec.out.replaceChildren(h('div', 'brush', '灯灭了'), h('p', '', `夜还没破。这一夜到现在：${score.toLocaleString()}${score ? '，重新点灯留六成' : ''}`), h('div', 'row', strip('再点一次', 'relight'), strip('回到开头', 'home', 'quiet'))); this.show('out'); return this.answer('out').then((v) => { this.show('out', false); return v; }); }
+  pause(hands: boolean, why: 'away' | 'key' | 'asleep', kept: string): Promise<string> { this.sec.pause.replaceChildren(h('div', 'brush', '歇一歇'), h('p', '', { away: '把手举回镜头前，灯会自己亮起来', key: '夜还长，不着急', asleep: '好一会儿没见到你，摄像头先关上了；点“继续”再打开' }[why]), kept ? h('small', '', `手酸了就明天再来，这一夜已经记到${kept}`) : '', h('div', 'row', strip('继续', 'go'), hands ? strip('重新校枪', 'zero', 'quiet') : '', strip('设置', 'settings', 'quiet'), strip('回到开头', 'home', 'quiet'))); this.show('pause'); return this.answer('pause'); }
+  out(score: number, kept: string): Promise<string> { this.sec.out.replaceChildren(h('div', 'brush', '灯灭了'), h('p', '', `夜还没破。这一夜到现在：${score.toLocaleString()}${score ? '，重新点灯留六成' : ''}`), kept ? h('small', '', `想歇了也不要紧，这一夜已经记到${kept}`) : '', h('div', 'row', strip('再点一次', 'relight'), strip('回到开头', 'home', 'quiet'))); this.show('out'); return this.answer('out').then((v) => { this.show('out', false); return v; }); }
   private dawnSay = h('div', 'say'); dawnNote(t: string) { this.dawnSay.textContent = t; }
   dawn(map: HTMLCanvasElement): Promise<string> { this.sec.dawn.replaceChildren(map, h('div', 'row', strip('存下这片星空', 'save'), strip('再守一夜', 'home', 'quiet')), this.dawnSay); this.show('dawn'); return this.answer('dawn'); }
 

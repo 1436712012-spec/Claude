@@ -10,7 +10,7 @@ import { Art } from '../render/papercut/art';
 import { Beams, Billboards, Fx, Mote, Motes } from '../render/fx';
 import { paint } from '../render/creatures';
 import { clamp, damp, lerp, smoothstep } from '../render/gfx';
-import type { Palette } from '../render/sheets';
+import { CURTAIN_D, type Palette } from '../render/sheets';
 import type { V2 } from '../vision/handmath';
 import type { Ink } from './bullets';
 import type { Control, Happening, P3, World } from './world';
@@ -101,6 +101,7 @@ export class View {
         this.flash(Fx.Ring, [h.aim[0], h.aim[1], 0], 0.12, 0.34 * k, 0.16, [1.2, 0.9, 0.5], { p0: 0.10, top: true });
         if (heavy) { B.shake.power = Math.max(B.shake.power, 0.05 + 0.035 * h.beads); this.flash(Fx.Flare, [this.tip[0], this.tip[1], 0.2], 0.5, 1.2 + h.beads * 0.16, 0.24, [2.4, 1.6, 0.8], { rot: Math.random() * 3, top: true }); this.flash(Fx.Ring, [h.aim[0], h.aim[1], 0], 0.2, 0.7 + h.beads * 0.22, 0.4, [1.6, 1.1, 0.6], { p0: 0.06 }); if (h.beads >= 5) B.post.flash = Math.max(B.post.flash, 0.10); }
         break; }
+      case 'star': B.sheets.star(h.x * CURTAIN_D / 9, h.y * CURTAIN_D / 9, h.size < 1 ? h.size : 0.95 + (h.size - 1) * 0.59); if (h.size > 1.2) this.flash(Fx.Flare, [h.x, h.y, 0], 0.2, 0.75, 0.45, [1.8, 1.35, 0.8], { rot: Math.random() * 3 }); break;
       case 'pop': M.burst(Mote.Home, 2, h.at[0], h.at[1], h.at[2], 1.6, 0.075, 0.9, t, h.ink[0] * 1.6, h.ink[1] * 1.6, h.ink[2] * 1.6); M.burst(Mote.Scrap, 2, h.at[0], h.at[1], h.at[2], 2.4, 0.10, 0.8, t, h.ink[0] * 0.5, h.ink[1] * 0.5, h.ink[2] * 0.5); this.flash(Fx.Ring, h.at, h.r * 0.6, h.r * 2.6, 0.22, h.ink, { p0: 0.14 }); break;
       case 'cut': this.flash(Fx.Flare, h.at, 0.3, 0.7, 0.2, [0.9, 1.4, 1.6], { rot: Math.random() * 3 }); break;
       case 'hit': { const s = 1 - h.at[2] * 0.035; this.flash(Fx.Flare, h.at, 0.35 * s, (h.weak ? 1.0 : 0.7) * s, 0.16, h.weak ? [2.6, 1.9, 1.0] : [1.8, 1.1, 0.5], { rot: Math.random() * 3 }); M.burst(Mote.Spark, h.weak ? 9 : 5, h.at[0], h.at[1], h.at[2], 7 * s, 0.045 * s, 0.45, t, 3, 1.7, 0.6); if (h.weak) this.flash(Fx.Ring, h.at, 0.3 * s, 0.95 * s, 0.25, [1.6, 1.2, 0.6], { p0: 0.09 }); M.burst(Mote.Scrap, 2, h.at[0], h.at[1], h.at[2], 3 * s, 0.10 * s, 0.9, t, h.foe.paint.r * 0.8, h.foe.paint.g * 0.8, h.foe.paint.b * 0.8); break; }

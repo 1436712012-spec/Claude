@@ -4,6 +4,7 @@ import { DIFFICULTIES, type Happening, type Perk, World } from './world';
 import { GUARDIAN, PROGRAMME, STAGES } from './stages';
 import { Beacon, LESSONS, curtainOfRice, drizzle, type Lesson } from './lessons';
 import { HandsPad, MousePad, type Pad } from './input';
+import { pack, restore, unpack, type Kept } from './parts';
 import { BLESSINGS, DEFAULTS, UI, type Settings } from '../ui/ui';
 import { starMap } from '../ui/starmap';
 import { CREDITS } from '../ui/credits';
@@ -27,7 +28,7 @@ export class Night {
     const H = { get w() { return view.box.half.w; }, get h() { return view.box.half.h; } };
     this.mouse = new MousePad(canvas, (x, y) => view.box.toPlane(x, y), H); this.hands = new HandsPad(tracker, H); this.pad = this.mouse; view.listen(this.w); this.w.on((h) => { sound.hear(h); this.hear(h); }); this.apply(); this.rope();
     ui.onAim = () => sound.touch('aim'); ui.onShoot = () => { sound.unlock(); sound.touch('choose'); if (this.pad.kind === 'hands') view.nudge(); };
-    ui.onStay = (v) => { if (v === 'fill') fill(); if (v.startsWith('level')) { this.settings.level = Number(v.slice(5)); ui.level(this.settings.level); this.save(); const w = this.w; w.lives = w.maxLives = DIFFICULTIES[this.settings.level].lives; w.tell({ type: 'life' }); } };
+    ui.onStay = (v) => { if (v === 'fill') fill(); if (v === 'onward' || v === 'anew') { this.onward = v === 'onward'; ui.way(this.onward); } if (v.startsWith('level')) { this.settings.level = Number(v.slice(5)); ui.level(this.settings.level); this.save(); const w = this.w; w.lives = w.maxLives = DIFFICULTIES[this.settings.level].lives; w.tell({ type: 'life' }); } };
     window.addEventListener('keydown', (e: KeyboardEvent) => { if (e.code === 'KeyF' && !e.ctrlKey && !e.metaKey) fill(); if (e.code === 'Escape' || e.code === 'KeyP') { if (this.paused) this.resume?.('go'); else if (this.playing && !ui.isOn('out')) void this.rest('key'); } });
     let nap = 0; document.addEventListener('visibilitychange', () => { clearTimeout(nap);
       if (document.hidden) { if (this.playing && !this.paused && !ui.isOn('out')) void this.rest('key'); nap = window.setTimeout(() => tracker.closeCamera(), Night.NAP * 1000); }
@@ -90,7 +91,7 @@ export class Night {
   private resume: ((v: string) => void) | null = null;
   async rest(why: 'away' | 'key') {
     if (this.paused) return; this.paused = true; this.pausedBy = why; this.back = 0; this.sound.pause(true); this.pad.settle(); this.ui.show('card', false); let v = '';
-    while (v !== 'go' && v !== 'home' && v !== 'zero') { const pick = this.ui.pause(this.pad.kind === 'hands', this.pausedBy); v = await Promise.race([pick, new Promise<string>((ok) => { this.resume = ok; })]);
+    while (v !== 'go' && v !== 'home' && v !== 'zero') { const pick = this.ui.pause(this.pad.kind === 'hands', this.pausedBy, this.safeAt); v = await Promise.race([pick, new Promise<string>((ok) => { this.resume = ok; })]);
       if (v === 'go' && this.pad.kind === 'hands' && !this.tracker.running) { await this.mend(null); this.pausedBy = 'away'; v = this.pad === this.mouse ? 'go' : 'again'; }
       if (v === 'settings') { this.ui.show('pause', false); if (await this.openSettings() === 'zero' && this.pad.kind === 'hands') v = 'zero'; } }
     this.resume = null; this.ui.show('pause', false); this.pad.settle(); this.w.flow = 0.05; this.sound.pause(false); this.paused = false; if (v === 'home') this.home(); if (v === 'zero') { const was = this.w.crane.inv; this.w.crane.inv = 99; await this.zero(true).catch(() => {}); this.w.crane.inv = Math.max(was, 1.5); }
@@ -103,7 +104,13 @@ export class Night {
   /* ----------------------------------------------------------- evening */
   async run() { for (;;) { try { await this.evening(); } catch (e) { if (!(e instanceof Cut)) throw e; } this.playing = this.paused = this.zeroing = false; this.hands.onShot = null; this.ui.setBoss(null); this.view.scoutTo = 0; this.w.wipe(); } }
 
+  /** a night that was left half way, and whether the player goes on with it. One started somewhere in the middle, for a look, is not written down. */
+  private kept: Kept | null = null; private onward = false; private written = false;
+  /** the watch from which this night could be taken up again, for whoever thinks of leaving */
+  private get safeAt() { return this.playing && this.written && this.w.stage ? STAGES[this.w.stage].watch : ''; }
+
   private async evening() {
+    this.kept = this.from ? null : unpack(store.get<unknown>('night', null), this.w.stats); this.onward = !!this.kept && !(this.errand && errand.anew);
     let how = this.errand ? 'camera' : await this.title(); this.errand = false; if (how === 'camera') { if (!(await this.lightUp())) how = 'mouse'; } if (how === 'mouse') this.toMouse(); this.atTitle = false;
     this.ui.only(); this.w.reset(DIFFICULTIES[this.settings.level]); this.relit = 0; this.view.hushAway(); this.view.sheathed = false; this.view.showSight = 1; this.view.showCrane = 1; this.ghost = { aim: null, lamp: false };
     if (this.pad.kind === 'hands') await this.zero(); await this.learn(); await this.watches(); await this.dawn();
@@ -117,7 +124,7 @@ export class Night {
     // whoever played with bare hands goes on with bare hands
     const bare = this.pad.kind === 'hands'; this.ghost = { aim: null, lamp: !bare }; view.showSight = bare ? 1 : 0;
     for (;;) {
-      const v = await this.on(ui.title({ best: store.get('best', 0), level: this.settings.level, levels: [{ name: '静夜', line: '慢一些，七盏灯' }, { name: '长夜', line: '刚刚好，五盏灯' }, { name: '无明', line: '又快又密，三盏灯' }], camera: !!navigator.mediaDevices?.getUserMedia, bare: this.pad.kind === 'hands' }));
+      const v = await this.on(ui.title({ way: this.kept && { watch: this.kept.watch, name: `${STAGES[this.kept.watch].watch} ${STAGES[this.kept.watch].name}`, onward: this.onward }, best: store.get('best', 0), level: this.settings.level, levels: [{ name: '静夜', line: '慢一些，七盏灯' }, { name: '长夜', line: '刚刚好，五盏灯' }, { name: '无明', line: '又快又密，三盏灯' }], camera: !!navigator.mediaDevices?.getUserMedia, bare: this.pad.kind === 'hands' }));
       if (v === 'settings') { await this.on(this.openSettings()); continue; } if (v === 'credits') { await this.on(ui.credits(CREDITS, async () => new TextDecoder().decode(await asset('licences')))); continue; } sound.unlock(); return v;
     }
   }
@@ -136,7 +143,7 @@ export class Night {
     for (;;) {
       try {
         const load = tracker.load('auto'); load.catch(() => {});
-        if (!tracker.running) { errand.begin(); const opened = tracker.openCamera(this.settings.camera || undefined); opened.catch(() => {}); await this.on(Promise.race([opened, gone])); errand.end(); }
+        if (!tracker.running) { errand.begin(!this.kept || this.onward); const opened = tracker.openCamera(this.settings.camera || undefined); opened.catch(() => {}); await this.on(Promise.race([opened, gone])); errand.end(); }
         if (left) return mouse(); this.wanted = seen = true; ui.lens(tracker.video); await this.on(Promise.race([load, gone])); if (left) return mouse(); break;
       } catch (e) {
         if (e instanceof Cut) { this.watchers.delete(tick); throw e; } const p = e instanceof CameraError ? e.problem : 'failed'; if (!(e instanceof CameraError)) console.error(e);
@@ -180,21 +187,23 @@ export class Night {
     w.wipe(); ui.show('tutor', false); store.set('learned', [...new Set([...done, kind])]); w.energy = 0.35; w.safe = false;
   }
 
-  /** for tests and for the curious: ?watch=3&boss */
+  /** for tests and for the curious: ?watch=3&boss, or #watch-3-boss */
   from = 0; straight = false;
   private async watches() {
-    const { ui, w, view, sound } = this; const stars = w.stars; w.reset(DIFFICULTIES[this.settings.level]); stars.length = 0; this.playing = true;
-    for (let n = this.from; n < 5; n++) {
-      w.stage = n; if (view.stage !== n) { view.travel(n); await this.until(() => view.stage === n, 12); } ui.show('hud'); ui.window(this.pad.kind === 'hands'); ui.stage(n, STAGES[n]); ui.card(STAGES[n]); void this.wait(3.7).then(() => ui.show('card', false)).catch(() => {}); sound.scene('stage', n); sound.touch('card', n); await this.wait(2.4);
+    const { ui, w, view, sound } = this, kept = this.onward && !this.from ? this.kept : null, first = kept?.watch ?? this.from; w.reset(DIFFICULTIES[this.settings.level]); this.playing = true; this.written = !!kept || !this.from; if (kept) { restore(w, kept); this.relit = kept.relit; }
+    for (let n = first; n < 5; n++) {
+      if (n && this.written) store.set('night', pack(w, n, this.relit)); w.stage = n; if (view.stage !== n) { view.travel(n); await this.until(() => view.stage === n, 12); } ui.show('hud'); ui.window(this.pad.kind === 'hands'); ui.stage(n, STAGES[n]); ui.card(STAGES[n]); void this.wait(3.7).then(() => ui.show('card', false)).catch(() => {}); sound.scene('stage', n); sound.touch('card', n); if (kept && n === first) this.rekindle(); await this.wait(2.4);
       const before = { ...w.stats }; w.run((this.straight ? GUARDIAN : PROGRAMME)[n](w)); for (;;) { await this.until(() => w.idle || w.over); if (!w.over) break; await this.dark(); } ui.setBoss(null); if (n === 4) break;
       this.straight = false; sound.scene('rest', n); await this.wait(1.0); const S = w.stats, sh = Math.max(1, S.shots - before.shots); const own = w.perks, all = (Object.keys(BLESSINGS) as Perk[]).filter((k) => !own.has(k)); const choice: Perk[] = []; while (choice.length < 3 && all.length) choice.push(all.splice(Math.floor(Math.random() * all.length), 1)[0]); if (w.lives <= 2 && !choice.includes('wick') && !own.has('wick')) choice[2] = 'wick';
       view.prefetch(n + 1); view.scoutTo = 1; const k = await this.on(ui.perks(STAGES[n], [['破', String(S.kills - before.kills)], ['擦光', String(S.grazes - before.grazes)], ['命中', `${Math.round(100 * (S.hits - before.hits) / sh)}%`], ['灯', `${w.lives}/${w.maxLives}`]], choice)); if (k === 'wick') { w.maxLives += 2; w.lives = w.maxLives; } else w.lives = Math.min(w.maxLives, w.lives + 1); w.perks.add(k); view.scoutTo = 0; w.tell({ type: 'life' }); await this.wait(0.9);
     }
   }
-  private async dark() { const { w, ui, sound } = this; sound.scene('out'); ui.setBoss(null); await this.wait(1.5); const v = await this.on(ui.out(w.score)); if (v === 'home') { this.keep(); this.home(); await this.wait(1); return; } this.relit++; w.relight(); sound.scene(w.boss ? 'boss' : 'stage', w.stage); if (w.boss) ui.setBoss((w.boss as any).title ?? '', (w.boss as any).sub ?? ''); this.pad.settle(); }
+  /** the holes of the earlier watches come back into the sky, in the order they were shot */
+  private rekindle() { const old = [...this.w.stars], t0 = this.hour; let k = 0; void this.until(() => { for (const to = Math.min(old.length, Math.ceil((this.hour - t0) / 2.6 * old.length)); k < to; k++) this.w.tell({ type: 'star', ...old[k] }); return k >= old.length; }).catch(() => {}); }
+  private async dark() { const { w, ui, sound } = this; sound.scene('out'); ui.setBoss(null); await this.wait(1.5); const v = await this.on(ui.out(w.score, this.safeAt)); if (v === 'home') { this.keep(); this.home(); await this.wait(1); return; } this.relit++; w.relight(); sound.scene(w.boss ? 'boss' : 'stage', w.stage); if (w.boss) ui.setBoss((w.boss as any).title ?? '', (w.boss as any).sub ?? ''); this.pad.settle(); }
   private keep() { store.set('best', Math.max(store.get('best', 0), this.w.score)); }
   private async dawn() {
-    const { ui, w, view, sound } = this; this.keep(); this.playing = false; sound.scene('dawn'); ui.show('hud', false); view.showSight = 0; view.sheathed = true; await this.wait(2.5); const map = starMap(w, this.relit);
+    const { ui, w, view, sound } = this; this.keep(); if (this.written) store.set('night', null); this.playing = false; sound.scene('dawn'); ui.show('hud', false); view.showSight = 0; view.sheathed = true; await this.wait(2.5); const map = starMap(w, this.relit);
     for (;;) { const v = await this.on(ui.dawn(map)); if (v === 'save') { const b = await new Promise<Blob | null>((ok) => map.toBlob(ok, 'image/png')); ui.dawnNote(b && await save(b, `弹指破夜-${w.stars.length}星.png`) ? '收好了，这是你一个人的星空' : '这里存不了文件，截一张图留着吧'); } else break; } ui.show('dawn', false);
   }
 }

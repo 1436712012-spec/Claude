@@ -1,6 +1,6 @@
 /** The rules the player lives by, without a picture: what a shot does, what a hit costs, what the left hand can do about it. */
 import test from 'node:test'; import assert from 'node:assert/strict'; import { load } from './_load.mjs';
-const { World, DIFFICULTIES, Foe, SHADES, PROGRAMME, Homeward } = await load('src/game/world.ts', 'src/game/foes.ts', 'src/game/shades.ts', 'src/game/stages.ts'), DT = 1 / 60;
+const { World, DIFFICULTIES, Foe, SHADES, PROGRAMME, Homeward, pack, unpack, restore } = await load('src/game/world.ts', 'src/game/foes.ts', 'src/game/shades.ts', 'src/game/stages.ts', 'src/game/parts.ts'), DT = 1 / 60;
 class Dummy extends Foe { constructor(w, sx, sy, z = -20, hp = 2) { super(w, 0); this.place(sx, sy, z); this.hp = hp; this.s = 1; } draw() {} }
 const calm = (o = {}) => ({ aim: [0, 0], aimSeen: true, shots: [], held: false, hammer: 1, blade: false, lamp: [-6, -3], lampSeen: true, fist: false, push: false, ...o });
 function world(level = 1) { const w = new World(); w.reset(DIFFICULTIES[level]); w.reseed(3); w.heard = []; w.on((h) => w.heard.push(h.type)); return w; }
@@ -45,7 +45,6 @@ test('when the head moves, a shot still goes to where things are seen', () => {
   const see = (w, f) => { const k = 9 / (9 - f.z); return [w.eye.x + (f.x - w.eye.x) * k, w.eye.y + (f.y - w.eye.y) * k]; };
   for (const z of [-10, -28, -45]) { const w = world(); w.assist = 0; w.eye = { x: 1.3, y: -0.7 }; const f = w.spawn(new Dummy(w, -2, 1, z, 1)), [x, y] = see(w, f); assert.ok(Math.hypot(x - f.sx, y - f.sy) > 0.6, 'the picture has moved'); run(w, 0.3, calm({ aim: [f.sx, f.sy] })); at(w, f.sx, f.sy); assert.ok(!f.dying, 'where it would be for another eye'); run(w, 0.3, calm({ aim: [x, y] })); at(w, x, y); assert.ok(f.dying, `at ${z}`); }
   const w = world(); w.eye = { x: 1.3, y: 0 }; w.bullets.add([0, 0, -30], 0, 0, 0, 0, { fly: 60 }); const b = w.bullets.list[0], k = 9 / 39; run(w, 0.3, calm({ aim: [1.3 - 1.3 * k, 0] })); at(w, 1.3 - 1.3 * k, 0); assert.equal(w.bullets.list.length, 0, 'bullets too'); assert.ok(b);
-  w.stars.length = 0; at(w, 2, 1); assert.deepEqual([w.stars[0].x, w.stars[0].y], [2, 1]);
 });
 /** a shadow on the sky that has stepped in front of its lamp */
 const shadow = (n, w = world()) => { w.stage = 4; const s = w.spawn(new SHADES[n](w)); w.shade = s; run(w, 1.4); w.cocked = w.beads = 0; return [w, s]; };
@@ -66,4 +65,17 @@ test('the last watch: four shadows in the old order, a lamp back for each, the w
   const w = world(); w.stage = 4; w.lives = 1; const lit = [], said = []; let homes = 0, order = []; w.on((h) => { if (h.type === 'lit') lit.push(SHADES.findIndex((S) => h.foe instanceof S)); if (h.type === 'warn') said.push(h.text); if (h.type === 'home') homes++; }); w.run(PROGRAMME[4](w));
   for (let t = 0; t < 200 && !w.idle; t += DT) { w.crane.inv = 1; const s = w.shade, c = s?.rounds()[0], p = c ? [c.x, c.y] : [0, 0]; w.step(DT, calm({ aim: p, held: true, push: !!w.sky?.open })); if (s && order.at(-1) !== s) order.push(s); } assert.ok(w.idle, 'it ends'); assert.deepEqual(lit, [0, 1, 2, 3]); assert.equal(order.length, 4); assert.deepEqual(said, ['night', 'shade1', 'shade2', 'shade3', 'push', 'home']); assert.equal(homes, 4); assert.equal(w.lives, 5); assert.equal(w.stats.windows, 1); assert.equal(w.sky, null); assert.equal(w.noFire, false);
   const v = world(); v.stage = 4; v.run(PROGRAMME[4](v)); let t = 0; for (; t < 260 && !v.idle; t += DT) { v.crane.inv = 1; v.step(DT, calm({ aimSeen: false })); } assert.ok(v.idle, 'also when nobody shoots at all'); assert.ok(t > 90 && t < 150, `after ${t.toFixed(0)} s`); assert.ok(Homeward);
+});
+
+test('a night is written down and read back: cards, score, record and every hole in the sky', () => {
+  const w = world(); w.perks.add('twin').add('wick'); w.score = 5150; Object.assign(w.stats, { shots: 210, hits: 190, kills: 61, seconds: 123.456 }); for (let i = 0; i < 700; i++) w.stars.push({ x: Math.sin(i) * 9, y: Math.cos(i * 2) * 5, size: i % 5 ? 0.6 : 2.32, stage: i % 3 });
+  const text = JSON.stringify(pack(w, 3, 2)), k = unpack(JSON.parse(text), new World().stats); assert.ok(k, 'it can be read'); assert.ok(text.length < 24000, `${text.length} characters`); assert.deepEqual([k.watch, k.relit], [3, 2]);
+  const v = world(0); restore(v, k); assert.deepEqual([...v.perks], ['twin', 'wick']); assert.deepEqual([v.score, v.maxLives, v.lives], [5150, DIFFICULTIES[0].lives + 2, DIFFICULTIES[0].lives + 2], 'the level of today, and two more lamps from the card'); assert.deepEqual(v.stats, w.stats); assert.equal(v.stars.length, 700); assert.ok(v.stars.every((s, i) => Math.hypot(s.x - w.stars[i].x, s.y - w.stars[i].y) < 0.001 && s.stage === w.stars[i].stage && Math.abs(s.size - w.stars[i].size) < 0.001));
+});
+test('what makes no sense is not taken for a night', () => {
+  const w = world(); w.stars.push({ x: 1, y: 2, size: 0.6, stage: 0 }); const like = new World().stats, good = pack(w, 2, 0), bad = (o) => unpack(o && typeof o === 'object' && !Array.isArray(o) ? JSON.parse(JSON.stringify({ ...good, ...o })) : o, like); assert.ok(bad({}), 'the good one');
+  for (const o of [null, undefined, 7, 'x', [], { v: 2 }, { watch: 0 }, { watch: 5 }, { watch: 2.5 }, { watch: '2' }, { perks: ['constructor'] }, { perks: 'twin' }, { score: null }, { score: -5 }, { relit: 'a' }, { stats: null }, { stats: { shots: 1 } }, { holes: [1, 2, 3] }, { holes: [1, 2, 0.6, 9] }, { holes: [1, 'a', 0.6, 1] }, { holes: [1e9, 2, 0.6, 1] }, { holes: {} }]) assert.equal(bad(o), null, JSON.stringify(o));
+});
+test('a hole is kept where it is in the sky, wherever the head was', () => {
+  const w = world(); w.eye = { x: 1.2, y: -0.6 }; at(w, 3, 1); assert.equal(w.stars.length, 1); const [s] = w.stars, seen = [w.eye.x + (s.x * 150 / 9 - w.eye.x) * 9 / 150, w.eye.y + (s.y * 150 / 9 - w.eye.y) * 9 / 150]; assert.ok(Math.hypot(seen[0] - 3, seen[1] - 1) < 1e-6, `seen from there it is under the crosshair: ${seen}`);
 });

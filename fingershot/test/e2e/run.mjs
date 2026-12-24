@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process'; import path from 'node:path'; import
 const only = process.argv.slice(2), T0 = Date.now(), all = [
   { name: 'menus, first half', cmd: ['menus.mjs', 'a card', 'a pause', 'pause, settings', 'lamp', 'empty room', 'finger', 'every setting'] },
   { name: 'menus, second half', cmd: ['menus.mjs', 'unplugged', 'hidden tab', 'glance', 'back at the title', 'nobody', 'lowering', 'waiting'] },
+  { name: 'menus, a night in parts', cmd: ['menus.mjs', 'half way', 'plain name'] },
   { name: 'evening, a good player', cmd: ['evening.mjs', 'good'] }, { name: 'evening, an average player', cmd: ['evening.mjs', 'average'] },
   { name: 'sound', cmd: ['sound.mjs'] }, { name: 'camera', cmd: ['camera.mjs'] },
   { name: 'vision and privacy', cmd: ['vision.mjs', 'CPU', '12'], alone: true },

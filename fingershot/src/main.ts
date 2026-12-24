@@ -8,8 +8,8 @@ import { Governor } from './render/governor';
 import { Tracker } from './vision/tracker';
 import { Conductor } from './audio/conductor';
 
-// for looking inside: ?probe, or #probe where the address keeps no question mark
-const Q = new URLSearchParams(location.search || location.hash.slice(1)), manual = Q.has('manual');
+// for looking inside: ?watch=3&boss&probe, or #watch-3-boss-probe where the address lets only a plain name through
+const wish = () => new URLSearchParams(location.search || location.hash.slice(1).replace(/-(\d+)/g, '=$1').replace(/-/g, '&')), Q = wish(), manual = Q.has('manual');
 document.head.append(Object.assign(document.createElement('style'), { textContent: css }));
 const canvas = document.getElementById('stage') as HTMLCanvasElement, ui = new UI(document.body);
 
@@ -24,7 +24,7 @@ async function open() {
   await Promise.all(faces).catch((e) => console.warn('fonts', e)); view.cutLetters('弹指破夜', 'MaShan, "Xingkai SC", KaiTi, serif'); ui.loading(0.94); await nap();
   const tracker = new Tracker({ worker: () => asset('worker'), loader: () => asset('vision-loader'), wasm: () => once('vision-wasm'), hand: () => once('hand'), face: () => once('face'), received: () => received(['vision-loader', 'vision-wasm', 'hand', 'face']) });
   const night = new Night(view, ui, sound, tracker, canvas); governor.set(night.settings.quality); night.onSettings = (s, k) => { if (k === 'quality') governor.set(s.quality); if (k === 'camera' && tracker.running) void tracker.openCamera(s.camera).catch((e) => console.warn(e)); };
-  if (Q.has('watch')) night.from = Math.max(0, Math.min(4, Number(Q.get('watch')) - 1)); night.straight = Q.has('boss'); night.byHand = manual;
+  const go = () => { const q = wish(); night.from = Math.max(0, Math.min(4, Math.floor(Number(q.get('watch')) || 1) - 1)); night.straight = q.has('boss'); }; go(); addEventListener('hashchange', go); night.byHand = manual;
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); ui.broken('显卡刚刚重启了一次', ['刷新页面就能接着玩，设置和最远的一夜都还在']); });
   if (manual || Q.has('probe')) Object.assign(window, { __night: night, __view: view, __ui: ui, __tracker: tracker, __sound: sound });
   ui.loading(1); if (!manual) { sound.unlock(); await new Promise((ok) => setTimeout(ok, 260)); if (!sound.awake) { await ui.knock(errand.pending ? '看得见了，点一下接着走' : undefined); sound.unlock(); await new Promise((ok) => setTimeout(ok, 1150)); } await Promise.race([band, new Promise((ok) => setTimeout(ok, 5000))]); } ui.show('load', false); void night.run().catch((e) => { console.error(e); ui.broken('这一夜破了个大洞', ['刷新页面，从头再来一次'], String(e?.message ?? e).slice(0, 160)); });

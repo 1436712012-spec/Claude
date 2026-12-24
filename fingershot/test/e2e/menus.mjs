@@ -10,7 +10,7 @@ const say = (...a) => console.log(((Date.now() - T0) / 1000).toFixed(1).padStart
 
 /** the first watch is running, bare hands hold the gun, nothing is open */
 async function fresh() {
-  await p.reload(); await p.waitForFunction('window.__night', null, { timeout: 60000 });
+  await p.evaluate(() => localStorage.removeItem('poye.night')); await p.reload(); await p.waitForFunction('window.__night', null, { timeout: 60000 });
   await p.evaluate(() => {
     const n = window.__night, H = n.hands, T = n.tracker; window.S = { seen: true, aim: [3, 1], shots: [], calls: [], fail: '' }; localStorage.setItem('poye.learned', '["mouse","hands"]');
     H.update = (real) => { const c = H.control, S = window.S; H.away = S.seen ? 0 : H.away + real; c.aimSeen = c.lampSeen = S.seen; if (S.seen) c.aim = [...S.aim]; c.shots = S.seen ? S.shots.splice(0) : []; c.held = c.fist = c.push = c.blade = false; c.hammer = 1; c.lamp = [-2, -2.4]; };
@@ -42,5 +42,22 @@ await part('waiting for the camera can be left, and a late yes opens nothing', a
   await p.evaluate(() => { const n = window.__night, T = n.tracker; delete T.openCamera; delete T.closeCamera; T.running = false; n.wanted = false; n.pad = n.mouse; window.S.stopped = 0; navigator.mediaDevices.getUserMedia = () => new Promise((ok) => { window.S.yes = () => { const s = document.createElement('canvas').captureStream(5), t = s.getTracks()[0], stop = t.stop.bind(t); t.stop = () => { window.S.stopped++; stop(); }; ok(s); }; }); });
   await key('Escape'); await p.click('#pause [data-shoot=home]'); await step(9); await p.click('#title [data-shoot=camera]'); await step(1); assert.equal(await on(), 'lens'); assert.doesNotMatch(await p.innerText('#lens'), /没看到提示/); await step(7); assert.match(await p.innerText('#lens'), /没看到提示/);
   await p.click('#lens [data-shoot=mouse]'); await step(8); assert.equal(await state('n.pad.kind'), 'mouse'); assert.equal(await on(), ''); await p.evaluate(async () => { window.S.yes(); await new Promise((ok) => setTimeout(ok, 60)); }); assert.deepEqual(await state('[n.tracker.running, n.tracker.stream]'), [false, null]); assert.equal(await p.evaluate(() => window.S.stopped), 1); assert.ok(await state('n.playing')); });
+await part('a night is left half way and taken up again', async () => {
+  const words = (sel) => p.innerText(sel).then((t) => t.replace(/\s+/g, ' ').trim());
+  await key('Escape'); assert.doesNotMatch(await words('#pause'), /记到/, 'nothing to keep in the first watch'); await shoot('#pause [data-shoot=go]');
+  await cards(); await p.evaluate(() => { const w = window.__night.w; w.score = 4321; w.stats.shots = 77; w.stars.length = 0; for (let i = 0; i < 90; i++) w.stars.push({ x: i / 10 - 4.5, y: 2, size: i % 9 ? 0.6 : 1.9, stage: 0 }); }); await shoot('#perks [data-shoot]'); const [card] = await state('[...w.perks]'); await step(9); assert.equal(await state('w.stage'), 1);
+  await key('Escape'); assert.match(await words('#pause'), /已经记到二更/); await shoot('#pause [data-shoot=home]'); await step(9); assert.equal(await on(), 'title');
+  // a new night is chosen and left again before its second watch: the old one is still there, even after a reload
+  assert.match(await words('#title .way .on'), /接着守 ?二更 深水/); assert.equal(await words('#title .go'), '接着守夜'); assert.equal(await p.locator('#title .watches .done').count(), 1); await shoot('#title [data-shoot=anew]'); assert.equal(await words('#title .way .on'), '另起一夜'); assert.equal(await words('#title .go'), '再守一夜');
+  await p.click('#title [data-shoot=mouse]'); await step(5); assert.deepEqual(await state('[w.stage, w.perks.size, w.stars.length, w.score]'), [0, 0, 0, 0]); await p.reload(); await p.waitForFunction('window.__night', null, { timeout: 60000 }); await step(6); assert.match(await words('#title .way .on'), /接着守/); assert.equal(await words('#title .go'), '点亮摄像头');
+  // and on it goes, with everything that was won, and with its stars in the sky
+  await p.evaluate(() => { window.D = 0; window.__night.w.on((h) => { if (h.type === 'star') window.D++; }); }); await p.click('#title [data-shoot=mouse]'); await step(14, "if (n.playing && w.stage === 1 && window.D === 90) return 'stop'"); assert.deepEqual(await state('[w.stage, [...w.perks], w.stars.length, w.score, w.stats.shots, w.lives === w.maxLives]'), [1, [card], 90, 4321, 77, true]); assert.equal(await p.evaluate(() => window.D), 90, 'every star came back');
+  await p.evaluate(() => { const w = window.__night.w; w.crane.inv = 0; w.lives = 1; w.hurt([w.crane.x, w.crane.y]); }); await step(3.2); assert.equal(await on(), 'out'); assert.match(await words('#out'), /已经记到二更/); await p.click('#out [data-shoot=home]'); await step(9); assert.match(await words('#title .way .on'), /接着守 ?二更 深水/);
+});
+await part('a plain name in the address leads to a watch', async () => {
+  // claude.ai lets nothing but letters, digits and hyphens through
+  const home = p.url(), way = () => state('[n.from + 1, n.straight, n.byHand]'); await p.goto(new URL('/#manual-watch-4-boss', home).href); await p.waitForFunction('window.__night', null, { timeout: 60000 }); assert.deepEqual(await way(), [4, true, true]);
+  for (const [name, want] of [['watch-2', [2, false, true]], ['watch-99', [5, false, true]], ['nothing', [1, false, true]], ['watch=3&boss', [3, true, true]]]) { await p.evaluate((h) => { location.hash = h; }, name); await p.waitForTimeout(80); assert.deepEqual(await way(), want, name); } await p.goto(home); await p.waitForFunction('window.__night', null, { timeout: 60000 });
+});
 await part('nobody at the title: the camera closes, the mouse is back', async () => { await home(); await rule('ALONE', 8); await seen(false); await step(3); assert.equal(await calls(), 'close'); assert.equal(await state('n.pad.kind'), 'mouse'); assert.equal(await on(), 'title'); });
 if (g.problems.length) { bad++; say('FAIL  the page complained:', g.problems.join(' | ').slice(0, 600)); } await g.close(); console.log(bad ? `${bad} failed` : 'ok'); process.exitCode = bad ? 1 : 0;
