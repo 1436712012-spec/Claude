@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>往里 INWARD</title>
+<meta name="claude:search" content="往里 INWARD：一个可以一直往里掉的梦。八个房间一层套一层，按住往里走，触摸里面的怪物。Interactive endless zoom through dream rooms nested in one another.">
+<meta name="description" content="一个可以一直往里掉的梦。">
+<style>
+@font-face { font-family: "Inward Serif"; src: url("serif.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Inward Brush"; src: url("brush.woff2") format("woff2"); font-display: swap; }
+:root { --ink: #fff4e2; --dim: rgba(255, 244, 226, .84); --night: #07060b; color-scheme: dark; }
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; background: var(--night); color: var(--ink); overflow: hidden; overscroll-behavior: none; }
+body { font-family: "Inward Serif", "Songti SC", "Noto Serif SC", serif; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+canvas.held { cursor: grabbing; }
+.over { position: fixed; pointer-events: none; text-shadow: 0 0 18px rgba(0, 0, 0, .75), 0 0 3px rgba(0, 0, 0, .55); }
+#say { top: 0; left: 0; right: 0; padding: calc(env(safe-area-inset-top) + 8.5vh) 16px 90px; text-align: center; background: linear-gradient(rgba(7, 6, 11, .46), rgba(7, 6, 11, .34) 55%, rgba(7, 6, 11, 0)); opacity: 0; transition: opacity 1.2s; }
+#say.on { opacity: 1; }
+#tag { font-size: 14px; letter-spacing: .34em; margin-right: -.34em; min-height: 1.6em; color: var(--ink); }
+#rule { font-size: clamp(20px, 5.4vw, 30px); letter-spacing: .16em; margin: .5em -.16em 0 0; line-height: 1.75; }
+#rule i { font-style: normal; display: inline-block; white-space: pre; opacity: 0; filter: blur(12px); transform: translateY(5px); transition: opacity .7s, filter .7s, transform .7s; }
+#rule.on i { opacity: 1; filter: blur(0); transform: none; }
+#deep { left: calc(env(safe-area-inset-left) + 20px); bottom: calc(env(safe-area-inset-bottom) + 20px); font-size: 13px; line-height: 1.8; letter-spacing: .08em; color: var(--dim); font-variant-numeric: tabular-nums; opacity: 0; transition: opacity 1s; }
+#deep b { display: block; font-weight: 400; font-size: 22px; color: var(--ink); letter-spacing: .1em; }
+#hint { left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 17vh); text-align: center; font-size: 16px; letter-spacing: .2em; opacity: 0; transition: opacity 1s; }
+.show { opacity: 1 !important; }
+.keys { position: fixed; right: calc(env(safe-area-inset-right) + 12px); bottom: calc(env(safe-area-inset-bottom) + 14px); display: flex; gap: 4px; opacity: 0; transition: opacity 1s; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 6px; }
+.keys button { min-width: 48px; height: 48px; padding: 0 10px; font-size: 14px; letter-spacing: .12em; text-shadow: 0 0 12px rgba(0, 0, 0, .8), 0 0 3px rgba(0, 0, 0, .6); }
+#door { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px; background: radial-gradient(ellipse at 50% 48%, rgba(7, 6, 11, .30), rgba(7, 6, 11, .86) 75%); transition: opacity 1.4s, visibility 1.4s; }
+#door.gone { opacity: 0; visibility: hidden; }
+#door h1 { font: 400 clamp(84px, 27vw, 168px)/1 "Inward Brush", "Inward Serif", serif; letter-spacing: .06em; margin-right: -.06em; text-shadow: 0 0 40px rgba(255, 190, 120, .35), 0 4px 30px rgba(0, 0, 0, .6); }
+#door p { margin-top: 26px; font-size: 17px; line-height: 2; letter-spacing: .14em; max-width: 21em; text-shadow: 0 0 14px rgba(0, 0, 0, .9); }
+#enter { margin-top: 44px; min-width: 156px; height: 56px; padding: 0 30px; font-size: 19px; letter-spacing: .36em; text-indent: .36em; border: 1px solid rgba(255, 244, 226, .55); border-radius: 28px; background: rgba(7, 6, 11, .35); transition: background .3s, border-color .3s; }
+#enter:hover { background: rgba(255, 244, 226, .14); border-color: var(--ink); }
+#enter:disabled { opacity: .6; cursor: default; }
+#small { margin-top: 20px; font-size: 13px; letter-spacing: .12em; color: var(--dim); min-height: 1.6em; }
+#photo { position: fixed; inset: 0; background: rgba(7, 6, 11, .93); display: none; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 20px; }
+#photo.open { display: flex; }
+#photo img { max-width: 100%; max-height: 74vh; border-radius: 4px; box-shadow: 0 0 60px rgba(255, 200, 140, .14); -webkit-touch-callout: default; user-select: auto; }
+#photo p { font-size: 15px; letter-spacing: .12em; color: var(--dim); } #photo button { min-width: 120px; height: 48px; border: 1px solid rgba(255, 244, 226, .4); border-radius: 24px; letter-spacing: .2em; text-indent: .2em; }
+@media (prefers-reduced-motion: reduce) { #rule i { transition-duration: .01s; } }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="一个可以一直往里走的梦。按住往里掉，拖动看四周，轻点触摸里面的东西。"></canvas>
+<div id="say" class="over" aria-live="polite"><div id="tag"></div><div id="rule"></div></div>
+<div id="deep" class="over"><b id="n"></b><span id="x"></span></div>
+<div id="hint" class="over">按住，往里掉</div>
+<div class="keys" id="keys"><button id="snap" type="button">留影</button><button id="mute" type="button" aria-pressed="false">静音</button></div>
+<div id="door"><h1>往里</h1><p id="hello">每个房间里都有下一个房间。<br>按住，就会往里掉。</p><button id="enter" type="button" disabled>进去</button><div id="small">正在入睡</div></div>
+<div id="photo" role="dialog" aria-label="留影"><img id="pic" alt="你走到的这一层"><p id="save">长按图片保存</p><button id="back" type="button">继续</button></div>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

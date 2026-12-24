@@ -1,0 +1,7 @@
+build/
+*.o
+*.f32
+*.u8
+*.u16
+__pycache__/
+node_modules/

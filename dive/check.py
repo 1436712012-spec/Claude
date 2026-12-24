@@ -1,0 +1,9 @@
+"""Looks at every frame of a film and names those that jump, go flat, go black, or stand still.   check.py FILM"""
+import sys, subprocess, numpy as np, route
+f = sys.argv[1]; w, h = 108, 192; b = subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-vf", f"scale={w}:{h}:flags=area", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout; F = np.frombuffer(b, "u1").reshape(-1, h, w, 3).astype("f4"); n = len(F); r = route.Route(); G = np.concatenate([F, F[:1]])
+name = lambda i: f"{i / 30:.2f}s room {r.L[r.where(i / 30)[0]].id}"; d = np.abs(np.diff(G, axis=0)).mean((1, 2, 3)); two = np.array([np.abs(F[(i + 1) % n] - F[i - 1]).mean() for i in range(n)])
+# a jump that comes and goes: this frame is unlike both neighbours, and the neighbours are like each other
+odd = np.array([min(d[i - 1], d[i]) - two[i] for i in range(n)]); med = np.array([np.median(d[np.arange(i - 5, i + 6) % n]) for i in range(n)])
+print(n, "frames"); print("alone among its neighbours:", [(name(i), round(float(odd[i]), 1)) for i in np.argsort(-odd)[:8] if odd[i] > 1.5]); print("sudden change:", [(name((i + 1) % n), round(float(d[i]), 1), round(float(d[i] / max(med[i], .5)), 1)) for i in np.argsort(-d / np.maximum(med, .5))[:10] if d[i] > 2.5 * max(med[i], .5) and d[i] > 6])
+sd = F.std((1, 2, 3)); mu = F.mean((1, 2, 3)); print("flat:", [name(i) for i in np.nonzero(sd < 12)[0]][:12]); print("very dark:", [name(i) for i in np.nonzero(mu < 14)[0]][:12], " very bright:", [name(i) for i in np.nonzero(mu > 215)[0]][:12]); print("stands still:", [name(i) for i in np.nonzero(d < .12)[0]][:12]); print("join of the ring:", round(float(d[-1]), 2), "against", round(float(np.median(d[[-4, -3, -2, 0, 1, 2]])), 2))
+print("brightness by room:", "  ".join(f"{L.id}:{mu[int(r.t0[k] * 30) + 6:int(r.t0[k + 1] * 30)].mean():.0f}" for k, L in enumerate(r.L)))
