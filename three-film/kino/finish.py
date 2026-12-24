@@ -14,6 +14,7 @@ from . import cues, engine, film, ink, lab, titles
 R = os.environ.get('RENDER', '/tmp/claude-0/s/328614251981/scratchpad/render'); W, H, FW, FH = ink.W, ink.H, lab.FW, lab.FH; TOP = (FH - H) // 2
 CUT = {n: (r, i, l) for n, r, i, l in film.CUTS}
 LIN = engine.from_log(np.arange(4096) / 4095.).astype('f4')
+GRAIN = float(os.environ.get('GRAIN', 1))            # the web print carries finer grain, so that the bits go to the picture
 
 
 # ------------------------------------------------------------------ negatives
@@ -97,7 +98,7 @@ class Bench:
 
     def frame(s, n):
         """Film frame n, finished: 1920 x 1080 RGB. The last reel leaves the 2.39 matte: it is no longer the film speaking."""
-        cut = max((c for c in film.CUTS if film.START[c[0]] <= n), key=lambda c: film.START[c[0]]); name, roll, i, l = cut; f = i + n - film.START[name]; t = n / film.FPS; tall = name == 'end'; look = printer(roll, None if tall else f); d = look.d; h = FH if tall else H
+        cut = max((c for c in film.CUTS if film.START[c[0]] <= n), key=lambda c: film.START[c[0]]); name, roll, i, l = cut; f = i + n - film.START[name]; t = n / film.FPS; tall = name == 'end'; look = printer(roll, None if tall else f); look = look(grain=look.d['grain'] * GRAIN); d = look.d; h = FH if tall else H
         x = np.zeros((h, W, 3), 'f4') if roll is None else s.neg(roll, f); x = np.ascontiguousarray(x)
         if (d['vig'], h) not in _vig: _vig[d['vig'], h] = ink.vignette(d['vig'], h)
         gain = (1 / (_vig[d['vig'], h][..., None] * np.asarray(d['wb'], 'f4') * 2. ** d['ev'] * max(d['fade'], .02))).astype('f4'); p = ink.Plate(x, gain); titles.write(p, t, name, (n - film.START[name]) / film.FPS, f, roll, s)
@@ -110,7 +111,7 @@ class Bench:
 
 
 def printing(cut, a=0, b=None):
-    l = CUT[cut][2]; b = min(l, b or l); d = f'{R}/print/{cut}'; os.makedirs(d, exist_ok=True); o = f'{d}/{a:05d}.mkv'; k = Bench()
+    l = CUT[cut][2]; b = min(l, b or l); d = f"{R}/{os.environ.get('PRINT', 'print')}/{cut}"; os.makedirs(d, exist_ok=True); o = f'{d}/{a:05d}.mkv'; k = Bench()
     ff = subprocess.Popen(['ffmpeg', '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{FW}x{FH}', '-r', '24', '-i', '-', '-vf', 'scale=out_color_matrix=bt709:out_range=tv', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '7', '-pix_fmt', 'yuv444p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-threads', '1', o + '.part.mkv'], stdin=subprocess.PIPE)
     for f in range(a, b): ff.stdin.write(k.frame(film.START[cut] + f).tobytes())
     ff.stdin.close(); ff.wait(); os.replace(o + '.part.mkv', o); print(cut, a, b, 'printed', flush=True)

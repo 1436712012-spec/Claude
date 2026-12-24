@@ -25,7 +25,8 @@ def split(x, sr, n):
 for i, (k, say, sub, sp) in enumerate(LINES):
     ids = k.split('+')
     if i % parts != part or (only and not only & set(ids)): continue
-    a = tts.generate(say, sid=SID, speed=sp); x = trim(np.array(a.samples, 'f4'), a.sample_rate); sr = a.sample_rate
+    b = [tts.generate(q, sid=SID, speed=sp) for q in say.split('|')]; sr = b[0].sample_rate; b = [trim(np.array(a.samples, 'f4'), sr) for a in b]     # | : take a breath here
+    x = np.concatenate([y for a in b for y in (np.zeros(int(.24 * sr), 'f4'), a)][1:])
     s = asr.create_stream(); s.accept_waveform(sr, np.concatenate([np.zeros(4000, 'f4'), x, np.zeros(6000, 'f4')])); asr.decode_stream(s); d = []
     for q, y in zip(ids, split(x, sr, len(ids)) if len(ids) > 1 else [x]): y = trim(y, sr); sf.write(f'{OUT}/{q}.wav', y, sr); d.append(round(len(y) / sr, 2))
     print(json.dumps(dict(id=k, dur=d, ok=han(s.result.text) == han(say), hyp=han(s.result.text), ref=han(say)), ensure_ascii=False), flush=True)
