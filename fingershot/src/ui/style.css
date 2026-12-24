@@ -144,3 +144,12 @@ a { color: var(--warm); }
 
 #set details { margin-top: .8em; font-size: .8em; text-align: left; } #set summary { cursor: pointer; opacity: .8; } #set pre { max-height: 34vh; overflow: auto; white-space: pre-wrap; font: 12px/1.5 ui-monospace, Consolas, monospace; margin-top: .6em; padding: .8em; background: rgba(60, 40, 20, .08); user-select: text; -webkit-user-select: text; touch-action: pan-y; content-visibility: auto; }
 #dawn .say { min-height: 1.6em; margin-top: .4em; color: var(--warm); }
+
+/* the finger, above the paper: a ring of light, open in the middle so that it never hides the word it points at */
+#finger { --s: calc(var(--u) * 7.4); position: fixed; left: 0; top: 0; width: var(--s); height: var(--s); margin: calc(var(--s) / -2) 0 0 calc(var(--s) / -2); pointer-events: none; overflow: visible; opacity: 0; transition: opacity .25s; will-change: transform; filter: drop-shadow(0 0 .3em rgba(20, 8, 26, .55)); }
+#finger.on { opacity: 1; } #finger circle, #finger path { fill: none; }
+#finger .edge { stroke: rgba(44, 14, 18, .62); stroke-width: 6; } #finger .line { stroke: #fff0d0; stroke-width: 2.4; } #finger .bead { fill: #fff6df; stroke: rgba(44, 14, 18, .8); stroke-width: 1.4; } #finger .dot { fill: #fff6df; stroke: rgba(44, 14, 18, .8); stroke-width: 1.2; } #finger .dwell { stroke: #ff9a3d; stroke-width: 5; stroke-dasharray: var(--k, 0) 1; }
+#finger .ring { transition: transform .16s; animation: turn 9s linear infinite; } #finger .edge { transition: transform .16s; } #finger.lock .ring, #finger.lock .edge { transform: scale(1.16); } #finger.lock .line { stroke: #ffa64a; } #finger.lock .bead { fill: #ff9a3d; } #finger.lock .dot { fill: #e2452a; }
+#finger .burst { opacity: 0; } #finger .burst path { fill: #ffd38a; } #finger.bang .burst { animation: burst .42s ease-out; }
+@keyframes turn { to { rotate: 360deg; } } @keyframes burst { 0% { opacity: 1; transform: scale(.55); } 100% { opacity: 0; transform: scale(1.75); } }
+#set .opts button.aimed { outline: 2px solid #b8301f; outline-offset: 1px; } #set input.aimed, #set select.aimed { outline: 2px solid rgba(184, 48, 31, .7); outline-offset: .3em; border-radius: .4em; } #title .side button.aimed, #title .levels button.aimed { text-shadow: 0 0 1em #ffb648, 0 0 .3em #ffb648; opacity: 1; }

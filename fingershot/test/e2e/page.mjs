@@ -1,8 +1,8 @@
 /** Opens the real page in a headless browser with the clock in our hands. Shared by the tests that play the game. */
-import fs from 'node:fs'; import path from 'node:path'; import { createRequire } from 'node:module'; import { serve, ROOT } from '../../tools/serve.mjs'; import { HEAD, app, packs } from '../../tools/pack.mjs';
+import fs from 'node:fs'; import path from 'node:path'; import { createRequire } from 'node:module'; import { serve, ROOT } from '../../tools/serve.mjs'; import { HEAD, app, plain, sizes } from '../../tools/pack.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 export async function open({ w = 960, h = 540, query = 'manual', args = [], context = {}, init = '' } = {}) {
-  const P = await packs(), routes = { '/': HEAD({ body: '<script src="/app.js"></script>' }), '/app.js': Buffer.from(await app(P)) }; for (const [n, b] of Object.entries(P)) routes[`/assets/${n}.bin`] = b;
+  const F = await plain(), routes = { '/': HEAD({ body: '<script src="/app.js"></script>' }), '/app.js': Buffer.from(await app(sizes(F))) }; for (const [n, b] of Object.entries(F)) routes[`/assets/${n}`] = b;
   const s = await serve({ routes }), b = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--use-angle=swiftshader', ...args] }), ctx = await b.newContext({ viewport: { width: w, height: h }, ...context }); if (init) await ctx.addInitScript(init);
   const p = await ctx.newPage(), problems = [], outside = []; await ctx.route((u) => !u.href.startsWith(s.url) && !/^(blob|data):/.test(u.href), (r) => { outside.push(r.request().url()); return r.abort(); });
   p.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/GPU stall|ReadPixels|INFO: Created|AudioContext was not/.test(m.text())) { problems.push(m.text().slice(0, 900)); console.log('[page]', m.text().slice(0, 900)); } }); p.on('pageerror', (e) => { problems.push(e.message); console.log('[pageerror]', e.stack?.slice(0, 900)); });

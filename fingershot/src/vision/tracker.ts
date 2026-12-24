@@ -15,6 +15,8 @@ export class Tracker {
   /** attempts by the vision library to phone home, all refused; shown to the player as a receipt */
   blocked = { count: 0, hosts: new Set<string>() };
   running = false;
+  /** the camera was unplugged, or taken back by the browser or the system */
+  onLost: () => void = () => {};
   headTracking = true;
   private worker: Worker | null = null;
   private stream: MediaStream | null = null;
@@ -63,7 +65,8 @@ export class Tracker {
       if (n === 'OverconstrainedError') this.stream = await navigator.mediaDevices.getUserMedia({ video: true });
       else throw new CameraError(n === 'NotAllowedError' || n === 'SecurityError' ? 'denied' : n === 'NotFoundError' ? 'missing' : n === 'NotReadableError' || n === 'AbortError' ? 'busy' : 'failed', (e as Error).message);
     }
-    this.video.srcObject = this.stream;
+    const S = this.stream; for (const t of S.getVideoTracks()) t.addEventListener('ended', () => { if (this.stream === S) { this.closeCamera(); this.onLost(); } });
+    this.video.srcObject = S;
     await this.video.play();
     this.running = true;
     this.pump();

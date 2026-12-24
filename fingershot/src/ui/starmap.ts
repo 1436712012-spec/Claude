@@ -13,7 +13,7 @@ export function starMap(w: World, relit: number, W = 1600, H = 900): HTMLCanvasE
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; g.globalAlpha = 0.05; g.strokeStyle = '#cfd4ff'; for (let i = 0; i < 1500; i++) { const x = rnd() * W, y = rnd() * H, a = rnd() * 6.3, l = 8 + rnd() * 30; g.lineWidth = 0.5 + rnd() * 0.8; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + Math.cos(a) * l * 0.5 + rnd() * 6, y + Math.sin(a) * l * 0.5, x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); } g.globalAlpha = 1;
   // the first light of the morning along the lower edge
   const dawn = g.createRadialGradient(W / 2, H * 1.18, 0, W / 2, H * 1.18, W * 0.62); dawn.addColorStop(0, 'rgba(255,190,110,.62)'); dawn.addColorStop(0.5, 'rgba(220,110,110,.22)'); dawn.addColorStop(1, 'rgba(120,70,150,0)'); g.fillStyle = dawn; g.fillRect(0, 0, W, H);
-  const at = (s: Star): [number, number] => [W / 2 + s.x / 8 * W * 0.47, H * 0.385 - s.y / 4.5 * H * 0.31];
+  const at = (s: Star): [number, number] => [W / 2 + s.x / 8 * W * 0.47, H * 0.42 - s.y / 4.5 * H * 0.29];
   // the heavy shots of each watch, in the order they were fired, become one constellation
   for (let n = 0; n < 5; n++) { const big = w.stars.filter((s) => s.stage === n && s.size > 1.2).slice(0, 26); g.strokeStyle = TINT[n]; g.globalAlpha = 0.34; g.lineWidth = 1.2; g.setLineDash([2, 5]); g.beginPath(); big.forEach((s, i) => { const [x, y] = at(s); if (i && Math.hypot(x - at(big[i - 1])[0], y - at(big[i - 1])[1]) < W * 0.34) g.lineTo(x, y); else g.moveTo(x, y); }); g.stroke(); g.setLineDash([]); }
   g.globalAlpha = 1; g.globalCompositeOperation = 'lighter';

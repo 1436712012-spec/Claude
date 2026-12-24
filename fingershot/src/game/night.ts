@@ -8,7 +8,7 @@ import { BLESSINGS, DEFAULTS, UI, type Settings } from '../ui/ui';
 import { starMap } from '../ui/starmap';
 import { CREDITS } from '../ui/credits';
 import type { Sound } from '../audio/sound';
-import { CameraError, type Tracker } from '../vision/tracker';
+import { CameraError, type CameraProblem, type Tracker } from '../vision/tracker';
 import { clamp } from '../render/gfx';
 import { errand, fill, hosted, save } from '../platform';
 import { asset } from '../assets';
@@ -20,7 +20,7 @@ export class Night {
   w = new World(); settings: Settings = { ...DEFAULTS, ...store.get<Partial<Settings>>('settings', {}) };
   mouse: MousePad; hands: HandsPad; pad: Pad; paused = false; playing = false; relit = 0;
   /** where the light points while nobody is holding it */
-  private ghost: { aim: [number, number] | null; lamp: boolean } = { aim: null, lamp: false }; private hour = 0; private pointer: [number, number] = [0, 0]; private back = 0; private pausedBy: 'away' | 'key' = 'key'; private menuOpen = false; private watchers = new Set<() => void>(); private cut!: (e: Error) => void; private leash!: Promise<never>; private hurry = 1; private zeroing = false;
+  private ghost: { aim: [number, number] | null; lamp: boolean } = { aim: null, lamp: false }; private hour = 0; private pointer: [number, number] = [0, 0]; private back = 0; private pausedBy: 'away' | 'key' | 'asleep' = 'key'; private atTitle = false; private menuOpen = false; private watchers = new Set<() => void>(); private cut!: (e: Error) => void; private leash!: Promise<never>; private hurry = 1; private zeroing = false;
   onSettings: (s: Settings, k: keyof Settings) => void = () => {};
 
   constructor(public view: View, public ui: UI, public sound: Sound, public tracker: Tracker, canvas: HTMLCanvasElement) {
@@ -28,8 +28,11 @@ export class Night {
     this.mouse = new MousePad(canvas, (x, y) => view.box.toPlane(x, y), H); this.hands = new HandsPad(tracker, H); this.pad = this.mouse; view.listen(this.w); this.w.on((h) => { sound.hear(h); this.hear(h); }); this.apply(); this.rope();
     ui.onAim = () => sound.touch('aim'); ui.onShoot = () => { sound.unlock(); sound.touch('choose'); if (this.pad.kind === 'hands') view.nudge(); };
     ui.onStay = (v) => { if (v === 'fill') fill(); if (v.startsWith('level')) { this.settings.level = Number(v.slice(5)); ui.level(this.settings.level); this.save(); const w = this.w; w.lives = w.maxLives = DIFFICULTIES[this.settings.level].lives; w.tell({ type: 'life' }); } };
-    window.addEventListener('keydown', (e: KeyboardEvent) => { if (e.code === 'KeyF' && !e.ctrlKey && !e.metaKey) fill(); if (e.code === 'Escape' || e.code === 'KeyP') { if (this.paused) this.resume?.('go'); else if (this.playing) void this.rest('key'); } });
-    document.addEventListener('visibilitychange', () => { if (document.hidden && this.playing && !this.paused) void this.rest('key'); });
+    window.addEventListener('keydown', (e: KeyboardEvent) => { if (e.code === 'KeyF' && !e.ctrlKey && !e.metaKey) fill(); if (e.code === 'Escape' || e.code === 'KeyP') { if (this.paused) this.resume?.('go'); else if (this.playing && !ui.isOn('out')) void this.rest('key'); } });
+    let nap = 0; document.addEventListener('visibilitychange', () => { clearTimeout(nap);
+      if (document.hidden) { if (this.playing && !this.paused && !ui.isOn('out')) void this.rest('key'); nap = window.setTimeout(() => tracker.closeCamera(), Night.NAP * 1000); }
+      else if (this.wanted && !tracker.running && !(this.paused && this.pausedBy === 'asleep')) void this.mend(null); });
+    tracker.onLost = () => { if (this.wanted) void this.mend('lost'); };
   }
   private rope() { this.leash = new Promise<never>((_, no) => { this.cut = no; }); this.leash.catch(() => {}); }
   private save() { store.set('settings', this.settings); }
@@ -42,17 +45,36 @@ export class Night {
   wait(s: number) { return this.until(() => false, s); }
   private home() { this.watchers.clear(); const c = this.cut; this.rope(); c(new Cut()); }
 
+  /* ------------------------------------------------------------ camera */
+  // The camera is open exactly as long as somebody may be standing in front of it: it closes behind a hidden tab, in an
+  // empty room, and when the mouse takes over.
+  private mending: Promise<void> | null = null; private wanted = false; static NAP = 20; static ALONE = 180;
+  private mend(why: CameraProblem | 'lost' | null) { return (this.mending ??= this.reopen(why).finally(() => { this.mending = null; })); }
+  private async reopen(why: CameraProblem | 'lost' | null) {
+    const { ui, tracker } = this; if (why && this.playing && !this.paused && !ui.isOn('out')) void this.rest('key');
+    for (;;) {
+      if (why && await ui.trouble(why) === 'mouse') { this.toMouse(); if (this.paused) this.resume?.('again'); else if (!this.playing && !this.atTitle) this.home(); return; }
+      try { await tracker.openCamera(this.settings.camera || undefined); this.hands.settle(); this.hands.away = 0; return; } catch (e) { why = e instanceof CameraError ? e.problem : 'failed'; }
+    }
+  }
+  private toMouse() { this.wanted = false; this.tracker.closeCamera(); this.pad = this.mouse; this.mouse.settle(); if (this.atTitle) { this.view.showSight = 0; this.ghost.lamp = true; } }
+  /** nobody has been here for a while */
+  private doze() { if (this.paused) { this.tracker.closeCamera(); this.pausedBy = 'asleep'; this.resume?.('again'); } else { this.toMouse(); if (!this.playing && !this.atTitle) this.home(); } }
+
   /* ------------------------------------------------------------- frame */
   frame(real: number, draw = true) {
     const { w, view, ui, pad } = this; real *= this.hurry; this.mouse.update(real); if (pad !== this.mouse) pad.update(real); const c = pad.control; view.hand.mirror = pad.kind === 'hands' && this.hands.pilot.gunSide === 'Left' ? -1 : 1; view.handBase[0] = 5.6 * view.hand.mirror;
     if (this.ghost.aim) { c.aim = this.ghost.aim; c.aimSeen = true; c.held = false; c.shots = []; } if (this.ghost.lamp) { const t = view.now * 0.5; c.lamp = [-5.05 + Math.sin(t) * 0.9, -0.85 + Math.sin(t * 1.7) * 0.4]; c.lampSeen = true; c.fist = c.push = c.blade = false; }
     const menus = ['title', 'lens', 'trouble', 'perks', 'pause', 'out', 'dawn', 'set', 'tutor'].some((s) => ui.isOn(s)); this.menuOpen = menus; document.body.classList.toggle('playing', !menus && !ui.isOn('load'));
-    if (this.paused) { const k = 1 - Math.exp(-real / 0.03); this.pointer = [this.pointer[0] + (c.aim[0] - this.pointer[0]) * k, this.pointer[1] + (c.aim[1] - this.pointer[1]) * k]; w.sight = this.pointer; } else this.pointer = [...w.sight];
-    if (menus && pad.kind === 'hands' && !this.zeroing) { const [x, y] = view.box.toCss(this.pointer[0], this.pointer[1]), over = ui.aim(c.aimSeen ? x : -1, y, real, this.settings.trigger === 'auto'); if (over) { if (c.shots.length) ui.shoot(); c.shots = []; c.held = false; } }
+    if (this.paused || w.over) { const k = 1 - Math.exp(-real / 0.03); this.pointer = [this.pointer[0] + (c.aim[0] - this.pointer[0]) * k, this.pointer[1] + (c.aim[1] - this.pointer[1]) * k]; w.sight = this.pointer; } else this.pointer = [...w.sight];
+    // while a lesson is on the painted crosshair stays, and the finger only shows on top of the button that skips it
+    const panel = menus && pad.kind === 'hands' && !this.zeroing; if (panel) { const [x, y] = view.box.toCss(this.pointer[0], this.pointer[1]), over = ui.aim(c.aimSeen ? x : -1, y, real, this.settings.trigger === 'auto', ui.isOn('tutor')); view.pointing = c.aimSeen && (over || !ui.isOn('tutor')); if (over) { if (c.shots.length) ui.shoot(); c.shots = []; c.held = false; } } else { ui.lower(); view.pointing = false; }
     if (!this.paused) { this.hour += real; w.step(real, c); }
     view.frozen = this.paused; if (this.settings.depth && !this.paused) { const e = pad.kind === 'hands' ? this.hands.eye : null; view.eyeWant = e ? { x: clamp(e[0] * 5.5, -1.3, 1.3), y: clamp(e[1] * 4, -0.7, 0.7) } : { x: w.crane.x * 0.045, y: w.crane.y * 0.04 }; } else view.eyeWant = { x: 0, y: 0 };
     view.step(real, w, c, pad.look); if (draw) view.render(w, c, pad.look); this.sound.update(real, w); if (this.playing) ui.update(real, w, pad.kind === 'hands' ? this.hands.pilot : null, this.tracker.stats.light);
-    if (this.playing && pad.kind === 'hands') { if (!this.paused && pad.away > 1.3) void this.rest('away'); else if (this.paused && this.pausedBy === 'away') { this.back = pad.away === 0 ? this.back + real : 0; if (this.back > 0.8) this.resume?.('go'); } }
+    if (pad.kind === 'hands' && this.tracker.running && pad.away > (this.atTitle ? 0.25 : 1) * Night.ALONE) this.doze();
+    // lowering the hands stops the game, except where nothing can happen anyway: reading the cards takes a while
+    if (this.playing && pad.kind === 'hands') { if (!this.paused && !menus && pad.away > 1.3) void this.rest('away'); else if (this.paused && this.pausedBy === 'away') { this.back = pad.away === 0 ? this.back + real : 0; if (this.back > 0.8) this.resume?.('go'); } }
     for (const f of [...this.watchers]) f();
   }
 
@@ -68,7 +90,9 @@ export class Night {
   private resume: ((v: string) => void) | null = null;
   async rest(why: 'away' | 'key') {
     if (this.paused) return; this.paused = true; this.pausedBy = why; this.back = 0; this.sound.pause(true); this.pad.settle(); this.ui.show('card', false); let v = '';
-    while (v !== 'go' && v !== 'home' && v !== 'zero') { const pick = this.ui.pause(this.pad.kind === 'hands', why); v = await Promise.race([pick, new Promise<string>((ok) => { this.resume = ok; })]); if (v === 'settings') { this.ui.show('pause', false); if (await this.openSettings() === 'zero' && this.pad.kind === 'hands') v = 'zero'; } }
+    while (v !== 'go' && v !== 'home' && v !== 'zero') { const pick = this.ui.pause(this.pad.kind === 'hands', this.pausedBy); v = await Promise.race([pick, new Promise<string>((ok) => { this.resume = ok; })]);
+      if (v === 'go' && this.pad.kind === 'hands' && !this.tracker.running) { await this.mend(null); this.pausedBy = 'away'; v = this.pad === this.mouse ? 'go' : 'again'; }
+      if (v === 'settings') { this.ui.show('pause', false); if (await this.openSettings() === 'zero' && this.pad.kind === 'hands') v = 'zero'; } }
     this.resume = null; this.ui.show('pause', false); this.pad.settle(); this.w.flow = 0.05; this.sound.pause(false); this.paused = false; if (v === 'home') this.home(); if (v === 'zero') { const was = this.w.crane.inv; this.w.crane.inv = 99; await this.zero(true).catch(() => {}); this.w.crane.inv = Math.max(was, 1.5); }
   }
   async openSettings() {
@@ -77,43 +101,49 @@ export class Night {
   }
 
   /* ----------------------------------------------------------- evening */
-  async run() { for (;;) { try { await this.evening(); } catch (e) { if (!(e instanceof Cut)) throw e; } this.playing = false; this.paused = false; this.ui.setBoss(null); this.view.scoutTo = 0; this.w.wipe(); } }
+  async run() { for (;;) { try { await this.evening(); } catch (e) { if (!(e instanceof Cut)) throw e; } this.playing = this.paused = this.zeroing = false; this.hands.onShot = null; this.ui.setBoss(null); this.view.scoutTo = 0; this.w.wipe(); } }
 
   private async evening() {
-    let how = this.errand ? 'camera' : await this.title(); this.errand = false; if (how === 'camera') { if (!(await this.lightUp())) how = 'mouse'; } if (how === 'mouse') this.pad = this.mouse;
+    let how = this.errand ? 'camera' : await this.title(); this.errand = false; if (how === 'camera') { if (!(await this.lightUp())) how = 'mouse'; } if (how === 'mouse') this.toMouse(); this.atTitle = false;
     this.ui.only(); this.w.reset(DIFFICULTIES[this.settings.level]); this.relit = 0; this.view.hushAway(); this.view.showSight = 1; this.view.showCrane = 1; this.ghost = { aim: null, lamp: false };
     if (this.pad.kind === 'hands') await this.zero(); await this.learn(); await this.watches(); await this.dawn();
   }
 
   private async title(): Promise<string> {
-    const { view, ui, w, sound } = this; this.pad = this.mouse; ui.only(); w.reset(DIFFICULTIES[this.settings.level]); w.noFire = true; view.showSight = 0; view.showCrane = 1; this.ghost = { aim: [View.LETTERS[0], View.LETTER_Y], lamp: true }; if (view.stage !== 0) { view.travel(0); await this.until(() => !view.travelling, 8); } view.hush(); sound.scene('hush'); await this.wait(0.9);
-    for (let i = 0; i < 4; i++) { this.ghost.aim = [View.LETTERS[i], View.LETTER_Y]; await this.wait(i ? 0.34 : 0.5); view.strike(i); sound.touch('letter', i); await this.wait(0.42); } this.ghost.aim = null; w.noFire = false; sound.scene('title');
+    const { view, ui, w, sound } = this; this.atTitle = true; if (!this.tracker.running) this.pad = this.mouse; ui.only(); w.reset(DIFFICULTIES[this.settings.level]); w.noFire = true; view.showSight = 0; view.showCrane = 1; this.ghost = { aim: [View.LETTERS[0], View.LETTER_Y], lamp: true }; if (view.stage !== 0) { view.travel(0); await this.until(() => !view.travelling, 8); } view.hush(); sound.scene('hush');
+    // four shots open the four letters; whoever clicks, and whoever has a slow computer, gets them all at once
+    let rush = false; const hurry = () => { rush = true; }, t0 = performance.now(), beat = (s: number) => this.until(() => rush || (!this.byHand && performance.now() - t0 > 7000), s); addEventListener('pointerdown', hurry); addEventListener('keydown', hurry);
+    try { await beat(0.9); for (let i = 0; i < 4; i++) { this.ghost.aim = [View.LETTERS[i], View.LETTER_Y]; await beat(i ? 0.34 : 0.5); view.strike(i); sound.touch('letter', i); await beat(0.42); } } finally { removeEventListener('pointerdown', hurry); removeEventListener('keydown', hurry); } w.noFire = false; sound.scene('title');
+    // whoever played with bare hands goes on with bare hands
+    const bare = this.pad.kind === 'hands'; this.ghost = { aim: null, lamp: !bare }; view.showSight = bare ? 1 : 0;
     for (;;) {
-      const v = await this.on(ui.title({ best: store.get('best', 0), level: this.settings.level, levels: [{ name: '静夜', line: '慢一些，七盏灯' }, { name: '长夜', line: '刚刚好，五盏灯' }, { name: '无明', line: '又快又密，三盏灯' }], camera: !!navigator.mediaDevices?.getUserMedia && !this.noCamera, again: false }));
+      const v = await this.on(ui.title({ best: store.get('best', 0), level: this.settings.level, levels: [{ name: '静夜', line: '慢一些，七盏灯' }, { name: '长夜', line: '刚刚好，五盏灯' }, { name: '无明', line: '又快又密，三盏灯' }], camera: !!navigator.mediaDevices?.getUserMedia, bare: this.pad.kind === 'hands' }));
       if (v === 'settings') { await this.on(this.openSettings()); continue; } if (v === 'credits') { await this.on(ui.credits(CREDITS, async () => new TextDecoder().decode(await asset('licences')))); continue; } sound.unlock(); return v;
     }
   }
-  noCamera = false; private errand = errand.pending;
+  private errand = errand.pending;
+  /** a test turns the clock by hand: real time means nothing then */
+  byHand = false;
 
   /** permission, model, and both hands in view */
   private async lightUp(): Promise<boolean> {
-    const { ui, tracker, hands } = this; ui.only(); ui.lens(null); this.sound.scene('lens'); this.view.showSight = 0; const phase = { cam: 0, load: 0 }; tracker.onProgress = (v) => { phase.load = v; }; const tick = () => { const k = phase.load; ui.lensProgress(Math.min(0.99, k), !phase.cam ? '请在浏览器的提示里允许使用摄像头' : k < 0.5 ? '正在取来识别手势的模型' : '正在教灯认识你的手'); }; this.watchers.add(tick);
+    const { ui, tracker, hands } = this; this.atTitle = false; ui.only(); ui.lens(null); this.sound.scene('lens'); this.view.showSight = 0; const phase = { cam: 0, load: 0 }; tracker.onProgress = (v) => { phase.load = v; }; const tick = () => { const k = phase.load; ui.lensProgress(Math.min(0.99, k), !phase.cam ? '请在浏览器的提示里允许使用摄像头' : k < 0.5 ? '正在取来识别手势的模型' : '正在教灯认识你的手'); }; this.watchers.add(tick);
     for (;;) {
-      try { const load = tracker.load('auto'); load.catch(() => {}); errand.begin(); await this.on(tracker.openCamera(this.settings.camera || undefined)); errand.end(); phase.cam = 1; ui.lens(tracker.video); await this.on(load); break; }
-      catch (e) { if (e instanceof Cut) throw e; const p = e instanceof CameraError ? e.problem : 'failed'; if (!(e instanceof CameraError)) console.error(e); const v = await this.on(ui.trouble(p, p === 'failed' ? String((e as Error).message).slice(0, 160) : hosted && p === 'denied' ? '刚刚点过允许的话，页面会自己刷新一次，再点一下就能接着走。手机上的 Claude 应用用不了摄像头。' : '')); errand.end(); if (v === 'mouse') { this.watchers.delete(tick); tracker.closeCamera(); ui.show('lens', false); return false; } phase.cam = 0; ui.lens(null); }
+      try { const load = tracker.load('auto'); load.catch(() => {}); if (!tracker.running) { errand.begin(); await this.on(tracker.openCamera(this.settings.camera || undefined)); errand.end(); } this.wanted = true; phase.cam = 1; ui.lens(tracker.video); await this.on(load); break; }
+      catch (e) { if (e instanceof Cut) throw e; const p = e instanceof CameraError ? e.problem : 'failed'; if (!(e instanceof CameraError)) console.error(e); const v = await this.on(ui.trouble(p, p === 'failed' ? String((e as Error).message).slice(0, 160) : hosted && p === 'denied' ? '刚刚点过允许的话，页面会自己刷新一次，再点一下就能接着走。手机上的 Claude 应用用不了摄像头。' : '')); errand.end(); if (v === 'mouse') { this.watchers.delete(tick); this.toMouse(); ui.show('lens', false); return false; } phase.cam = 0; ui.lens(null); }
     }
-    this.watchers.delete(tick); ui.lensProgress(1, ''); this.pad = hands; let hold = 0, single = 0, one = false, left = false, last = this.hour; const pick = ui.answer(); void pick.then((v) => { if (v === 'one') one = true; else if (v === 'mouse') left = true; }); ui.lensChoices(['改用鼠标', 'mouse']); let offered = false; if (this.settings.side === 'auto') hands.pilot.gunSide = 'Right';
+    this.watchers.delete(tick); ui.lensProgress(1, ''); this.pad = hands; let hold = 0, single = 0, one = false, left = false, last = this.hour; const pick = ui.answer('lens'); void pick.then((v) => { if (v === 'one') one = true; else if (v === 'mouse') left = true; }); ui.lensChoices(['改用鼠标', 'mouse']); let offered = false; if (this.settings.side === 'auto') hands.pilot.gunSide = 'Right';
     await this.until(() => { const dt = this.hour - last; last = this.hour; const P = hands.pilot; if (this.settings.side === 'auto') P.autoRole(dt); const g = P.gun.seen && P.gun.pose === 'gun', l = P.lamp.seen && P.lamp.pose === 'palm'; hold = clamp(hold + (g && l ? dt / 0.9 : -dt * 1.5), 0, 1); single = g && !P.lamp.seen ? single + dt : Math.max(0, single - dt); if (single > 3.5 && !offered) { offered = true; ui.lensChoices(['只用一只手', 'one'], ['改用鼠标', 'mouse']); } ui.lensUpdate(P, tracker.stats.light, hold); return hold >= 1 || one || left; });
-    if (left) { tracker.closeCamera(); this.pad = this.mouse; ui.show('lens', false); return false; } this.sound.touch('mark'); hands.pilot.recentre(); await this.wait(0.35); ui.show('lens', false); store.set('camera', true); return true;
+    if (left) { this.toMouse(); ui.show('lens', false); return false; } this.sound.touch('mark'); hands.pilot.recentre(); await this.wait(0.35); ui.show('lens', false); store.set('camera', true); return true;
   }
 
   /** five lanterns teach the game this player's reach */
   private async zero(again = false) {
-    const { ui, w, hands, view } = this, P = hands.pilot; this.zeroing = true; if (!again) this.sound.scene('lesson'); const was = view.showSight; view.showSight = 0; w.noFire = true; P.calibration.reset(); let skip = false, dwelt = 0; void ui.answer().then((v) => { if (v === 'skip') skip = true; });
+    const { ui, w, hands, view } = this, P = hands.pilot; this.zeroing = true; if (!again) this.sound.scene('lesson'); const was = view.showSight; view.showSight = 0; w.noFire = true; P.calibration.reset(); let skip = false, dwelt = 0; const quit = () => (skip ||= this.pad !== hands); void ui.answer('tutor').then((v) => { if (v === 'skip') skip = true; });
     const spots: [number, number][] = [[0.5, 0.42], [0.2, 0.28], [0.8, 0.62], [0.8, 0.28], [0.22, 0.62]];
-    for (let i = 0; i < spots.length && !skip; i++) {
+    for (let i = 0; i < spots.length && !quit(); i++) {
       ui.tutor(i, 5, '校枪', this.settings.trigger === 'auto' ? '指着灯笼，停一小会儿' : '眼睛看着灯笼，食指指着它，拇指往下一扣'); const [x, y] = hands.plane(spots[i]), b = w.spawn(new Beacon(w, x, y, 0, 1.9, false)); let got: [number, number] | null = null, still = 0, last = this.hour, t = 0; await this.wait(i ? 0.45 : 0.9);
-      hands.onShot = (p) => { got = [...p]; }; await this.until(() => { const dt = this.hour - last; last = this.hour; t += dt; const G = P.tracks[P.gunSide], ready = G.seen && G.pose === 'gun'; still = ready && G.speed < 0.07 ? still + dt : Math.max(0, still - dt * 2); if ((this.settings.trigger === 'auto' && still > 0.75) || (t > 9 && still > 1.1)) { got = [...G.point] as [number, number]; dwelt++; } if (t > 6 && this.settings.trigger !== 'auto') ui.tutor(i, 5, '校枪', '拇指先抬高，再快快扣下去；扣不响，指着灯笼停一会儿也行'); return !!got || skip; }); hands.onShot = null;
+      hands.onShot = (p) => { got = [...p]; }; await this.until(() => { const dt = this.hour - last; last = this.hour; t += dt; const G = P.tracks[P.gunSide], ready = G.seen && G.pose === 'gun'; still = ready && G.speed < 0.07 ? still + dt : Math.max(0, still - dt * 2); if ((this.settings.trigger === 'auto' && still > 0.75) || (t > 9 && still > 1.1)) { got = [...G.point] as [number, number]; dwelt++; } if (t > 6 && this.settings.trigger !== 'auto') ui.tutor(i, 5, '校枪', '拇指先抬高，再快快扣下去；扣不响，指着灯笼停一会儿也行'); return !!got || quit(); }); hands.onShot = null;
       if (got) { P.calibration.add(got, spots[i]); view.hand.kick = 1.2; w.tell({ type: 'shot', from: 0, to: b.pos, aim: [x, y], beads: 1, auto: false, hit: null, depth: 26 }); b.take(); } else w.kill(b); await this.wait(0.3);
     }
     if (P.calibration.samples.length >= 3) { const keep = { o: [...P.gunReach.origin] as [number, number], g: [...P.gunReach.gain] as [number, number] }, { error } = P.calibration.apply(P.gunReach);
@@ -124,7 +154,7 @@ export class Night {
   }
 
   private async learn() {
-    const { ui, w } = this, kind = this.pad.kind, done = store.get<string[]>('learned', []); if (done.includes(kind)) return; this.sound.scene('lesson'); w.safe = true; let skip = false; const hear = () => void ui.answer().then((v) => { if (v === 'skip') skip = true; else hear(); }); hear();
+    const { ui, w } = this, kind = this.pad.kind, done = store.get<string[]>('learned', []); if (done.includes(kind)) return; this.sound.scene('lesson'); w.safe = true; let skip = false; const hear = () => void ui.answer('tutor').then((v) => { if (v === 'skip') skip = true; else hear(); }); hear();
     // zeroing has already taught hands to shoot; without a hammer there is nothing to charge
     const list = LESSONS.filter((l) => kind === 'mouse' || (l.id !== 'shoot' && !(l.id === 'charge' && this.settings.trigger === 'auto'))), step = (i: number, l: Lesson) => ui.tutor(i, list.length, l.head, l[kind]); const ok = (f: () => boolean, most = 60) => this.until(() => skip || f(), most);
     for (let i = 0; i < list.length && !skip; i++) {

@@ -33,7 +33,7 @@ export class View {
   now = 0; stage = -1; ready = false; ppu = PPU.low;
   /** conveyor speed in sheets per second */
   cruise = 0.55; private rush = 0;
-  handBase: [number, number] = [5.6, -2.5]; handHue = 0xb4632a; handScale = 25; showHand = 1; showSight = 1; showCrane = 1;
+  handBase: [number, number] = [5.6, -2.5]; handHue = 0xb4632a; handScale = 25; showHand = 1; showSight = 1; showCrane = 1; /** the finger is over a panel: no second crosshair underneath */ pointing = false;
   /** 1 = the crane has flown ahead to look at the way (while the player reads) */
   scoutTo = 0; private scout = 0; private craneAt = new THREE.Vector3();
   /** where the light leaves the fingertip */
@@ -181,7 +181,7 @@ export class View {
     T.begin(); const [sx, sy] = w.sight, tx = this.tip[0], ty = this.tip[1];
     for (const f of this.flashes) if (f.top) { const k = f.t / f.T, s = lerp(f.a, f.b, 1 - (1 - k) ** 3), v = (1 - k) ** 1.4; T.put(f.kind, f.x, f.y, f.z, s, s, f.rot, f.c[0] * v, f.c[1] * v, f.c[2] * v, v, lerp(f.p0, f.p1, k)); }
     if (this.showHand > 0.3) { const q = 0.16 + 0.035 * w.beads + this.tipFlash * 0.4; T.put(Fx.Glow, tx, ty, 0.2, 0.30 + 0.05 * w.beads, 0.30 + 0.05 * w.beads, 0, 2.2 * q, 1.3 * q, 0.6 * q); for (let i = 0; i < w.beads; i++) { const a = t * 3.2 + i / 6 * 6.283; T.put(Fx.Glow, tx + Math.cos(a) * 0.44, ty + Math.sin(a) * 0.44, 0.2, 0.10, 0.10, 0, 1.9, 1.2, 0.55); } if (this.tipFlash > 0.05) T.put(Fx.Flare, tx, ty, 0.2, 0.5 + this.tipFlash * 0.7, 0.5 + this.tipFlash * 0.7, t * 9, 2 * this.tipFlash, 1.3 * this.tipFlash, 0.7 * this.tipFlash); }
-    if (c.aimSeen && this.showSight > 0.02 && !w.over) { const hot = !!w.locked, weak = hot && w.locked!.mult > 1.2, col: Ink = weak ? [1.9, 1.0, 0.3] : hot ? [1.7, 0.62, 0.36] : [1.25, 1.15, 0.95]; if (w.blade.on) { T.put(Fx.Glow, sx, sy, 0, 0.5, 0.5, 0, 0.5, 0.9, 1.1); T.put(Fx.Arc, sx, sy, 0, 0.42, 0.42, 0, 0.6, 1.1, 1.3, 1, w.edge); } else T.put(Fx.Cross, sx, sy, 0, 0.52, 0.52, hot ? t * 0.7 : 0, col[0], col[1], col[2], 1, clamp(c.hammer, 0, 1) * 0.999 + w.beads * 2); }
+    if (c.aimSeen && this.showSight > 0.02 && !this.pointing && !w.over) { const hot = !!w.locked, weak = hot && w.locked!.mult > 1.2, col: Ink = weak ? [1.9, 1.0, 0.3] : hot ? [1.7, 0.62, 0.36] : [1.25, 1.15, 0.95]; if (w.blade.on) { T.put(Fx.Glow, sx, sy, 0, 0.5, 0.5, 0, 0.5, 0.9, 1.1); T.put(Fx.Arc, sx, sy, 0, 0.42, 0.42, 0, 0.6, 1.1, 1.3, 1, w.edge); } else T.put(Fx.Cross, sx, sy, 0, 0.52, 0.52, hot ? t * 0.7 : 0, col[0], col[1], col[2], 1, clamp(c.hammer, 0, 1) * 0.999 + w.beads * 2); }
     T.flush();
 
     const L = this.beams; L.begin(); for (const q of this.tracers) { const k = q.t / q.T, go = Math.min(1.02, k * 3.2), v = k < 0.3 ? 1 : (1 - (k - 0.3) / 0.7) ** 2; L.put(q.a, q.b, q.w * 1.5, q.w * (1 + (9 - q.b[2]) * 0.05), q.c[0] * v, q.c[1] * v, q.c[2] * v, go); }
