@@ -78,7 +78,7 @@ export function prepare(piece: Piece): Plan {
 
 export class Band {
   /** 0 alone with the zither … 3 everybody */ heat = 0; dark = false; piece: Piece | null = null; onBar: ((b: Bar, at: number, sec: number) => void) | null = null;
-  private plan: Plan | null = null; private queue: { t: number; c: Cue; sec: number }[] = []; private next = 0; private at = 0; private place = 0; private n = 0; private total = 0; private passes = new Map<string, number>(); private seed = 12345; private history: { t: number; chord: Chord }[] = []; private barAt = 0;
+  private plan: Plan | null = null; private queue: { t: number; c: Cue; sec: number }[] = []; private next = 0; private place = 0; private n = 0; private total = 0; private passes = new Map<string, number>(); private seed = 12345; private history: { t: number; chord: Chord }[] = []; private barAt = 0;
   constructor(private desk: Desk) {}
   private rnd = () => { this.seed = (this.seed * 48271) % 2147483647; return this.seed / 2147483647; };
   get spb() { return this.piece ? 60 / this.piece.bpm : 0.6; }
@@ -87,7 +87,7 @@ export class Band {
   play(piece: Piece | null, o: { on?: 'now' | 'beat' | 'bar'; fade?: number } = {}) {
     const now = this.desk.clock(); let t = now + 0.04; if (this.piece && o.on !== 'now') { const g = this.spb * (o.on === 'bar' ? this.piece.beats : 1); if (this.barAt <= now + 1) t = this.barAt + Math.ceil((now + 0.06 - this.barAt) / g) * g; }
     this.queue = this.queue.filter((q) => q.t < t - 0.01); this.desk.hush(t, o.fade ?? 0.9); this.piece = piece; if (!piece) { this.plan = null; return; }
-    this.plan = prepare(piece); this.next = t + (piece.breath ?? 0); this.at = 0; this.place = 0; this.n = 0; this.total = 0; this.passes.clear();
+    this.plan = prepare(piece); this.next = t + (piece.breath ?? 0); this.place = 0; this.n = 0; this.total = 0; this.passes.clear();
   }
   /** call often: writes the next bars and hands the notes over shortly before they are due */
   pump(ahead = 0.22) {

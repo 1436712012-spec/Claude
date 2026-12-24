@@ -20,7 +20,7 @@ export class Night {
   w = new World(); settings: Settings = { ...DEFAULTS, ...store.get<Partial<Settings>>('settings', {}) };
   mouse: MousePad; hands: HandsPad; pad: Pad; paused = false; playing = false; relit = 0;
   /** where the light points while nobody is holding it */
-  private ghost: { aim: [number, number] | null; lamp: boolean } = { aim: null, lamp: false }; private hour = 0; private pointer: [number, number] = [0, 0]; private back = 0; private pausedBy: 'away' | 'key' | 'asleep' = 'key'; private atTitle = false; private menuOpen = false; private watchers = new Set<() => void>(); private cut!: (e: Error) => void; private leash!: Promise<never>; private hurry = 1; private zeroing = false;
+  private ghost: { aim: [number, number] | null; lamp: boolean } = { aim: null, lamp: false }; private hour = 0; private pointer: [number, number] = [0, 0]; private back = 0; private pausedBy: 'away' | 'key' | 'asleep' = 'key'; private atTitle = false; private watchers = new Set<() => void>(); private cut!: (e: Error) => void; private leash!: Promise<never>; private hurry = 1; private zeroing = false;
   onSettings: (s: Settings, k: keyof Settings) => void = () => {};
 
   constructor(public view: View, public ui: UI, public sound: Sound, public tracker: Tracker, canvas: HTMLCanvasElement) {
@@ -65,7 +65,7 @@ export class Night {
   frame(real: number, draw = true) {
     const { w, view, ui, pad } = this; real *= this.hurry; this.mouse.update(real); if (pad !== this.mouse) pad.update(real); const c = pad.control; view.hand.mirror = pad.kind === 'hands' && this.hands.pilot.gunSide === 'Left' ? -1 : 1; view.handBase[0] = 5.6 * view.hand.mirror;
     if (this.ghost.aim) { c.aim = this.ghost.aim; c.aimSeen = true; c.held = false; c.shots = []; } if (this.ghost.lamp) { const t = view.now * 0.5; c.lamp = [-5.05 + Math.sin(t) * 0.9, -0.85 + Math.sin(t * 1.7) * 0.4]; c.lampSeen = true; c.fist = c.push = c.blade = false; }
-    const menus = ['title', 'lens', 'trouble', 'perks', 'pause', 'out', 'dawn', 'set', 'tutor'].some((s) => ui.isOn(s)); this.menuOpen = menus; document.body.classList.toggle('playing', !menus && !ui.isOn('load'));
+    const menus = ['title', 'lens', 'trouble', 'perks', 'pause', 'out', 'dawn', 'set', 'tutor'].some((s) => ui.isOn(s)); document.body.classList.toggle('playing', !menus && !ui.isOn('load'));
     if (this.paused || w.over) { const k = 1 - Math.exp(-real / 0.03); this.pointer = [this.pointer[0] + (c.aim[0] - this.pointer[0]) * k, this.pointer[1] + (c.aim[1] - this.pointer[1]) * k]; w.sight = this.pointer; } else this.pointer = [...w.sight];
     // while a lesson is on the painted crosshair stays, and the finger only shows on top of the button that skips it
     const panel = menus && pad.kind === 'hands' && !this.zeroing; if (panel) { const [x, y] = view.box.toCss(this.pointer[0], this.pointer[1]), over = ui.aim(c.aimSeen ? x : -1, y, real, this.settings.trigger === 'auto', ui.isOn('tutor')); view.pointing = c.aimSeen && (over || !ui.isOn('tutor')); if (over) { if (c.shots.length) ui.shoot(); c.shots = []; c.held = false; } } else { ui.lower(); view.pointing = false; }

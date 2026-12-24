@@ -36,7 +36,7 @@ export async function plain({ minify = false } = {}) {
 }
 export const HEAD = (o = {}) => `<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>弹指破夜</title>
-<meta name="claude:search" content="弹指破夜：用摄像头和双手玩的纸雕弹幕射击游戏。右手比枪弹指射击，左手掌灯躲避，五更闯关，把夜打穿。">
+<meta name="claude:search" content="《弹指破夜》是一款用摄像头和双手玩的弹幕射击闯关游戏：人站在屏幕外，右手比枪、拇指一扣就开火，左手张开带着纸鹤灯躲弹幕，握拳能让时间慢下来。画面是一座会动的纸雕灯箱，五更五关、四位守关者，每一枪都在夜幕上打出一个透光的洞，天亮时连成自己的星图。没有摄像头也可以用鼠标和键盘玩；摄像头画面只在这台电脑里辨认手势，不保存，不上传。Holes in the Night: a webcam finger-gun bullet-hell shooter inside a paper-cut lightbox.">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark">
 <style>html,body{margin:0;height:100%;background:#05060f}</style>${o.head ?? ''}</head><body><canvas id="stage" aria-label="弹指破夜"></canvas><noscript>这个游戏需要 JavaScript。</noscript>${o.body ?? ''}</body></html>`;
 export const app = (sizes = {}, extra = {}) => bundle(at('src/main.ts'), { loader: { '.css': 'text' }, define: { __SIZES__: JSON.stringify(sizes) }, ...extra });

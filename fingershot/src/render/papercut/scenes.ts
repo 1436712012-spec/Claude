@@ -3,7 +3,7 @@ import type { SdfBaker } from './sdf';
 import type { Palette } from '../sheets';
 import type * as THREE from 'three';
 import { Art, P, TAU, circle, crescent, curve, ellipse, petal, poly, rand, rect, ribbon, sample, spiralPts, type Pt, type Rand } from './art';
-import { FLOOR, cloud, curl, hangLantern, inlay, land, lattice, lotusFlower, lotusLeaf, pagoda, peak, pine, reeds, roof, valley, wavePts } from './motifs';
+import { FLOOR, cloud, curl, hangLantern, inlay, land, lattice, lotusFlower, lotusLeaf, pagoda, peak, pine, reeds, roof, valley } from './motifs';
 import { CURTAIN, SHEET } from '../sheets';
 
 export interface Design { art: THREE.Texture; jitter: number; }
@@ -285,4 +285,3 @@ export function sceneryJobs(b: SdfBaker, stage: number, ppu = PPU.high, only?: s
 }
 export function buildScenery(b: SdfBaker, stage: number, ppu = PPU.high, only?: string): Scenery { const s = sceneryJobs(b, stage, ppu, only); s.jobs.forEach((j) => j()); return s.result; }
 export const paletteOf = (stage: number) => STAGES[stage % STAGES.length].palette;
-void wavePts;

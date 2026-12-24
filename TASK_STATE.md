@@ -1,30 +1,29 @@
 # 弹指破夜 · 进度
 
-项目目录：`fingershot/`　分支：`claude/sleepy-einstein-q4hax5`　草稿 PR：#5
+项目目录：`fingershot/`　分支：`claude/sleepy-einstein-q4hax5`　草稿 PR：#5　玩法与开发说明：`fingershot/README.md`
 
 ## 已完成
-- 视觉管线：摄像头 → MediaPipe（独立线程，断网守卫）→ 比枪/握拳/双掌/手刀手势；校枪；单元测试
-- 渲染：纸雕灯箱、可打穿的夜幕、纸鹤灯、皮影手（21 个关节驱动）、弹幕、后期
-- 玩法：五更闯关、四位首领、破晓结尾、三档难度、九种窗花、机器人平衡测试
-- 界面：掌灯开场、标题、授权、校枪、教学、战斗、三选一、暂停、设置、灯灭、星图
-- 声音：115 段真实乐器录音（2.46 MB）+ 程序合成的纸声；15 首自适应乐曲；拟音全部取当时和声里的音
+- 视觉管线：摄像头 → MediaPipe（独立线程，断网守卫）→ 比枪/握拳/双掌/手刀手势；校枪；单手与左撇子
+- 渲染：纸雕灯箱、可打穿的夜幕、纸鹤灯、皮影手（21 个关节驱动）、弹幕、后期、画质调节器
+- 玩法：五更闯关、四位守关者、破晓结尾、三档难度、九种窗花、机器人平衡测试
+- 界面：掌灯开场、标题、授权、认手、校枪、教学、战斗、三选一、暂停、设置、灯灭、星图；全部能只用手操作（指尖灯）；竖窗和小窗有自己的排版
+- 摄像头生命周期：等授权时随时能退、拔线会发现并可重试、藏起标签页或长时间没人会自己关
+- 声音：115 段真实乐器录音（2.46 MB）+ 程序合成的纸声；15 首自适应乐曲
+- 打包：`dist/web/`（30 MB，全部是网页认识的格式）和 `dist/弹指破夜.html`（18 MB 单文件）
+- 测试：65 项单元测试；`npm run test:e2e` 九组浏览器测试（菜单、整夜通关、声音、摄像头、识别与隐私、两份成品）
 
 ## 进行中
-- 画质调节器在 30/48/50 Hz 屏幕上会无效降画质 → 独立成 `src/render/governor.ts` 并加单元测试
-- 模型下载进度条要反映真实字节数
+- 发布 claude.ai 页面（声明 camera、downloads、ui 能力）、发送离线版、更新 PR #5 描述
 
-## 待完成
-1. 小窗口、竖屏、手势操作菜单、自动暂停的页面级验证
-2. `tools/build.mjs`：网页版（多文件）+ 单文件离线版
-3. `test/e2e/run.mjs`：假摄像头打完整晚，断言零外部请求
-4. 规则层单元测试；`fingershot/README.md`；第三方许可清单
-5. 发布 claude.ai 页面（声明 camera 能力）、发送离线版、更新 PR #5 描述
+## 还没有验证，需要真人真机
+- 真实摄像头、真实光线、真手；claude.ai 上的摄像头授权（第一次允许后页面会自动刷新一次）
+- 真实显卡上的帧率；音乐听起来的感受（响度和峰值已测，没有人听过）
 
-## 下一步具体动作
-写 `src/render/governor.ts` 与 `test/unit/governor.test.mjs`，随后 `tools/build.mjs`。
+## 可以继续做的
+- 第五更偏短（约 40 秒），可以加一段四位守关者的影子一起谢幕的过场
+- 四个标题字同时被催开时的闪光可以再柔一点
 
 ## 常用命令（在 `fingershot/` 下）
-- `npm run dev` → http://127.0.0.1:5173
-- `npm test`　单元测试
+- `npm run dev` → http://localhost:5173；`npm run build`；`npm test`；`npm run test:e2e`
+- `node test/play/balance.mjs [still|novice|average|good]` 替身逐更试玩，看时长与难度
 - `node test/gallery/listen.mjs pines 40 1.5` 离线演奏并测响度；`python3 test/gallery/see.py pines` 画成图
-- `node test/e2e/camera.mjs`、`node test/e2e/sound.mjs`、`node test/e2e/vision.mjs CPU 12`

@@ -1,5 +1,5 @@
 /** Things a paper-cutter knows how to cut. All in world units, y up, origin at the foot of each motif. */
-import { Art, P, TAU, circle, crescent, curve, ellipse, petal, poly, rect, ribbon, sample, spiralPts, teardrop, type Pt, type Rand } from './art';
+import { Art, P, TAU, circle, crescent, curve, ellipse, petal, rect, ribbon, sample, spiralPts, teardrop, type Pt, type Rand } from './art';
 
 export const FLOOR = -16;
 
@@ -164,7 +164,6 @@ export function hangLantern(a: Art, x: number, y: number, s: number, o: { round?
   for (let i = -2; i <= 2; i++) a.stroke(P((p) => { p.moveTo(x + i * s * 0.035, cy - ry - s * 0.08); p.lineTo(x + i * s * 0.055, cy - ry - s * 0.42); }), s * 0.022, 0.5);
 }
 
-export function wavePts(x0: number, x1: number, y: number, amp: number, len: number, ph: number): Pt[] { return sample(Math.ceil((x1 - x0) / 0.3), (k) => { const x = x0 + (x1 - x0) * k; return [x, y + amp * Math.sin(x / len * TAU + ph)]; }); }
 
 /** a curling wave crest in the manner of old porcelain */
 export function curl(a: Art, x: number, y: number, s: number, flip = false, shade = 0.6) {

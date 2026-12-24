@@ -4,8 +4,8 @@
  * first watch comes home in daylight on the last.
  * Heat: 0 = a zither and somebody humming … 3 = everybody. Parts enter and leave at bar lines only.
  */
-import { type Bar, type Cue, type Piece, type Player, bass, beat, pads, rise, sparkle, strum, toll } from './band';
-import { ladder, rootNear } from './notes';
+import { type Cue, type Piece, type Player, bass, beat, pads, rise, sparkle, strum, toll } from './band';
+import { rootNear } from './notes';
 
 /* ------------------------------------------------------------------ tunes that are used more than once */
 const THEME = `6,. 2_ 3- | 1 2_ 1_ 6,- | 6,. 2_ 3 5 | ~3-- 0 | 6. 5_ 3- | 2 3_ 2_ 1- | 6, 1 2 3 | 6,---`;
@@ -30,7 +30,6 @@ const heartbeat = (vel: number, gap = 0.5): Player => (b) => { const out: Cue[] 
 /** a tone that leans on the note below before it arrives */
 const drone = (inst: string, near: number, vel: number, every = 1): Player => (b) => (b.total % every ? [] : [{ at: 0, inst, midi: rootNear(b.at(0), near), len: b.beats * every, say: { vel, attack: 1.2, release: 1.6, peak: 0.5 } }]);
 /** a fast tremolo of one finger on one string, only on long bars: the lute player's trick lent to the zither */
-const shiver = (lo: number, hi: number, vel: number, every: number): Player => (b: Bar) => { if (b.total % every !== every - 1) return []; const L = ladder(b.at(0), lo, hi), m = L[Math.floor(L.length / 2)], out: Cue[] = [], n = b.beats * 4; for (let i = 0; i < n; i++) out.push({ at: i / 4, inst: 'zheng', midi: i % 8 === 0 && L[0] ? L[0] : m, say: { vel: vel * (0.45 + 0.55 * i / n), dur: 0.35 } }); return out; };
 /** a tumble of drums before the door opens */
 const tumble = (inst: string, vel: number, beats = 1): Player => (b) => { if (!b.last) return []; const n = beats * 8; return Array.from({ length: n }, (_, i) => ({ at: b.beats - beats + beats * (i / n) ** 0.92, inst, midi: null, say: { vel: vel * (0.35 + 0.65 * (i / n) ** 1.4) } })); };
 
@@ -233,4 +232,3 @@ export const MORNING: Piece = {
 
 export const WATCHES = [PINES, WATER, FAIRNIGHT, PALACE, DAYBREAK], GUARDS = [KITE, KUN, NIAN, HOWL, DAYBREAK];
 export const EVERYTHING: Record<string, Piece> = { title: TITLE, lens: LENS, lesson: LESSON, rest: REST, out: OUT, pines: PINES, kite: KITE, water: WATER, kun: KUN, fair: FAIRNIGHT, nian: NIAN, palace: PALACE, howl: HOWL, daybreak: DAYBREAK, morning: MORNING };
-void shiver;

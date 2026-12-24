@@ -39,7 +39,7 @@ export class View {
   /** where the light leaves the fingertip */
   tip: [number, number] = [5, -1]; private tipFlash = 0; private lean = 0;
   private flashes: Flash[] = []; private tracers: Tracer[] = []; private glows: Glow[] = []; private scenery: Scenery | null = null; private old: Scenery | null = null; private jobs: (() => void)[] = []; private coming: Scenery | null = null; private n = 0;
-  private swap = 0; private world!: World; private bossGlow = 0; private dawnTo = 0; private dayK = -1; eyeWant = { x: 0, y: 0 };
+  private swap = 0; private dawnTo = 0; private dayK = -1; eyeWant = { x: 0, y: 0 };
 
   constructor(canvas: HTMLCanvasElement, o: { sheets?: number; holes?: number; stars?: number } = {}) { this.box = new Lightbox(canvas, o); }
 
@@ -82,7 +82,7 @@ export class View {
   get travelling() { return (!!this.coming && this.go) || this.swap > 0 || this.rush > 0.4; }
 
   /** a menu was hit */ nudge() { this.hand.kick = 1.1; this.tipFlash = 1.1; }
-  listen(w: World) { this.world = w; w.on((h) => this.hear(h)); }
+  listen(w: World) { w.on((h) => this.hear(h)); }
   private flash(kind: number, at: ArrayLike<number>, a: number, b: number, T: number, c: Ink, o: { p0?: number; p1?: number; rot?: number; spin?: number; top?: boolean } = {}) { if (this.flashes.length < 260) this.flashes.push({ kind, x: at[0], y: at[1], z: at[2], a, b, t: 0, T, c, p0: o.p0 ?? 0.08, p1: o.p1 ?? 0.02, rot: o.rot ?? 0, spin: o.spin ?? 0, top: !!o.top }); }
   private glow(at: ArrayLike<number>, c: Ink, reach: number, T: number) { this.glows.push({ x: at[0], y: at[1], z: at[2] + 1, c, reach, t: 0, T }); if (this.glows.length > 6) this.glows.shift(); }
   private hear(h: Happening) {

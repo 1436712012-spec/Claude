@@ -20,7 +20,7 @@ export class Beacon extends Foe {
 
 /** harmless weather for practising: soft flowers that keep coming */
 export function* drizzle(w: World): Co { for (let n = 0; ; n++) { const c = w.crane, f: [number, number, number] = [w.range(-9, 9), 9, -62]; w.bullets.flower(f, c.x, c.y, 2.7, 6, { ink: n % 2 ? INKS.gold : INKS.ember, kind: Fx.Blossom, per: 6, inner: 0.35, swirl: n % 2 ? 1 : -1, fly: 2.7 }, n * 0.4); w.shotFrom(f, true); yield 1.7; } }
-export function* curtainOfRice(w: World): Co { for (let n = 0; ; n++) { const c = w.crane; w.bullets.wall([0, 14, -62], 0, 5, 99, 0, 0.9, { ink: INKS.jade, kind: Fx.Rice, r: 0.26, fly: 2.8 }); void c; w.shotFrom([0, 9, -60], true); yield 2.4; } }
+export function* curtainOfRice(w: World): Co { for (let n = 0; ; n++) { w.bullets.wall([0, 14, -62], 0, 5, 99, 0, 0.9, { ink: INKS.jade, kind: Fx.Rice, r: 0.26, fly: 2.8 }); w.shotFrom([0, 9, -60], true); yield 2.4; } }
 
 export interface Lesson { id: 'lamp' | 'shoot' | 'charge' | 'fist' | 'sword' | 'push'; head: string; hands: string; mouse: string; }
 export const LESSONS: Lesson[] = [

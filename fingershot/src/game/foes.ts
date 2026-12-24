@@ -167,7 +167,7 @@ export class Dolls extends Troupe {
 /** 走马灯 — riders circling a lantern, in front of it and behind it */
 export class Carousel extends Troupe {
   private a = 0; private R = 0; private next = 2.4; private who = 0;
-  constructor(w: World, private n: number, private home: [number, number, number], tone = 1, private dir = 1, private life = 15) { super(w, tone); this.score = 400; for (let i = 0; i < n; i++) this.bit(2.6, 1.45, 1.35); this.place(home[0], home[1] + 5, home[2] - 40); this.co.start(this.go()); }
+  constructor(w: World, n: number, private home: [number, number, number], tone = 1, private dir = 1, private life = 15) { super(w, tone); this.score = 400; for (let i = 0; i < n; i++) this.bit(2.6, 1.45, 1.35); this.place(home[0], home[1] + 5, home[2] - 40); this.co.start(this.go()); }
   private *go(): Co { yield* this.glide({ sx: this.home[0], sy: this.home[1], z: this.home[2] }, 2, ease.out); yield this.life; yield* this.glide({ sy: this.sy + 8, z: -60 }, 1.8, ease.in); this.gone = true; }
   override move(dt: number) {
     this.a += dt * 0.85 * this.dir; this.R += (6.4 - this.R) * Math.min(1, dt * 1.5); const n = this.bits.length;

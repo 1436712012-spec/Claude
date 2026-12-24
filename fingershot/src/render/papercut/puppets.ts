@@ -1,5 +1,5 @@
 /** Every jointed piece of every shadow puppet. Joints sit at the origin of each piece. */
-import { Art, P, TAU, circle, crescent, curve, ellipse, petal, poly, rand, rect, ribbon, sample, spiralPts, type Pt } from './art';
+import { Art, P, TAU, circle, crescent, curve, ellipse, petal, poly, rect, ribbon, sample, spiralPts, type Pt } from './art';
 import { cloud, inlay } from './motifs';
 import type { Atlas } from '../sprites';
 
@@ -204,5 +204,4 @@ export function cutPuppets(A: Atlas) {
   A.add('scrap', [-0.5, -0.5, 0.5, 0.5], 30, (a) => a.fill(poly([[-0.4, -0.28], [0.1, -0.42], [0.44, -0.05], [0.18, 0.40], [-0.30, 0.30]]), 0.6));
   A.add('cracker', [-0.22, -0.62, 0.22, 0.62], 60, (a) => { a.fill(P((p) => p.roundRect(-0.19, -0.5, 0.38, 1.0, 0.07)), 0.6); for (const y of [-0.40, 0.30]) a.glass(rect(-0.19, y, 0.38, 0.10)); a.line(seg(0, -0.24, 0, 0.24), 0.03, 0.9); a.fill(ribbon([[0, 0.48], [0.06, 0.60]], () => 0.05), 0.8); });
   A.add('coin', [-0.55, -0.55, 0.55, 0.55], 60, (a) => { a.fill(circle(0, 0, 0.5), 0.8); a.cut(rect(-0.13, -0.13, 0.26, 0.26)); a.line(circle(0, 0, 0.42), 0.035); a.line(rect(-0.19, -0.19, 0.38, 0.38), 0.03); });
-  void rand;
 }

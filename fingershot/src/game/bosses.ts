@@ -3,8 +3,8 @@ import { Fx } from '../render/fx';
 import type { Puppets } from '../render/sprites';
 import * as Cr from '../render/creatures';
 import { INKS } from './bullets';
-import { Crackers, Foe, Troupe, ease, mix, type Mark } from './foes';
-import { CAM, type Co, type P3, type Target, type World } from './world';
+import { Crackers, Troupe, ease, mix, type Mark } from './foes';
+import type { Co, P3, Target, World } from './world';
 
 const S = Math.sin, C = Math.cos, TAU = Math.PI * 2;
 const toward = (a: number, b: number, dt: number, tau: number) => a + (b - a) * (1 - Math.exp(-dt / tau));
@@ -157,4 +157,3 @@ export class Dog extends Boss {
   override targets(out: Target[]) { const at = (u: number, v: number, r: number, mult: number) => { const [x, y] = Cr.kunPoint(this.x, this.y, this.s, this.dir, this.pitch, u, v); out.push({ foe: this, x, y, z: this.z, r: r * this.s, mult, part: 99 }); }; at(0.92, 1.55, 0.5, 1.7); if (this.jaw > 0.45) at(1.8, -0.15, 0.8, 2.1); at(-0.2, 1.0, 1.7, 0.75); }
   draw(P: Puppets, t: number) { Cr.dog(P, this.x, this.y, this.z, this.s, t, this.paint, this.dir, { open: this.jaw, pitch: this.pitch, mane: this.mane }); for (const p of this.paws) { const a = p.k > 1 ? Math.max(0, 1 - (p.k - 1) * 2.2) : Math.min(1, p.k * 4); Cr.paw(P, p.x, p.y, Math.min(-0.2, p.z), 1.5, S(p.k * 3) * 0.15, { ...this.paint, alpha: a * 0.92 }); } }
 }
-void CAM; void Foe;
