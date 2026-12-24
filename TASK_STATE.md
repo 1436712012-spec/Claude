@@ -27,12 +27,12 @@
 |---|---|---|
 | 粒子引擎、七个场景、配乐 | 完成 | `film/engine/`、`film/audio/` |
 | 竖版 A、B、C，1080×1920，79 秒 | 完成 | `build/deliver/tongchen_*_9x16.mp4` |
-| 横版 4K 母版 | 全片渲完；眼睛一段（60.6 s 起）用 `film/bake/eye_settle.py` 去掉织纹后重拍中 | `build/master_h.reels/`，可续渲 |
+| 横版 4K 母版 | 全片渲完；眼睛一段（60.6 s 起）用 `film/bake/eye_settle.py` 去掉织纹后重拍完成 | `build/master_h.reels/`，可续渲 |
 
 ## 下一步
 
-0. 所有成片加了左上角"纯代码制作，非扩散模型"（`film/finish/badge.py`），12-23 重新输出中：`build/deliver/v2/`、`tc_v/`、`tc4k/`；之后更新放映页。
-1. 《同尘》4K：重拍后 `film/finish/deliver.sh h` 输出到 `build/deliver/tc4k/`，检查后交付。旧版在 `build/master_h.old/`，交付后可删。
+0. 完成（12-24）：所有成片开头 5 秒有制作说明，已交付：`build/deliver/v2/`、`tc_v/`、`tc4k/`，放映页已更新。
+1. 《同尘》4K 横版已完成并检查。`build/master_h.old/` 是旧版，可删。
 2. 《往里》A 版发布后，看两秒留存和评论，决定"第 17 层"。
 
 ## 恢复方法
