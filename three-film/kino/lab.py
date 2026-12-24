@@ -17,7 +17,7 @@ PRINT = '''
 in vec2 uv;out vec4 o;uniform sampler2D s,bl,hl,sk,ov;uniform float ev,blm,hal,stk,vig,grain,gs,dist,ca,sat,con,fade,tm;uniform vec3 stc,lift,gain,wb;uniform vec2 weave;uniform vec4 flash;uniform float ova;uniform float ovg;
 vec3 agx(vec3 v){const mat3 A=mat3(.842479062253094,.0423282422610123,.0423756549057051,.0784335999999992,.878468636469772,.0784336,.0792237451477643,.0791661274605434,.879142973793104);v=A*v;v=clamp(log2(max(v,1e-10)),-12.47393,4.026069);v=(v+12.47393)/16.5;vec3 x2=v*v,x4=x2*x2;return 15.5*x4*x2-40.14*x4*v+31.96*x4-6.868*x2*v+.4298*x2+.1191*v-.00232;}
 vec3 agxo(vec3 v){const mat3 A=mat3(1.19687900512017,-.0528968517574562,-.0529716355144438,-.0980208811401368,1.15190312990417,-.0980434501171241,-.0990297440797205,-.0989611768448433,1.15107367264116);return A*v;}
-vec2 lens(vec2 p,float k){vec2 q=p-.5;q.x*=2.39;float r2=dot(q,q);q*=1.+(dist+k)*(r2-.55);q.x/=2.39;return q+.5;}
+vec2 lens(vec2 p,float k){vec2 q=p-.5;q.x*=2.39;float r2=dot(q,q);q*=(1.+(dist+k)*(r2-.55))/(1.0005+(dist+.0015)*1.13);q.x/=2.39;return q+.5;}
 float gn(vec2 p,float k){return texture(nz,p/512.+vec2(fract(tm*7.31+k*.37),fract(tm*3.77+k*.71))).b-.5;}
 void main(){
   vec2 p=uv+weave;vec2 a=lens(p,ca),b=lens(p,0.),c=lens(p,-ca);

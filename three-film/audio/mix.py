@@ -11,10 +11,10 @@ import numpy as np, soundfile as sf
 from scipy import signal as sg
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path[:0] = [HERE, os.path.dirname(os.path.abspath(__file__))]
 from kino import film
+from kino.cues import *
 from synth import *
 
-VO, WALLA = os.environ['VO'], os.environ['WALLA']; FPS = film.FPS; DUR = film.TOTAL / FPS; N = sec(DUR) + SR
-S0 = {k: v / FPS for k, v in film.START.items()}; at = lambda cut, t=0.: S0[cut] + t
+VO, WALLA = os.environ['VO'], os.environ['WALLA']; DUR = film.TOTAL / FPS; N = sec(DUR) + SR
 bus = {k: np.zeros((N, 2), 'f4') for k in ('world', 'ui', 'mus', 'vo')}
 ROOMS = dict(street=(1.5, .35, .030, 1), room=(.45, .45, .004, 2), hall=(1.9, .35, .012, 3), stair=(3.1, .5, .010, 4), bath=(1.05, .8, .005, 5), shop=(1.7, .5, .015, 6), night=(3.4, .15, .070, 7), music=(3.6, .32, .025, 8), vo=(.38, .5, .006, 9))
 send = {}
@@ -35,28 +35,10 @@ def bed(x, a, b, g=0., fi=.4, fo=.4, rev=None): x = np.asarray(x)[:sec(b - a)]; 
 
 
 # ------------------------------------------------------------------ the narrator
-CUE = dict(
-    a01=at('card', .7), a02=at('card', 3.6), b01=at('s02', 6.75), b02=at('s02', 11.95), b03=at('s02', 16.3), c01=at('s03', 5.5), c02=at('s03', 9.2),
-    d01=at('s04a', .15), d02=at('q1', .35), d03=at('flow', .25), d04=at('flow', 1.5), d05=at('flow', 6.2), d06=at('wall', .5), d07=at('eye', 1.),
-    e01=at('lift', -.45), e02=at('lift', 4.3), e03=at('lift', 10.55), e04=at('stairs', .9), e05=at('lock', .4),
-    f01=at('facade', -.3), f02=at('facade', 5.25), f03=at('facade', 10.7), f04=at('facade', 14.3), f05=at('inside', 1.7), f06=at('inside', 4.8),
-    g01=at('drop', -.35), g02=at('drop', 3.75), g03=at('drop', 10.8), g04=at('vessels', .3), g05=at('vessels', 4.4), g06=at('vessels', 9.8), g07=at('heater', 2.9), g08=at('heater', 7.9),
-    h01=at('bite', 1.7), h02=at('bite', 6.8), h03=at('bite', 11.4), h04=at('tub', .3), h05=at('tub', 3.3),
-    i01=at('aisles', 1.), i02=at('aisles', 5.2), i03=at('aisles', 9.48), i04=at('q5', .2), i05=at('black_tin', .25), i06=at('table', .5),
-    j01=at('roof', .8), j02=at('roof', 5.6), j03=at('answer', -.3), j04=at('answer', 8.75), j05=at('answer', 14.1), j06=at('answer', 19.), j07=at('door1', .5), j08=at('within', .4), j09=at('bolts', .07),
-    l01=at('you', 1.6), l02=at('you', 6.9), l03=at('you', 10.), l04=at('you', 18.3), l05=at('you', 20.85), l06=at('you', 23.45), l07=at('close', .62), l08=at('close', 1.80), l09=at('close', 3.02), m01=at('knock', 1.2))
 LINE = {}
-for k in list(CUE) + [f'k0{i}' for i in range(1, 7)]:
+for k in CUE:
     x, r = sf.read(f'{VO}/{k}.wav'); LINE[k] = sg.resample_poly(x if x.ndim == 1 else x.mean(1), SR // 24000 if r == 24000 else SR, 1 if r == 24000 else r)
-_t = at('recap', .25)
-for i in range(1, 7): CUE[f'k0{i}'] = _t; _t += len(LINE[f'k0{i}']) / SR + .35
-RECAP = [CUE[f'k0{i}'] for i in range(1, 7)]; RECAP_END = _t - .35
-
-# question: (cut, first tick) - three ticks, one second apart, then the answer
-COUNT = dict(q1=('q1', 2.1), q2=('lift', 7.05), q3=('facade', 7.25), q4=('drop', 7.3), qx=('bite', 3.3), q5=('q5', 3.6), q6=('answer', 3.05))
-FREEZES = [(at('q1'), film.FREEZE['s04a_run'][1]), *((at(c, film.FREEZE[r][0]), film.FREEZE[r][1]) for c, r in (('lift', 's05b_lift'), ('facade', 's06a_facade'), ('drop', 's07a_drop'), ('bite', 's07c_bite'))), (at('q5'), 6.92)]
-w_ = lambda cut, roll, s: at(cut, film.when(roll, s))                 # story time -> film time
-STAMP = dict(c1=at('wall', 2.78), c2=at('lock', 3.02), c3=w_('facade', 's06a_facade', 5.10) + .06, c4=at('drop', 11.92), cx=at('bite', 6.95), c5=at('black_tin', 3.95), c6=at('dawn', 1.1))
+w_ = story
 
 
 def narrator():
@@ -106,12 +88,12 @@ def world():
     c = at('eye'); x, q = sf.read(f'{WALLA}/panic_23.wav'); x = pitch(sg.resample_poly(x, 2, 1), 1.38); W(np.tanh(norm(x) * 3.2) * .8, c + .30, -8, .55, ('street', 0)); W(boom(2.4, 120, 40, 14, .5), c + .30, -11, .4, ('street', -6)); W(burst(1.4, 300, 1700, 1.1, 5) * .8, c + .32, -23, .3, ('street', -4)); [W(modes(.09, (1200 + 300 * i, 2400), (.02, .012), (.6, .4), i) + burst(.09, 400, 2600, .02, i), c + .5 + .09 * i + .05 * (i % 3), -20, -.8 + .16 * i, ('street', -8)) for i in range(11)]; dead(c + .9, c + 5.4, 9, -14, 8); feet(c + 1.2, c + 5.4, 12, 'wet', -17, 9)
     # 4  lift, stairs, lock
     c = at('lift'); z = lambda s: w_('lift', 's05b_lift', s); bed(hum(16.6, 50, 7) * .8, c, c + 16.6, -31, .2, .1); bed(rumble(16.6, 8), c, c + 16.6, -34, .2, .1); dead(c + .4, c + 3.7, 3, -21, 9, 'hall', 1500.); W(lp(shaped(3.8, -1.2, 3) * curve(3.8, [(0, .2), (3.5, 1), (3.8, 0)]), 260), c, -21, 0, ('hall', -8)); W(ding(), z(3.70), -5, .05, ('hall', -3))
-    x = lp(shaped(2.4, -1., 6), 700) * np.sin(np.pi * tt(2.4) / 2.4) ** .6 + sum(np.pad(burst(.05, 200, 1600, .02, i), (sec(.18 * i + .1), sec(2.4) - sec(.18 * i + .1) - sec(.05))) for i in range(11)) * .5; W(x, z(4.02), -14, 0, ('hall', -8)); dead(z(4.4), c + 16.4, 9, -11, 10, 'hall'); W(groan(2.8, 96, 91), z(4.9), -7, -.5, ('hall', -5)); W(groan(2.4, 78, 92), z(5.6), -8, .55, ('hall', -5)); feet(z(5.), c + 16.4, 7, 'tile', -12, 11, rev='hall'); x, q = sf.read(f'{WALLA}/panic_35.wav'); W(pitch(sg.resample_poly(x, 2, 1), 1.12) * .7, z(5.4), -13, .1, ('hall', -4))
+    x = lp(shaped(2.4, -1., 6), 700) * np.sin(np.pi * tt(2.4) / 2.4) ** .6 + sum(np.pad(burst(.05, 200, 1600, .02, i), (sec(.18 * i + .1), sec(2.4) - sec(.18 * i + .1) - sec(.05))) for i in range(11)) * .5; W(x, z(4.17), -14, 0, ('hall', -8)); dead(z(4.4), c + 16.4, 9, -11, 10, 'hall'); W(groan(2.8, 96, 91), z(4.9), -7, -.5, ('hall', -5)); W(groan(2.4, 78, 92), z(5.6), -8, .55, ('hall', -5)); feet(z(5.), c + 16.4, 7, 'tile', -12, 11, rev='hall'); x, q = sf.read(f'{WALLA}/panic_35.wav'); W(pitch(sg.resample_poly(x, 2, 1), 1.12) * .7, z(5.4), -13, .1, ('hall', -4))
     c = at('stairs'); bed(rumble(6.3, 9), c, c + 6.25, -35, .05, .1); [W(step('stair', i % 9), c + .10 + i * .335 + .02 * np.sin(i * 7), -10 - 2 * (i % 2), .12 * (-1) ** i, ('stair', -3)) for i in range(18)]; [W(breath(.5, 20 + i, i % 2 == 1), c + .3 + i * .62, -21, 0, ('stair', -8)) for i in range(9)]; dead(c + 1.2, c + 6.2, 5, -22, 12, 'stair', 1100.)
     c = at('lock'); bed(rumble(8.4, 10), c, c + 8.3, -38, .05, .1); bed(hum(8.4, 50, 9) * .5, c, c + 8.3, -40, .1, .1); W(squeak(.5, 3, 420), c + .45, -24, .2, ('room', -8)); W(thud(5, .8, 66), c + 1.05, -4.5, .1, ('hall', -8)); W(bolt(2), c + 1.06, -14, .1, ('room', -9)); [W(bolt(30 + i), c + q, -4.5, .08, ('hall', -9)) for i, q in enumerate((2.36, 2.66, 2.96))]
     c = at('push'); x = scrape(3.15, 4) * curve(3.15, [(0, .5), (.6, 1), (2.6, 1), (3.15, .9)]); W(x, c, -8.5, -.2, ('room', -9)); [W(step('wood', 70 + i), c + .12 + i * .44, -14, -.25, ('room', -9)) for i in range(7)]; [W(breath(.45, 40 + i, True), c + .5 + i * .88, -20, -.3, ('room', -10)) for i in range(4)]; W(thud(9, 1.1, 54), c + 3.15, -2.5, 0, ('hall', -7)); W(groan(1.5, 70, 95), c + 3.35, -20, .1, ('room', -3)); [W(lp(knock(60 + i), 500), c + 3.62 + q, -13, .1, ('room', -6)) for i, q in enumerate((0, .31, .78))]
     # 5  the lit window
-    c = at('facade'); z = lambda s: w_('facade', 's06a_facade', s); bed(wind(17.3, 12, 420), c, c + 17.2, -23, .2, .05); bed(rumble(17.3, 13), c, c + 17.2, -36, .2, .1); dead(c + .4, c + 5., 7, -14, 13, 'night'); [W(far(hammer(40 + i), 22), c + h, 4, .1, ('night', -5)) for i, h in enumerate((2.75, 3.45, 4.15))]; W(cloth(.55, 5), z(5.0), -13, .1, ('night', -4)); W(drum(52, 1.2, 5, .1), z(5.10), -10, .1, ('night', -8)); dead(z(6.2), c + 17., 4, -21, 14, 'night', 1500.); [W(step('road', 20 + i), z(6.6) + i * .74, -19 - 1.5 * i, -.2 - .12 * i, ('night', -6)) for i in range(7)]
+    c = at('facade'); z = lambda s: w_('facade', 's06a_facade', s); bed(wind(17.3, 12, 420), c, c + 17.2, -23, .2, .05); bed(rumble(17.3, 13), c, c + 17.2, -36, .2, .1); dead(c + .4, c + 5., 7, -14, 13, 'night'); [W(far(hammer(40 + i), 22), c + h, 4, .1, ('night', -5)) for i, h in enumerate((2.75, 3.45, 4.15))]; W(cloth(.55, 5), z(5.24), -13, .1, ('night', -4)); W(drum(52, 1.2, 5, .1), z(5.38), -10, .1, ('night', -8)); dead(z(6.2), c + 17., 4, -21, 14, 'night', 1500.); [W(step('road', 20 + i), z(6.6) + i * .74, -19 - 1.5 * i, -.2 - .12 * i, ('night', -6)) for i in range(7)]
     c = at('inside'); bed(rumble(9., 14), c, c + 8.9, -41, .1, .4); W(click(4, 1500, .04), c + 4.45, -13, .05, ('room', -9)); [W(breath(1.5, 60 + i, i % 2 == 1), c + .8 + i * 1.9, -31, .03, ('room', -14)) for i in range(5)]; dead(c + .5, c + 8.5, 3, -30, 15, 'room', 600.)
     # 6  water
     c = at('drop'); z = lambda s: w_('drop', 's07a_drop', s); [W(drop(80 + i, CH[i] * 2), z(h), -7.5, (-.06, .0, .06)[i], ('bath', -1)) for i, h in enumerate((.90, 2.25, 3.60))]; bed(rumble(13.2, 15), c, c + 13., -42, .2, .1); [W(drop(90 + i, 700 + 160 * i), c + 11.4 + i * .5, -20, .3 * (-1) ** i, ('bath', -3)) for i in range(3)]
@@ -153,8 +135,7 @@ def world():
 # ------------------------------------------------------------------ interface: ticks, answers, stamps
 def interface():
     U = lambda x, t, g=0., p=0., rev=('music', -14): put('ui', x, t, g, p, rev=rev)
-    for n, (k, (cut, q)) in enumerate(COUNT.items()):
-        t0 = at(cut, q)
+    for n, (k, t0) in enumerate(COUNT.items()):
         for i in range(3): U(modes(.16, (880 - 90 * i, 2210 - 200 * i, 415), (.05, .025, .07), (1., .45, .7), i) + burst(.16, 1500, 7000, .006, i) * .5, t0 + i, -8, 0); U(drum(56 - 4 * i, .5, i, .12), t0 + i, -9); U(riser(.55, 30 + i, 3400), t0 + i + .43, -31 + 2 * i)
         U(boom(1.6, 88, 38, n, .22), t0 + 3, -9); [U(glass(f_, 2.6), t0 + 3 + .035 * j, -17 - 2 * j, (-.3, .3)[j % 2]) for j, f_ in enumerate((CH[min(n if k != 'qx' else 0, 5)] * 2, CH[min(n if k != 'qx' else 0, 5)] * 3))]
     for i, (k, t) in enumerate(STAMP.items()):
@@ -186,11 +167,11 @@ def score():
     c = at('flow'); ostinato(c, c + 9.2, 172, ('D2', 'D2', 'F2', 'D2', 'D2', 'G2', 'D2', 'D2', 'A2'), -16., 2., s=2); chord(('D3', 'A3'), c + 5.8, 3.6, -22, 1.6, .3, .45, 23)
     c = at('wall'); chord(('D1', 'D2'), c, 11.6, -18, .4, 1.5, .22, 25); chord(('E5', 'F5'), c + 2.6, 3.7, -32, 1.6, 1.2, .6, 27); [M(heart(), c + 3.0 + i * .86, -11 + .5 * i, 0, -16) for i in range(4)]; c = at('eye'); chord(('D2', 'Ab2', 'Eb3'), c + .3, 5., -19, .02, 2., .5, 29)
     # three minutes: up, not across
-    c = at('lift'); chord(('D1', 'D2'), c, 3.9, -20, .6, .05, .25, 31); z = w_('lift', 's05b_lift', 4.0); chord(('D1', 'Eb2', 'A2'), z, at('stairs') - z, -18, .6, .4, .4, 33); [M(heart(), z + .4 + i * .78, -14, 0, -16) for i in range(8)]
+    c = at('lift'); chord(('D1', 'D2'), c, 3.9, -20, .6, .05, .25, 31); z = w_('lift', 's05b_lift', 4.17); chord(('D1', 'Eb2', 'A2'), z, at('stairs') - z, -18, .6, .4, .4, 33); [M(heart(), z + .4 + i * .78, -14, 0, -16) for i in range(8)]
     c = at('stairs'); ostinato(c, c + 6.25, 90 * 60 / 60.3, ('D2', 'A2', 'D2', 'F2', 'C3', 'F2', 'G2', 'D3', 'G2', 'A2', 'E3', 'A2'), -16, 4., False, 5); [M(pluck(hz(n), 1.6, .25), c + i * .67, -20, 0, -12) for i, n in enumerate(('D3', 'F3', 'A3', 'D3', 'G3', 'A3', 'D4', 'C4', 'A3'))]
     c = at('lock'); [M(piano(hz(n), 3.4, .72), c + q, -10, 0, -8) for q, n in zip((2.36, 2.66, 2.96), ('D3', 'F3', 'A3'))]; c = at('push'); chord(('D2', 'A2'), c + 3.15, 3.2, -18, .02, 2.6, .35, 37)
     # three hours: the only light in the building
-    c = at('facade'); chord(('D2', 'A2'), c - .6, 5.5, -21, 1.8, .05, .3, 41); chord(('E5',), c + 1., 3.9, -35, 2., .05, .6, 43); z = w_('facade', 's06a_facade', 5.10); M(piano(hz('D2'), 6., .6), z, -10); chord(('D2', 'F2', 'C3'), z + .8, at('inside', 8.7) - z - .8, -24, 2.6, 2.6, .22, 45); c = at('inside'); keys((('A4', .5), ('F4', 1.05), ('D4', 1.6)), c, -21, .3); keys((('D4', 5.0), ('C4', 6.2), ('A3', 7.4)), c, -21, .3)
+    c = at('facade'); chord(('D2', 'A2'), c - .6, 5.5, -21, 1.8, .05, .3, 41); chord(('E5',), c + 1., 3.9, -35, 2., .05, .6, 43); z = w_('facade', 's06a_facade', 5.38); M(piano(hz('D2'), 6., .6), z, -10); chord(('D2', 'F2', 'C3'), z + .8, at('inside', 8.7) - z - .8, -24, 2.6, 2.6, .22, 45); c = at('inside'); keys((('A4', .5), ('F4', 1.05), ('D4', 1.6)), c, -21, .3); keys((('D4', 5.0), ('C4', 6.2), ('A3', 7.4)), c, -21, .3)
     # three days: the drops become a machine
     c = at('drop'); chord(('D2', 'D3'), c, 3.44, -27, 1.4, .05, .25, 51); c = at('vessels'); pat = ('D4', 'A4', 'F4', 'C5', 'A4', 'E5', 'D4', 'A4', 'G4', 'C5', 'F4', 'D5'); st = .1705; bars = (('D2', 'A2', 'F3'), ('Bb1', 'F2', 'D3'), ('F2', 'C3', 'A3'), ('C2', 'G2', 'E3')); tot = at('bite') - c; tr = (0, -2, 0, -2)
     for i in range(int((tot - .15) / st)):
