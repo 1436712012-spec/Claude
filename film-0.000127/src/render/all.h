@@ -7,3 +7,6 @@
 #include "s_globe.h"
 #include "s_iris.h"
 #include "s_fire.h"
+#include "s_sea.h"
+#include "s_beans.h"
+#include "s_cat.h"
