@@ -1,6 +1,7 @@
 /** The programme of the night: who comes when. Every watch builds up, breathes, and ends with its guardian. */
 import { Carousel, Carp, Crow, Dolls, Foe, Jelly, LanternGhost, Moth, Umbrella, path, type Path } from './foes';
 import { Dog, Kite, Kun, Nian, type Boss } from './bosses';
+import { Homeward, SHADES } from './shades';
 import { INKS } from './bullets';
 import { Fx } from '../render/fx';
 import type { Co, World } from './world';
@@ -73,15 +74,18 @@ function* heaven(w: World): Co {
   w.spawn(new Carousel(w, 6, [-2.6, 1.6, -28], 1, 1, 12)); w.spawn(new Carousel(w, 6, [2.6, 0.6, -27], 0, -1, 12)); yield* clear(w, 14); yield 1.4;
   yield* fight(w, new Dog(w));
 }
-/** the last watch has no guardian; what has to be shot is the night */
+/** the last watch has no guardian. The night plays its four old ones as shadows, and every hole in them lets the morning in */
 function* dawn(w: World): Co {
-  yield 2.2; w.sky = { need: 150, got: 0, open: false }; w.tell({ type: 'warn', text: 'night' }); let n = 0;
-  const birds = function* (): Co { yield* flock(w, 6, (i) => (n % 2 ? sweep(i % 2 ? 1 : -1, 2.6, 0.8) : loop(i % 2 ? 1 : -1, 1.2)), 6.2, 0.34, {}, n % 3); };
-  while (w.sky.got < w.sky.need && n < 9) {
-    const k = w.sky.got / w.sky.need, c = [w.crane.x, w.crane.y], from: [number, number, number] = [0, 3, -80]; w.bullets.flower(from, c[0], c[1], 3.4 + k, 5 + (n % 4), { ink: n % 2 ? INKS.gold : INKS.violet, kind: n % 2 ? Fx.Blossom : Fx.Ink, soft: n % 2 === 1, per: 6, swirl: n % 2 ? 1.2 : -1.2, fly: 3.4 }, n * 0.4); w.shotFrom(from, true); yield 1.5;
-    if (n % 2 === 0) w.bullets.windmill(from, w.crane.x, w.crane.y, 6, 6, 0.9, 4.4, 1.1, { ink: INKS.rose, kind: Fx.Rice, r: 0.25, swirl: -1, fly: 3.4 }, n); yield* birds(); n++; let t = 0; while (t < 2 && w.sky.got < w.sky.need) { t += 0.1; yield 0.1; }
+  yield 1.8; w.sky = { need: SHADES.length, got: 0, open: false }; w.tell({ type: 'warn', text: 'night' });
+  for (let n = 0; n < SHADES.length; n++) {
+    const s = w.spawn(new SHADES[n](w)); w.shade = s; if (n) w.tell({ type: 'warn', text: 'shade' + n }); let t = 0;
+    w.loom.start((function* (): Co { yield 3.6; for (let i = 0; ; i++) { yield* flock(w, 3, (j) => (i % 2 ? loop(j % 2 ? 1 : -1, -0.4) : sweep(j % 2 ? 1 : -1, 0.2, -1.2)), 6.4, 0.42, {}, (n + i) % 3); yield 7; } })());
+    while (!s.done) { t += 0.1; if (t > 18) s.tire(0.9); w.sky.got = n + s.got / s.need; yield 0.1; }
+    w.loom.stop(); w.sky.got = n + 1; w.shade = null; if (w.lives < w.maxLives) { w.lives++; w.tell({ type: 'life' }); } yield 1.9;
   }
-  w.sky.got = w.sky.need; w.bullets.clear(); for (const f of w.foes) if (!f.dying) w.kill(f); w.energy = 1; w.sky.open = true; w.noFire = true; w.tell({ type: 'warn', text: 'push' }); const was = w.stats.windows; let t = 0; while (w.stats.windows === was && t < 14) { t += 0.05; w.energy = 1; yield 0.05; } if (w.stats.windows === was) w.window(); w.noFire = false; w.sky = null; yield 5;
+  w.bullets.clear(); for (const f of w.foes) if (!f.dying) w.kill(f); w.energy = 1; w.sky.open = true; w.noFire = true; w.tell({ type: 'warn', text: 'push' }); const was = w.stats.windows; let t = 0; while (w.stats.windows === was && t < 14) { t += 0.05; w.energy = 1; yield 0.05; } if (w.stats.windows === was) w.window(); w.sky = null;
+  // it was only a play: the guardians go home as well
+  yield 2.4; w.tell({ type: 'warn', text: 'home' }); for (let n = 0; n < SHADES.length; n++) { w.spawn(new Homeward(w, n)); w.tell({ type: 'home', n }); yield 1.15; } yield Homeward.TIME - 0.6; w.noFire = false;
 }
 export const PROGRAMME: ((w: World) => Co)[] = [pines, water, street, heaven, dawn];
 /** straight to the guardian, for tests and for a retry after the lamp went out */

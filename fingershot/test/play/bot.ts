@@ -24,10 +24,11 @@ export class Bot {
     const c = this.c, s = this.skill; this.t += dt; c.shots = []; c.push = false;
     // right hand
     let best: Target | null = null, score = 1e9; const T: Target[] = []; for (const f of w.foes) if (!f.dying && f.solid && f.z < 0) f.targets(T);
-    for (const t of T) { const k = 9 / (9 - t.z), px = t.x * k, py = t.y * k; if (Math.abs(px) > 8 || Math.abs(py) > 4.5) continue; const v = Math.hypot(px - c.aim[0], py - c.aim[1]) - t.mult * 1.6 + (t.foe.guard(t, 0) <= 0 ? 6 : 0) + (9 - t.z) * 0.02; if (v < score) { score = v; best = t; } }
-    let tx = 0.5, ty = 1.4; if (best) { const k = 9 / (9 - best.z); tx = best.x * k; ty = best.y * k; } else if (w.sky) { tx = 5 * Math.sin(this.t * 0.7); ty = 2.4 + Math.sin(this.t * 1.1); }
+    const e = w.eye, see = (q: { x: number; y: number; z: number }): [number, number] => { const k = 9 / (9 - q.z); return [e.x + (q.x - e.x) * k, e.y + (q.y - e.y) * k]; }; // aims at what it sees, wherever its head is
+    for (const t of T) { const [px, py] = see(t); if (Math.abs(px) > 8 || Math.abs(py) > 4.5) continue; const v = Math.hypot(px - c.aim[0], py - c.aim[1]) - t.mult * 1.6 + (t.foe.guard(t, 0) <= 0 ? 6 : 0) + (9 - t.z) * 0.02; if (v < score) { score = v; best = t; } }
+    let tx = 0.5, ty = 1.4; if (best) [tx, ty] = see(best); else if (w.shade) { const R = w.shade.rounds(), q = R[Math.floor(this.t * 0.8) % R.length], k = w.shade.k, [cx, cy] = see({ x: q.x * k, y: q.y * k, z: w.shade.z }), c = { x: cx, y: cy, r: q.r }; tx = c.x + 0.6 * c.r * Math.sin(this.t * 2.3); ty = c.y + 0.6 * c.r * Math.cos(this.t * 1.7); }
     tx += Math.sin(this.t * 5.1) * s.shake; ty += Math.cos(this.t * 4.3) * s.shake; const dx = tx - c.aim[0], dy = ty - c.aim[1], d = Math.hypot(dx, dy), v = Math.min(d, s.aimSpeed * dt * Math.min(1, d / 1.2 + 0.15)); if (d > 1e-4) c.aim = [c.aim[0] + dx / d * v, c.aim[1] + dy / d * v];
-    const on = (!!best && d < 0.9) || !!w.sky; if (!on) this.waitCharge = 0;
+    const on = (!!best && d < 0.9) || (!best && !!w.shade && w.onShade); if (!on) this.waitCharge = 0;
     this.hold -= dt; if (this.hold <= 0) c.held = false; this.next -= dt; c.hammer = c.held ? 0 : Math.min(1, c.hammer + dt * 8);
     if (on && this.next <= 0) { if (this.waitCharge === 0 && this.rnd() < s.charge) this.waitCharge = 1.3 + this.rnd() * 0.5; if (this.waitCharge > 0) { this.waitCharge -= dt; if (this.waitCharge > 0) this.next = 0; else { c.shots = [[...c.aim]]; this.next = 0.45; c.hammer = 0; this.waitCharge = 0; } } else { c.shots = [[...c.aim]]; c.held = true; c.hammer = 0; const long = this.rnd() < 0.35; this.hold = long ? 0.9 : 0.09; this.next = (long ? 1.0 : 1 / s.tap) * (0.8 + 0.4 * this.rnd()); } }
     // left hand

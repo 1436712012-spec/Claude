@@ -1,6 +1,7 @@
 /** The rules. No rendering, no sound, no camera in here: things happen and are announced. */
 import { Bullets, INKS, type Ink } from './bullets';
 import type { Foe } from './foes';
+import type { Shade } from './shades';
 
 export const CAM = 9;
 export type P3 = [number, number, number];
@@ -40,7 +41,9 @@ export type Happening =
   | { type: 'hurt'; at: P3; left: number }
   | { type: 'gather' } | { type: 'burst'; at: P3; power: number } | { type: 'window' } | { type: 'full' } | { type: 'bead'; n: number } | { type: 'cut'; at: P3; ink: Ink } | { type: 'dry' }
   | { type: 'fire'; at: P3; heavy: boolean } | { type: 'warn'; text: string } | { type: 'boss'; name: string; sub: string; foe: Foe } | { type: 'bossdown'; foe: Foe } | { type: 'phase'; foe: Foe }
-  | { type: 'roar'; power: number } | { type: 'out' } | { type: 'chain'; n: number } | { type: 'clear' } | { type: 'crackle'; at: P3 } | { type: 'star'; x: number; y: number; size: number } | { type: 'life' };
+  | { type: 'roar'; power: number } | { type: 'out' } | { type: 'chain'; n: number } | { type: 'clear' } | { type: 'crackle'; at: P3 } | { type: 'star'; x: number; y: number; size: number } | { type: 'life' }
+  /** the last watch: a shot opened a shadow (k = how much of it), a shadow is full of light, a guardian goes home */
+  | { type: 'carve'; at: P3; k: number; power: number } | { type: 'lit'; at: P3; foe: Foe } | { type: 'home'; n: number };
 
 export type Perk = 'twin' | 'pierce' | 'rapid' | 'quick' | 'wick' | 'graze' | 'ember' | 'lead' | 'blade';
 export interface Difficulty { name: string; pace: number; density: number; lives: number; assist: number; hp: number; }
@@ -52,6 +55,8 @@ export const DIFFICULTIES: Difficulty[] = [
 
 export class World {
   time = 0; half = { w: 8, h: 4.5 };
+  /** where the player's eye is. The stage is deep: when the head moves, far things move across the screen, and a shot goes to where they are seen */
+  eye = { x: 0, y: 0 };
   crane = { x: -1.5, y: -1.5, r: 0.15, inv: 0, fold: 0, vx: 0, vy: 0 };
   foes: Foe[] = []; bullets = new Bullets(); waves: Wave[] = []; stars: Star[] = [];
   energy = 0.35; lives = 5; maxLives = 5; score = 0; chain = 0; chainT = 0;
@@ -69,7 +74,7 @@ export class World {
   /** nothing can hurt the lamp while its keeper is learning */ safe = false;
   /** a ring of light to carry the lamp into */ guide: { x: number; y: number; r: number; k: number } | null = null;
   /** the last watch: the curtain itself is the target */
-  sky: { need: number; got: number; open: boolean } | null = null;
+  sky: { need: number; got: number; open: boolean } | null = null; shade: Shade | null = null; /** the crosshair is over the shadow */ onShade = false;
   stats = { shots: 0, hits: 0, kills: 0, grazes: 0, hurts: 0, bursts: 0, windows: 0, popped: 0, maxChain: 0, seconds: 0, heavy: 0 };
   private targets: Target[] = []; private seed = 1;
   private ears: ((h: Happening) => void)[] = [];
@@ -86,7 +91,7 @@ export class World {
     this.difficulty = d; this.maxLives = d.lives; this.lives = d.lives; this.energy = 0.35; this.score = 0; this.chain = 0; this.perks.clear(); this.stars.length = 0; this.stage = 0; this.over = false;
     this.stats = { shots: 0, hits: 0, kills: 0, grazes: 0, hurts: 0, bursts: 0, windows: 0, popped: 0, maxChain: 0, seconds: 0, heavy: 0 }; this.wipe();
   }
-  wipe() { this.foes.length = 0; this.bullets.clear(); this.waves.length = 0; this.boss = null; this.darkness = 0; this.sky = null; this.guide = null; this.safe = false; this.noFire = false; this.focusing = false; this.gathered = 0; this.script.stop(); this.loom.stop(); this.freeze = 0; }
+  wipe() { this.foes.length = 0; this.bullets.clear(); this.waves.length = 0; this.boss = null; this.darkness = 0; this.sky = null; this.shade = null; this.onShade = false; this.guide = null; this.safe = false; this.noFire = false; this.focusing = false; this.gathered = 0; this.script.stop(); this.loom.stop(); this.freeze = 0; }
   run(g: Co) { this.script.start(g); this.idle = false; }
   spawn<T extends Foe>(f: T): T { f.max = f.hp = f.hp * this.difficulty.hp; this.foes.push(f); return f; }
   get alive() { let n = 0; for (const f of this.foes) if (!f.dying) n++; return n; }
@@ -133,7 +138,7 @@ export class World {
   /* --------------------------------------------------------- right hand */
   private collect() { this.targets.length = 0; for (const f of this.foes) if (!f.dying && f.solid && f.z < 2) f.targets(this.targets); }
   /** where something sits on the screen, and how large */
-  private flat(t: { x: number; y: number; z: number; r: number }): [number, number, number] { const k = CAM / (CAM - t.z); return [t.x * k, t.y * k, t.r * k]; }
+  private flat(t: { x: number; y: number; z: number; r: number }): [number, number, number] { const k = CAM / (CAM - t.z), e = this.eye; return [e.x + (t.x - e.x) * k, e.y + (t.y - e.y) * k, t.r * k]; }
   private aimAt(x: number, y: number, slack: number): Target | null {
     let best: Target | null = null, b = 1; for (const t of this.targets) { const [px, py, pr] = this.flat(t), d = Math.hypot(px - x, py - y) / (pr + slack) - (t.mult > 1 ? 0.12 : 0); if (d < b) { b = d; best = t; } } return best;
   }
@@ -142,6 +147,7 @@ export class World {
     let [x, y] = c.aim; this.locked = c.aimSeen ? this.aimAt(x, y, slack) : null;
     if (this.locked) { const [px, py, pr] = this.flat(this.locked), d = Math.hypot(px - x, py - y), pull = d < pr * 0.5 ? 0.25 : 0.55; x += (px - x) * pull * 0.6; y += (py - y) * pull * 0.6; }
     const k = 1 - Math.exp(-real / 0.022); this.sight = [this.sight[0] + (x - this.sight[0]) * k, this.sight[1] + (y - this.sight[1]) * k];
+    this.onShade = !!this.shade && c.aimSeen && this.shade.covers(...this.onPlane(x, y, this.shade.z));
     if (this.noFire) { this.cocked = 0; this.beads = 0; return; }
     if (!c.aimSeen) { this.cocked = Math.max(0, this.cocked - real * 2); this.heldFor = 0; }
     else if (c.held) { this.heldFor += real; this.auto -= real; const rate = this.perks.has('rapid') ? 11.5 : 7.5; if (!c.shots.length) while (this.auto <= 0) { this.auto += 1 / rate; this.fire(this.sight[0], this.sight[1], 0, true); } }
@@ -161,13 +167,20 @@ export class World {
     for (const t of struck) { last = t; const through = this.strike(t, dmg, beads); if (!through && !pierce) stop = t.z; if (!through && t.foe.shield && beads < 3) { stop = t.z; break; } }
     // bullets in the way: a flick clears a coin-sized gap, a charged shot a tunnel
     const R = auto ? 0.30 : 0.46 + beads * 0.16; let n = 0; const L = this.bullets.list;
-    for (let i = L.length - 1; i >= 0; i--) { const b = L[i]; if (b.z > 1.5 || b.z < stop || b.z < -60 || (!b.soft && beads < 2)) continue; const m = CAM / (CAM - b.z); if (Math.hypot(b.x * m - x, b.y * m - y) < R + b.r * m * 0.8) { this.pop(i); n++; if (auto && n >= 1) break; } }
+    for (let i = L.length - 1; i >= 0; i--) { const b = L[i]; if (b.z > 1.5 || b.z < stop || b.z < -60 || (!b.soft && beads < 2)) continue; const [bx, by, br] = this.flat(b); if (Math.hypot(bx - x, by - y) < R + br * 0.8) { this.pop(i); n++; if (auto && n >= 1) break; } }
     if (struck.length || n) this.stats.hits++;
-    const depth = stop > -1e8 ? CAM - stop : 1e9, to: P3 = last && stop > -1e8 ? [last.x, last.y, last.z] : [x * 11, y * 11, -90];
-    if (depth > 1e8 && this.sky && !twin) this.sky.got += auto ? 1 : 2 + beads * 1.5;
+    const depth = stop > -1e8 ? CAM - stop : 1e9, to: P3 = last && stop > -1e8 ? [last.x, last.y, last.z] : [this.eye.x + (x - this.eye.x) * 11, this.eye.y + (y - this.eye.y) * 11, -90];
+    if (depth > 1e8 && this.shade && !twin) this.carve(x, y, auto ? 1 : 2 + beads * 1.5, n > 0);
     if (depth > 1e8) this.stars.push({ x, y, size: auto ? 0.6 : 1 + beads * 0.22, stage: this.stage });
     this.tell({ type: 'shot', from: 0, to, aim: [x, y], beads, auto, hit: last, depth, twin });
     if (this.perks.has('twin') && !twin) { let other: Target | null = null, bd = 3.4; for (const t of this.targets) { if (t.foe.dying || struck.includes(t) || (first && t.foe === first.foe && !t.foe.boss)) continue; const [px, py] = this.flat(t), d = Math.hypot(px - x, py - y); if (d < bd) { bd = d; other = t; } } if (other) { const [px, py] = this.flat(other); this.stats.shots--; this.fire(px, py, 0, true, true); } }
+  }
+  /** the same place, seen from the middle of the stage */
+  private onPlane(x: number, y: number, z: number): [number, number] { const q = 1 - CAM / (CAM - z); return [x - this.eye.x * q, y - this.eye.y * q]; }
+  /** a shot into the sky: if a shadow was in the way, it lets light in */
+  private carve(x: number, y: number, power: number, counted: boolean) {
+    const s = this.shade!, [px, py] = this.onPlane(x, y, s.z), k = (CAM - s.z) / CAM; if (!s.pierce(px, py, power)) return;
+    if (!counted) this.stats.hits++; this.score += Math.round(4 * power); if (this.chain) this.chainT = Math.max(this.chainT, 2); this.tell({ type: 'carve', at: [px * k, py * k, s.z + 1], k: s.got / s.need, power });
   }
   private pop(i: number, silent = false) { const L = this.bullets.list, b = L[i]; this.tell({ type: 'pop', at: [b.x, b.y, b.z], ink: b.ink, r: b.r }); L[i] = L[L.length - 1]; L.pop(); this.stats.popped++; if (!silent) { this.score += 5 * this.multiplier; this.feed(0.0035); } }
   /** returns true when the shot goes on behind the target */
@@ -183,12 +196,12 @@ export class World {
   }
   /** an explosion; radius on the screen */
   boom(at: P3, R: number, dmg: number, by?: Foe) {
-    this.tell({ type: 'boom', at, r: R }); const k = CAM / (CAM - at[2]), x = at[0] * k, y = at[1] * k; const T: Target[] = []; for (const f of this.foes) if (!f.dying && f !== by && f.solid) f.targets(T);
+    this.tell({ type: 'boom', at, r: R }); const [x, y] = this.flat({ x: at[0], y: at[1], z: at[2], r: 0 }), T: Target[] = []; for (const f of this.foes) if (!f.dying && f !== by && f.solid) f.targets(T);
     const done = new Set<Foe>(); for (const t of T) { if (done.has(t.foe) || t.foe.dying) continue; const [px, py, pr] = this.flat(t); if (Math.hypot(px - x, py - y) < R + pr) { done.add(t.foe); t.foe.flash = 1; if (t.foe.damage(dmg, t)) this.kill(t.foe); } }
-    for (let i = this.bullets.list.length - 1; i >= 0; i--) { const b = this.bullets.list[i], m = CAM / (CAM - b.z); if (b.soft && b.z < 0 && Math.hypot(b.x * m - x, b.y * m - y) < R) this.pop(i); }
+    for (let i = this.bullets.list.length - 1; i >= 0; i--) { const b = this.bullets.list[i], [bx, by] = this.flat(b); if (b.soft && b.z < 0 && Math.hypot(bx - x, by - y) < R) this.pop(i); }
   }
 
-  private last: [number, number] | null = null;
+  private last: [number, number] | null = null; private sliced = 0;
   private sword(real: number, c: Control) {
     const B = this.blade, on = c.blade && this.edge > 0.02 && !this.noFire; if (on && !B.on) this.last = null; B.on = on; const now = this.stats.seconds;
     while (B.trail.length && now - B.trail[0].t > 0.24) B.trail.shift();
@@ -196,7 +209,9 @@ export class World {
     const [x, y] = c.aim, p = this.last ?? [x, y], d = Math.hypot(x - p[0], y - p[1]); B.speed += (d / Math.max(real, 1e-3) - B.speed) * (1 - Math.exp(-real / 0.04)); B.trail.push({ x, y, t: now }); this.last = [x, y];
     const wide = this.perks.has('blade') ? 1.5 : 1; this.edge = Math.max(0, this.edge - real * (B.speed > 3 ? 0.42 : 0.10) / wide); if (B.speed < 3) return;
     const vx = x - p[0], vy = y - p[1], l2 = vx * vx + vy * vy + 1e-6, near = (qx: number, qy: number) => { const k = Math.max(0, Math.min(1, ((qx - p[0]) * vx + (qy - p[1]) * vy) / l2)); return Math.hypot(qx - p[0] - vx * k, qy - p[1] - vy * k); };
-    for (let i = this.bullets.list.length - 1; i >= 0; i--) { const b = this.bullets.list[i]; if (b.z < -24 || b.z > 3) continue; const m = CAM / (CAM - b.z); if (near(b.x * m, b.y * m) < 0.62 * wide + b.r * m) { this.tell({ type: 'cut', at: [b.x, b.y, b.z], ink: b.ink }); this.pop(i); } }
+    for (let i = this.bullets.list.length - 1; i >= 0; i--) { const b = this.bullets.list[i]; if (b.z < -24 || b.z > 3) continue; const [bx, by, br] = this.flat(b); if (near(bx, by) < 0.62 * wide + br) { this.tell({ type: 'cut', at: [b.x, b.y, b.z], ink: b.ink }); this.pop(i); } }
+    // scissors and shadow: the blade opens a line of light
+    if (this.shade) { this.sliced += d; if (this.sliced > 0.8) { this.sliced = 0; this.carve(x, y, 0.4, true); } }
     for (const t of [...this.targets]) { if (t.foe.dying || t.z < -34 || t.foe.cutAt > now - 0.22) continue; const [px, py, pr] = this.flat(t); if (near(px, py) < pr + 0.35 * wide) { t.foe.cutAt = now; this.strike(t, 2.2 * wide, 3); } }
   }
 
@@ -220,8 +235,8 @@ export class World {
     this.foes = this.foes.filter((f) => !f.gone);
     for (const w of this.waves) {
       w.r += dt * (w.kind === 'window' ? 21 : 15) * (1.15 - w.r / w.R * 0.75) ; const deep = w.kind === 'window' ? -200 : -9 - 24 * w.power / 10;
-      for (let i = B.list.length - 1; i >= 0; i--) { const b = B.list[i], m = CAM / (CAM - b.z); if (b.z > deep && b.z < 3 && Math.hypot(b.x * m - w.x, b.y * m - w.y) < w.r) this.pop(i, true); }
-      for (const f of this.foes) if (!f.dying && f.solid && !w.hit.has(f) && Math.hypot(f.sx - w.x, f.sy - w.y) < w.r + f.s * 0.3) { w.hit.add(f); const T: Target[] = []; f.targets(T); if (T.length) { f.flash = 1; if (f.damage(w.power * (f.boss ? 1.1 : 1), T[0])) this.kill(f); } }
+      for (let i = B.list.length - 1; i >= 0; i--) { const b = B.list[i], [bx, by] = this.flat(b); if (b.z > deep && b.z < 3 && Math.hypot(bx - w.x, by - w.y) < w.r) this.pop(i, true); }
+      for (const f of this.foes) { if (f.dying || !f.solid || w.hit.has(f)) continue; const [fx, fy] = this.flat({ x: f.x, y: f.y, z: f.z, r: 0 }); if (Math.hypot(fx - w.x, fy - w.y) >= w.r + f.s * 0.3) continue; w.hit.add(f); const T: Target[] = []; f.targets(T); if (T.length) { f.flash = 1; if (f.damage(w.power * (f.boss ? 1.1 : 1), T[0])) this.kill(f); } }
     }
     this.waves = this.waves.filter((w) => w.r < w.R * 0.99);
   }

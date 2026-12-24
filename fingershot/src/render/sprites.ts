@@ -65,11 +65,14 @@ export interface Paint {
   burn: number;
   /** white-hot hit flash */
   flash: number;
+  /** where the grain of the hide starts; below zero the piece is a shadow: black until it is cut open */
   seed: number;
 }
 const FLOATS = 17;
 
 export class Puppets {
+  /** most cuts one shadow can carry; the ones after that widen their neighbours */
+  static readonly CUTS = 28;
   root = new THREE.Group();
   private data: Float32Array; private buffer: THREE.InterleavedBuffer; private meshes: THREE.Mesh[] = [];
   private groups: { z: number; order: number; from: number; n: number }[] = [];
@@ -81,12 +84,12 @@ export class Puppets {
     const index = new Uint16Array(max * 6); for (let i = 0; i < max; i++) index.set([0, 1, 2, 0, 2, 3].map((k) => k + i * 4), i * 6);
     const ib = new THREE.BufferAttribute(index, 1);
     this.material = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, ...OVER, depthTest: true, side: THREE.DoubleSide,
-      uniforms: { ...shared, tAtlas: { value: atlas.texture }, uRim: { value: new THREE.Vector3(1, 0.8, 0.5) }, uAir: { value: new THREE.Vector4(0, 0, 0, 0) }, uGloom: { value: 0 } },
+      uniforms: { ...shared, tAtlas: { value: atlas.texture }, uRim: { value: new THREE.Vector3(1, 0.8, 0.5) }, uAir: { value: new THREE.Vector4(0, 0, 0, 0) }, uGloom: { value: 0 }, uCut: { value: Array.from({ length: Puppets.CUTS }, () => new THREE.Vector4(0, 0, 0, 0)) }, uCuts: { value: 0 }, uLit: { value: 0 } },
       vertexShader: /* glsl */ `in vec2 aUv; in vec4 aTint, aGold, aMore; out vec2 vUv; out vec4 vTint, vGold, vMore; out vec3 vWorld;
         void main(){ vUv = aUv; vTint = aTint; vGold = aGold; vMore = aMore; vWorld = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`,
       fragmentShader: GLSL_COMMON + SHARED_GLSL + /* glsl */ `
         in vec2 vUv; in vec4 vTint, vGold, vMore; in vec3 vWorld; out vec4 outColor;
-        uniform sampler2D tAtlas; uniform vec3 uRim; uniform vec4 uAir; uniform float uGloom;
+        uniform sampler2D tAtlas; uniform vec3 uRim; uniform vec4 uAir, uCut[${Puppets.CUTS}]; uniform float uGloom, uLit; uniform int uCuts;
         void main(){
           vec4 art = texture(tAtlas, vUv); float unit = vMore.z, d = art.r * unit, burn = vMore.x, flash = vMore.y;
           vec3 g = grain(vUv * 3.1 + vMore.w), g2 = grain(vUv * 1.3 - vMore.w);
@@ -96,6 +99,8 @@ export class Puppets {
           float w = .055 * unit;
           float shade = .55 * exp(min(d, 0.) / (w * 1.5)) * (1. - smoothstep(.0, .5, burn));   // soft shadow on whatever is underneath
           if (cover < .004 && shade < .01) discard;
+          // a shadow: black, until shots cut it. Around every cut its own carving opens and shows the colours of the hide
+          float open = 1., core = 0.; if (vMore.w < 0.) { open = uLit; float n = (g2.r + g.r) * .5; for (int i=0;i<uCuts;i++){ vec4 c = uCut[i]; float q = distance(vWorld.xy, c.xy); open = max(open, smoothstep(c.z, c.z * .42, q * (.86 + .5 * n))); core = max(core, smoothstep(c.w, c.w * .55, q * (.7 + .9 * n))); } }
           // hide: light soaks through it, thicker towards the middle
           vec3 col = vTint.rgb * (.40 + .75 * art.a) * (.80 + .40 * g.g + .35 * g2.b);
           col += vTint.rgb * exp(-max(d, 0.) / (w * 1.3)) * .55;
@@ -104,8 +109,8 @@ export class Puppets {
           vec3 lit = vec3(0); for (int i=0;i<4;i++){ vec4 L = uLightPos[i]; if (L.w <= 0.) continue; vec3 v = L.xyz - vWorld; float r2 = dot(v, v); lit += uLightCol[i] / (1. + r2 / (L.w * L.w)); }
           lit = lit / (1. + .55 * lit); col += lit * (vTint.rgb * .62 + .035);
           vec2 n = vec2(dFdx(d), dFdy(d)) / px; float edge = 1. - smoothstep(0., w * .5 + px, d);
-          col += uRim * edge * (.10 + .55 * max(0., -n.y)) * (1. - .6 * uGloom);
-          col = mix(col, vGold.rgb * vGold.a * (1.15 + .35 * g2.b), art.g);
+          col += uRim * edge * (.10 + .55 * max(0., -n.y)) * (1. - .6 * uGloom); col *= mix(.018, 1., open);
+          col = mix(col, vGold.rgb * vGold.a * (1.15 + .35 * g2.b), art.g * open); col = mix(col, vec3(4.6, 3.3, 1.9), core);
           col = mix(col, uAir.rgb, clamp(uAir.a * smoothstep(20., 110., ${CAM_Z}. - vWorld.z), 0., .8) * (1. - art.g * .7));
           col = mix(col, vec3(3.2, 2.6, 1.9), flash);
           if (burn > 0.) { float e = smoothstep(.16, 0., left); col = mix(col, vec3(.02,.01,.008), smoothstep(.34, .10, left)); col += vec3(6., 1.7, .3) * e * e + vec3(1.6,.35,.05) * smoothstep(.30, .05, left) * .5; }
@@ -121,6 +126,8 @@ export class Puppets {
     g.setAttribute('position', new THREE.InterleavedBufferAttribute(b, 3, 0)); g.setAttribute('aUv', new THREE.InterleavedBufferAttribute(b, 2, 3)); g.setAttribute('aTint', new THREE.InterleavedBufferAttribute(b, 4, 5)); g.setAttribute('aGold', new THREE.InterleavedBufferAttribute(b, 4, 9)); g.setAttribute('aMore', new THREE.InterleavedBufferAttribute(b, 4, 13));
   }
 
+  /** the light that has been let into a shadow: x, y on its own plane, how far the carving is open, how large the hole is */
+  cuts(list: ArrayLike<number>[], lit: number) { const u = this.material.uniforms, n = Math.min(list.length, Puppets.CUTS); for (let i = 0; i < n; i++) (u.uCut.value[i] as THREE.Vector4).set(list[i][0], list[i][1], list[i][2], list[i][3]); u.uCuts.value = n; u.uLit.value = lit; }
   begin() { this.count = 0; this.groups.length = 0; this.cur = null; }
   /** start a creature at depth z; z = null draws on top of everything */
   group(z: number | null) { this.cur = { z: z ?? 1e6, order: this.groups.length, from: this.count, n: 0 }; this.groups.push(this.cur); }

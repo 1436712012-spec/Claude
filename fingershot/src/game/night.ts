@@ -81,7 +81,7 @@ export class Night {
   private hear(h: Happening) {
     const u = this.ui; switch (h.type) {
       case 'boss': u.setBoss(h.name, h.sub); this.sound.scene('boss', this.w.stage); break; case 'bossdown': u.setBoss(null); break; case 'full': if (this.playing && !u.isOn('tutor') && !store.get('pushed', false)) u.call(this.pad.kind === 'hands' ? '光满了，双掌一推' : '光满了，按 E 推窗'); break;
-      case 'window': store.set('pushed', true); break; case 'warn': if (h.text === 'below') u.call('水下有东西'); else if (h.text === 'peng') u.call('化而为鸟'); else if (h.text === 'moon') u.call('天狗食月'); else if (h.text === 'night') { u.setBoss('夜', '把它打穿'); u.call('朝天上打，把夜打穿', 3.4); } else if (h.text === 'push') { u.setBoss(null); u.call(this.pad.kind === 'hands' ? '双掌推窗' : '按 E 推窗', 12); } break;
+      case 'window': store.set('pushed', true); break; case 'warn': if (h.text === 'below') u.call('水下有东西'); else if (h.text === 'peng') u.call('化而为鸟'); else if (h.text === 'moon') u.call('天狗食月'); else if (h.text === 'night') { u.setBoss('夜', '把影子打亮'); u.call('朝影子打，打出光来', 3.6); } else if (h.text.startsWith('shade')) u.call(['', '二更的影子', '三更的影子', '四更的影子'][+h.text.slice(5)], 1.8); else if (h.text === 'home') u.call('天亮了，都回家吧', 5); else if (h.text === 'push') { u.setBoss(null); u.call(this.pad.kind === 'hands' ? '双掌推窗' : '按 E 推窗', 12); } break;
       case 'chain': if (h.n === 8) u.call('连破'); break;
     }
   }
@@ -113,7 +113,7 @@ export class Night {
     const { view, ui, w, sound } = this; this.atTitle = true; if (!this.tracker.running) this.pad = this.mouse; ui.only(); w.reset(DIFFICULTIES[this.settings.level]); w.noFire = true; view.sheathed = false; view.showSight = 0; view.showCrane = 1; this.ghost = { aim: [View.LETTERS[0], View.LETTER_Y], lamp: true }; if (view.stage !== 0) { view.travel(0); await this.until(() => !view.travelling, 8); } view.hush(); sound.scene('hush');
     // four shots open the four letters; whoever clicks, and whoever has a slow computer, gets them all at once
     let rush = false; const hurry = () => { rush = true; }, t0 = performance.now(), beat = (s: number) => this.until(() => rush || (!this.byHand && performance.now() - t0 > 7000), s); addEventListener('pointerdown', hurry); addEventListener('keydown', hurry);
-    try { await beat(0.9); for (let i = 0; i < 4; i++) { this.ghost.aim = [View.LETTERS[i], View.LETTER_Y]; await beat(i ? 0.34 : 0.5); view.strike(i); sound.touch('letter', i); await beat(0.42); } } finally { removeEventListener('pointerdown', hurry); removeEventListener('keydown', hurry); } w.noFire = false; sound.scene('title');
+    try { await beat(0.9); for (let i = 0; i < 4; i++) { this.ghost.aim = [View.LETTERS[i], View.LETTER_Y]; await beat(i ? 0.34 : 0.5); view.strike(i, rush); sound.touch('letter', i); await beat(0.42); } } finally { removeEventListener('pointerdown', hurry); removeEventListener('keydown', hurry); } w.noFire = false; sound.scene('title');
     // whoever played with bare hands goes on with bare hands
     const bare = this.pad.kind === 'hands'; this.ghost = { aim: null, lamp: !bare }; view.showSight = bare ? 1 : 0;
     for (;;) {

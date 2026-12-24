@@ -1,6 +1,6 @@
 /** The rules the player lives by, without a picture: what a shot does, what a hit costs, what the left hand can do about it. */
 import test from 'node:test'; import assert from 'node:assert/strict'; import { load } from './_load.mjs';
-const { World, DIFFICULTIES, Foe } = await load('src/game/world.ts', 'src/game/foes.ts'), DT = 1 / 60;
+const { World, DIFFICULTIES, Foe, SHADES, PROGRAMME, Homeward } = await load('src/game/world.ts', 'src/game/foes.ts', 'src/game/shades.ts', 'src/game/stages.ts'), DT = 1 / 60;
 class Dummy extends Foe { constructor(w, sx, sy, z = -20, hp = 2) { super(w, 0); this.place(sx, sy, z); this.hp = hp; this.s = 1; } draw() {} }
 const calm = (o = {}) => ({ aim: [0, 0], aimSeen: true, shots: [], held: false, hammer: 1, blade: false, lamp: [-6, -3], lampSeen: true, fist: false, push: false, ...o });
 function world(level = 1) { const w = new World(); w.reset(DIFFICULTIES[level]); w.reseed(3); w.heard = []; w.on((h) => w.heard.push(h.type)); return w; }
@@ -41,3 +41,29 @@ test('out, and lit again: all flames, sixty in a hundred of the score', () => {
 test('nothing hurts at school', () => { const w = world(); w.safe = true; w.hurt([0, 0, 0]); assert.equal(w.lives, w.maxLives); });
 test('one hand alone meets fewer bullets', () => { const w = world(), n = () => { w.bullets.clear(); w.bullets.flower([0, 0, -60], 0, 0, 3, 5, { per: 8 }, 0); return w.bullets.list.length; }; run(w, 0.1); const two = n(); run(w, 4, calm({ lampSeen: false })); assert.ok(n() < two, 'the flower is thinner'); });
 test('a new evening remembers nothing', () => { const w = world(); w.perks.add('twin'); w.score = 5; w.stars.push({ x: 0, y: 0, size: 1, stage: 0 }); w.spawn(new Dummy(w, 0, 0)); w.reset(DIFFICULTIES[2]); assert.deepEqual([w.perks.size, w.score, w.stars.length, w.foes.length, w.lives], [0, 0, 0, 0, DIFFICULTIES[2].lives]); });
+test('when the head moves, a shot still goes to where things are seen', () => {
+  const see = (w, f) => { const k = 9 / (9 - f.z); return [w.eye.x + (f.x - w.eye.x) * k, w.eye.y + (f.y - w.eye.y) * k]; };
+  for (const z of [-10, -28, -45]) { const w = world(); w.assist = 0; w.eye = { x: 1.3, y: -0.7 }; const f = w.spawn(new Dummy(w, -2, 1, z, 1)), [x, y] = see(w, f); assert.ok(Math.hypot(x - f.sx, y - f.sy) > 0.6, 'the picture has moved'); run(w, 0.3, calm({ aim: [f.sx, f.sy] })); at(w, f.sx, f.sy); assert.ok(!f.dying, 'where it would be for another eye'); run(w, 0.3, calm({ aim: [x, y] })); at(w, x, y); assert.ok(f.dying, `at ${z}`); }
+  const w = world(); w.eye = { x: 1.3, y: 0 }; w.bullets.add([0, 0, -30], 0, 0, 0, 0, { fly: 60 }); const b = w.bullets.list[0], k = 9 / 39; run(w, 0.3, calm({ aim: [1.3 - 1.3 * k, 0] })); at(w, 1.3 - 1.3 * k, 0); assert.equal(w.bullets.list.length, 0, 'bullets too'); assert.ok(b);
+  w.stars.length = 0; at(w, 2, 1); assert.deepEqual([w.stars[0].x, w.stars[0].y], [2, 1]);
+});
+/** a shadow on the sky that has stepped in front of its lamp */
+const shadow = (n, w = world()) => { w.stage = 4; const s = w.spawn(new SHADES[n](w)); w.shade = s; run(w, 1.4); w.cocked = w.beads = 0; return [w, s]; };
+test('a shadow cannot be hurt: every shot goes through it, opens it a little and still leaves a star', () => {
+  for (let n = 0; n < 4; n++) {
+    const [w, s] = shadow(n), c = s.rounds()[0], hp = s.hp; at(w, c.x, c.y); assert.equal(s.hp, hp); assert.equal(s.got, 2, `shadow ${n}`); assert.equal(s.cuts().length, 1); assert.equal(w.stars.length, 1); assert.equal(w.heard.filter((h) => h === 'carve').length, 1); assert.ok(w.onShade);
+    at(w, -7.8, -4.3); assert.equal(s.got, 2, 'next to it nothing opens'); assert.equal(w.stars.length, 2); assert.ok(!w.onShade); w.shade = null; const [x, y] = [s.rounds()[0].x, s.rounds()[0].y]; at(w, x, y); assert.equal(s.got, 2);
+  }
+});
+test('the cut sits under the crosshair, also for a player who leans to the side, and swims along with the shadow', () => {
+  const [w, s] = shadow(3); w.eye = { x: 1.2, y: 0.5 }; const c = s.rounds()[1], k = (9 - s.z) / 9, q = 1 - 1 / k, x = c.x + 1.2 * q, y = c.y + 0.5 * q; at(w, x, y); const [h] = s.cuts(); assert.ok(Math.hypot(w.eye.x + (h[0] - w.eye.x) / k - x, w.eye.y + (h[1] - w.eye.y) / k - y) < 0.06); const before = s.rounds()[1]; run(w, 1.5); const after = s.rounds()[1], [g] = s.cuts(); assert.ok(Math.hypot(after.x - before.x, after.y - before.y) > 0.1); assert.ok(Math.abs((g[0] - h[0]) / k - (after.x - before.x)) < 0.05);
+});
+test('a shadow full of light burns away; hundreds of shots never need more than 28 cuts; scissors open it too', () => {
+  const [w, s] = shadow(2); s.need = 400; for (let i = 0; i < 150; i++) { const c = s.rounds()[i % 3]; at(w, c.x + Math.sin(i * 2.4) * c.r * 0.6, c.y + Math.cos(i * 1.7) * c.r * 0.6); } assert.ok(s.cuts().length <= 28); assert.equal(s.got, 300); s.need = 302; const c = s.rounds()[0]; at(w, c.x, c.y); run(w, 0.1); assert.ok(w.heard.includes('lit')); assert.ok(!s.done, 'it shows itself first'); run(w, 1.8); assert.ok(s.done); run(w, 2); assert.ok(!w.foes.includes(s));
+  const [v, t] = shadow(2); let a = 0; for (let i = 0; i < 90; i++) { const r = t.rounds()[0]; a += 0.25; v.step(DT, calm({ aim: [r.x + 1.2 * Math.sin(a), r.y + 0.8 * Math.cos(a * 0.7)], blade: true })); } assert.ok(t.got > 2, `the blade let in ${t.got.toFixed(1)}`); assert.ok(t.got < 20);
+});
+test('the last watch: four shadows in the old order, a lamp back for each, the window, and everybody goes home', () => {
+  const w = world(); w.stage = 4; w.lives = 1; const lit = [], said = []; let homes = 0, order = []; w.on((h) => { if (h.type === 'lit') lit.push(SHADES.findIndex((S) => h.foe instanceof S)); if (h.type === 'warn') said.push(h.text); if (h.type === 'home') homes++; }); w.run(PROGRAMME[4](w));
+  for (let t = 0; t < 200 && !w.idle; t += DT) { w.crane.inv = 1; const s = w.shade, c = s?.rounds()[0], p = c ? [c.x, c.y] : [0, 0]; w.step(DT, calm({ aim: p, held: true, push: !!w.sky?.open })); if (s && order.at(-1) !== s) order.push(s); } assert.ok(w.idle, 'it ends'); assert.deepEqual(lit, [0, 1, 2, 3]); assert.equal(order.length, 4); assert.deepEqual(said, ['night', 'shade1', 'shade2', 'shade3', 'push', 'home']); assert.equal(homes, 4); assert.equal(w.lives, 5); assert.equal(w.stats.windows, 1); assert.equal(w.sky, null); assert.equal(w.noFire, false);
+  const v = world(); v.stage = 4; v.run(PROGRAMME[4](v)); let t = 0; for (; t < 260 && !v.idle; t += DT) { v.crane.inv = 1; v.step(DT, calm({ aimSeen: false })); } assert.ok(v.idle, 'also when nobody shoots at all'); assert.ok(t > 90 && t < 150, `after ${t.toFixed(0)} s`); assert.ok(Homeward);
+});

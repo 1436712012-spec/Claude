@@ -15,6 +15,7 @@ import type { V2 } from '../vision/handmath';
 import type { Ink } from './bullets';
 import type { Control, Happening, P3, World } from './world';
 import { Dog } from './bosses';
+import { Shade } from './shades';
 
 interface Flash { kind: number; x: number; y: number; z: number; a: number; b: number; t: number; T: number; c: Ink; p0: number; p1: number; rot: number; spin: number; top: boolean; }
 interface Tracer { a: P3; b: P3; t: number; T: number; w: number; c: Ink; }
@@ -24,7 +25,11 @@ export interface HandLook { points: V2[] | null; pose: 'none' | 'gun' | 'sword' 
 const mixHex = (a: number, b: number, k: number) => { const f = (s: number) => Math.round(lerp((a >> s) & 255, (b >> s) & 255, k)); return (f(16) << 16) | (f(8) << 8) | f(0); };
 /** the last watch starts in the deepest dark and brightens with every hole */
 const DEEP: Palette = { zenith: 0x04050f, horizon: 0x161b44, glow: 0x8a94e0, far: 0x3a4486, mid: 0x10153e, near: 0x03040e, rim: 0xc9d2ff, line: 0x9aa4e8, glassA: 0xffc060, glassB: 0xff8a40, light: 0xffe6b0, moon: { x: 0, y: -0.16, r: 0.10, color: 0xffb873, gain: 1.2 } };
+/** the blue hour in between: a straight mix of night and morning would pass through grey */
+const BLUE: Palette = { zenith: 0x141a5c, horizon: 0xb8486a, glow: 0xffa06a, far: 0x7a54ac, mid: 0x33246e, near: 0x0d0828, rim: 0xffcfb4, line: 0xf0a8b8, glassA: 0xffca6a, glassB: 0xff9850, light: 0xffecc0, moon: { x: 0, y: -0.07, r: 0.108, color: 0xffa860, gain: 1.45 } };
 const mixPalette = (a: Palette, b: Palette, k: number): Palette => { const o = { ...b } as Palette; for (const n of ['zenith', 'horizon', 'glow', 'far', 'mid', 'near', 'rim', 'line', 'glassA', 'glassB', 'light'] as const) o[n] = mixHex(a[n], b[n], k); o.moon = { x: lerp(a.moon.x, b.moon.x, k), y: lerp(a.moon.y, b.moon.y, k), r: lerp(a.moon.r, b.moon.r, k), color: mixHex(a.moon.color, b.moon.color, k), gain: lerp(a.moon.gain ?? 1, b.moon.gain ?? 1, k) }; return o; };
+
+const daybreak = (k: number) => (k < 0.4 ? mixPalette(DEEP, BLUE, k / 0.4) : mixPalette(BLUE, paletteOf(4), (k - 0.4) / 0.6));
 
 export class View {
   box: Lightbox; atlas = new Atlas(2048); puppets!: Puppets; crane!: Crane; hand = new PuppetHand(); air!: Billboards; top!: Billboards; back!: Billboards; beams!: Beams; motes!: Motes;
@@ -59,10 +64,11 @@ export class View {
   }
   /** the night before the first letter: hardly any light, and the light will come from the writing */
   hush() { const H = this.box.sheets, p = paletteOf(0); H.clearStars(); H.script = 1; H.gloom = 0.95; this.gloomTo = 0.95; this.written = 0; this.closing = false; H.setPalette({ ...p, moon: { x: 0, y: 0.17, r: 0.0005, color: p.moon.color, gain: 0.02 } }, true); }
-  strike(i: number) {
-    const x = View.LETTERS[i], y = View.LETTER_Y, k = 150 / 9, H = this.box.sheets; H.inscribe(this.letters[i].texture, x * k, y * k, 52, 52); this.written++; this.gloomTo = [0.7, 0.45, 0.2, 0][i]; const at: P3 = [x, y, -40];
-    this.tracers.push({ a: [this.tip[0], this.tip[1], 0.2], b: [x * 11, y * 11, -90], t: 0, T: 0.5, w: 0.07, c: [3.4, 2.4, 1.3] }); this.hand.kick = 1.4; this.tipFlash = 1.5; this.box.shake.power = 0.28; this.box.post.flash = Math.max(this.box.post.flash, 0.28);
-    this.flash(Fx.Ring, [x, y, 0], 0.3, 2.2, 0.5, [2, 1.4, 0.7], { p0: 0.06 }); this.flash(Fx.Flare, [x, y, 0], 0.8, 2.2, 0.3, [2.4, 1.6, 0.8], { rot: Math.random() * 3 }); const f = 49 / 9; void at; this.motes.burst(Mote.Scrap, 34, x * f, y * f, -40, 16, 0.42, 2.6, this.now, 0.10, 0.12, 0.30, 6); this.motes.burst(Mote.Spark, 26, x * f, y * f, -40, 34, 0.12, 0.8, this.now, 3, 1.7, 0.7, 4); this.glow([x, y, -3], [5, 3.2, 1.5], 9, 0.7);
+  /** soft: all four at once, each with less of a bang */
+  strike(i: number, soft = false) {
+    const q = soft ? 0.4 : 1, x = View.LETTERS[i], y = View.LETTER_Y, k = 150 / 9, H = this.box.sheets; H.inscribe(this.letters[i].texture, x * k, y * k, 52, 52); this.written++; this.gloomTo = [0.7, 0.45, 0.2, 0][i]; const at: P3 = [x, y, -40];
+    this.tracers.push({ a: [this.tip[0], this.tip[1], 0.2], b: [x * 11, y * 11, -90], t: 0, T: 0.5, w: 0.07, c: [3.4, 2.4, 1.3] }); this.hand.kick = 1.4; this.tipFlash = 1.5; this.box.shake.power = 0.28 * q; this.box.post.flash = Math.max(this.box.post.flash, 0.28 * q);
+    this.flash(Fx.Ring, [x, y, 0], 0.3, 2.2, 0.5, [2 * q, 1.4 * q, 0.7 * q], { p0: 0.06 }); this.flash(Fx.Flare, [x, y, 0], 0.8, 2.2, 0.3, [2.4, 1.6, 0.8], { rot: Math.random() * 3 }); const f = 49 / 9; void at; this.motes.burst(Mote.Scrap, 34, x * f, y * f, -40, 16, 0.42, 2.6, this.now, 0.10, 0.12, 0.30, 6); this.motes.burst(Mote.Spark, 26, x * f, y * f, -40, 34, 0.12, 0.8, this.now, 3, 1.7, 0.7, 4); this.glow([x, y, -3], [5 * q, 3.2 * q, 1.5 * q], 9, 0.7);
   }
   /** the paper heals, the moon rises */
   hushAway() { this.closing = true; this.gloomTo = 0; if (this.scenery) this.box.sheets.setPalette(this.scenery.palette); }
@@ -82,7 +88,7 @@ export class View {
   get travelling() { return (!!this.coming && this.go) || this.swap > 0 || this.rush > 0.4; }
 
   /** a menu was hit */ nudge() { this.hand.kick = 1.1; this.tipFlash = 1.1; }
-  listen(w: World) { w.on((h) => this.hear(h)); }
+  listen(w: World) { w.eye = this.box.eye; w.on((h) => this.hear(h)); }
   private flash(kind: number, at: ArrayLike<number>, a: number, b: number, T: number, c: Ink, o: { p0?: number; p1?: number; rot?: number; spin?: number; top?: boolean } = {}) { if (this.flashes.length < 260) this.flashes.push({ kind, x: at[0], y: at[1], z: at[2], a, b, t: 0, T, c, p0: o.p0 ?? 0.08, p1: o.p1 ?? 0.02, rot: o.rot ?? 0, spin: o.spin ?? 0, top: !!o.top }); }
   private glow(at: ArrayLike<number>, c: Ink, reach: number, T: number) { this.glows.push({ x: at[0], y: at[1], z: at[2] + 1, c, reach, t: 0, T }); if (this.glows.length > 6) this.glows.shift(); }
   private hear(h: Happening) {
@@ -113,6 +119,10 @@ export class View {
       case 'roar': B.shake.power = Math.max(B.shake.power, 0.4 * h.power); break;
       case 'phase': B.post.flash = Math.max(B.post.flash, 0.25); this.flash(Fx.Ring, h.foe.pos, 2, 13, 0.8, [2, 1.3, 0.6], { p0: 0.05 }); break;
       case 'bossdown': { B.post.flash = 0.7; B.shake.power = 0.7; const [x, y, z] = h.foe.pos; for (let i = 0; i < 6; i++) { M.burst(Mote.Scrap, 26, x, y, z, 14, 0.42, 2.8, t, h.foe.paint.r, h.foe.paint.g, h.foe.paint.b, 8); M.burst(Mote.Home, 26, x, y, z, 12, 0.16, 2.4, t, ...gold, 6); } this.flash(Fx.Ring, h.foe.pos, 2, 24, 1.2, [3, 2, 1], { p0: 0.05 }); this.flash(Fx.Glow, h.foe.pos, 8, 16, 1.0, [2.4, 1.3, 0.5]); this.glow(h.foe.pos, [9, 5, 2], 20, 1.6); break; }
+      // light falls through a shadow: black scraps come off, and a little of the light goes home to the lamp
+      case 'carve': { const k = (9 - h.at[2]) / 9, q = 0.42 + 0.13 * Math.sqrt(h.power); this.flash(Fx.Flare, h.at, 0.3 * k * q, 1.7 * k * q, 0.26, [3.0, 2.0, 1.0], { rot: Math.random() * 3 }); this.flash(Fx.Ring, h.at, 0.2 * k * q, 1.5 * k * q, 0.34, [1.6, 1.0, 0.5], { p0: 0.06 }); M.burst(Mote.Scrap, 3, h.at[0], h.at[1], h.at[2], 3 * k, 0.09 * k, 1.1, t, 0.02, 0.02, 0.05); M.burst(Mote.Home, h.power > 1.5 ? 2 : 1, h.at[0], h.at[1], h.at[2], 1.5 * k, 0.10, 1.6, t, ...gold); break; }
+      case 'lit': { const k = (9 - h.at[2]) / 9; B.post.flash = Math.max(B.post.flash, 0.12); B.shake.power = Math.max(B.shake.power, 0.22); this.flash(Fx.Ring, h.at, 1.2 * k, 7 * k, 1.1, [2.0, 1.3, 0.6], { p0: 0.035 }); this.flash(Fx.Glow, h.at, 3 * k, 5 * k, 0.8, [0.42, 0.24, 0.09]); for (let i = 0; i < 5; i++) M.burst(Mote.Home, 16, h.at[0], h.at[1], h.at[2] + 4, 5 * k, 0.15, 2.3 + i * 0.25, t, ...gold, 2.2 * k); break; }
+      case 'home': break;
       case 'fire': this.flash(Fx.Glow, h.at, h.heavy ? 1.6 : 0.9, h.heavy ? 3.2 : 1.6, 0.25, [0.9, 0.5, 0.3]); break;
     }
   }
@@ -126,8 +136,10 @@ export class View {
     if (this.rush > 0) this.rush = Math.max(0, this.rush - dt / 3.4);
     B.sheets.speed = lerp(this.cruise, 3.6, smoothstep(0, 0.5, this.rush) + (this.coming && this.go ? 0.35 : 0));
     const dog = w.boss instanceof Dog ? w.boss : (w.foes.find((f) => f instanceof Dog) as Dog | undefined); B.sheets.eclipse += ((dog && !dog.dying ? dog.swallowed : 0) - B.sheets.eclipse) * damp(dt, 0.35); B.sheets.gloom += (Math.max(w.darkness * 0.86, this.gloomTo) - B.sheets.gloom) * damp(dt, 0.3); if (this.closing) { B.sheets.script = Math.max(0, B.sheets.script - dt / 1.1); if (B.sheets.script <= 0) this.closing = false; } this.puppets.material.uniforms.uGloom.value = B.sheets.gloom;
+    // the lamp of the shadow play follows its figure at leisure
+    { const s = this.shade(w), L = B.sheets.lamp; if (s) { const q = s.lamp(), f = L.k < 0.02 ? 1 : damp(dt, 0.7); L.x += (q.x - L.x) * f; L.y += (q.y - L.y) * f; L.r += (q.r - L.r) * f; } L.k += ((s ? s.light : 0) - L.k) * damp(dt, 0.15); }
     // daybreak
-    if (this.stage === 4) { const k = w.sky ? w.sky.got / w.sky.need * 0.62 : this.dawnTo ? 1 : 0; const q = Math.round(k * 24) / 24; if (q !== this.dayK) { this.dayK = q; B.sheets.setPalette(mixPalette(DEEP, paletteOf(4), q)); } B.sheets.dawn += ((this.dawnTo ? 0.42 : 0) - B.sheets.dawn) * damp(dt, 1.4); } else { this.dawnTo = 0; B.sheets.dawn = 0; }
+    if (this.stage === 4) { const k = w.sky ? w.sky.got / w.sky.need * 0.62 : this.dawnTo ? 1 : 0; const q = Math.round(k * 24) / 24; if (q !== this.dayK) { this.dayK = q; B.sheets.setPalette(daybreak(q)); } B.sheets.dawn += ((this.dawnTo ? 0.42 : 0) - B.sheets.dawn) * damp(dt, 1.4); } else { this.dawnTo = 0; B.sheets.dawn = 0; }
     B.eye.x += (this.eyeWant.x - B.eye.x) * damp(dt, 0.12); B.eye.y += (this.eyeWant.y - B.eye.y) * damp(dt, 0.12);
     B.update(this.frozen ? 0 : dt * flow, t);
     const P = B.post; if (this.comfort < 1) { P.flash = Math.min(P.flash, 0.16); P.hurt = Math.min(P.hurt, 0.4); B.shake.power = Math.min(B.shake.power, 0.05); } P.hurt = Math.max(0, P.hurt - dt * 1.7); P.flash = Math.max(0, P.flash - P.flash * dt * 5 - dt * 0.05); P.focus += (w.crane.fold - P.focus) * damp(dt, 0.08);
@@ -143,6 +155,8 @@ export class View {
     if (Math.random() < dt * 5) this.motes.spawn(Mote.Drift, (Math.random() - 0.5) * 34, (Math.random() - 0.5) * 16, -6 - Math.random() * 16, 0.3, 0.25, 1.4, 0.07, 6, t, 0.5, 0.36, 0.2);
   }
 
+  private shade(w: World) { return w.shade ?? w.foes.find((f): f is Shade => f instanceof Shade); }
+
   /** the player's hand at the edge of the stage */
   private pose(dt: number, w: World, c: Control, look: HandLook) {
     const H = this.hand; let tau = 0.03;
@@ -154,7 +168,7 @@ export class View {
 
   render(w: World, c: Control, look: HandLook, out: THREE.WebGLRenderTarget | null = null) {
     const B = this.box, P = this.puppets, A = this.air, T = this.top, t = this.now, C = this.crane, hw = B.half.w;
-    P.begin(); for (const f of w.foes) f.draw(P, w.time);
+    const shadow = this.shade(w); P.cuts(shadow ? shadow.cuts() : [], shadow ? shadow.lit : 0); P.begin(); for (const f of w.foes) f.draw(P, w.time);
     // hand
     const kick = this.hand.kick, hx = this.handBase[0] * hw / 8 + w.sight[0] * 0.10 + kick * 0.10, hy = this.handBase[1] - (1 - this.showHand) * 6.5 + w.sight[1] * 0.06 - kick * 0.12;
     if (this.showHand > 0.02) { P.group(null); this.hand.draw(P, hx, hy, this.handScale, this.lean + kick * 0.10 * -Math.sign(this.hand.mirror), paint(this.handHue, 0xffd27a, 1.3 + this.tipFlash, 0.3), Math.min(1, w.beads / 12 + this.tipFlash)); this.tip = [...this.hand.tip]; }
@@ -181,7 +195,7 @@ export class View {
     T.begin(); const [sx, sy] = w.sight, tx = this.tip[0], ty = this.tip[1];
     for (const f of this.flashes) if (f.top) { const k = f.t / f.T, s = lerp(f.a, f.b, 1 - (1 - k) ** 3), v = (1 - k) ** 1.4; T.put(f.kind, f.x, f.y, f.z, s, s, f.rot, f.c[0] * v, f.c[1] * v, f.c[2] * v, v, lerp(f.p0, f.p1, k)); }
     if (this.showHand > 0.3) { const q = 0.16 + 0.035 * w.beads + this.tipFlash * 0.4; T.put(Fx.Glow, tx, ty, 0.2, 0.30 + 0.05 * w.beads, 0.30 + 0.05 * w.beads, 0, 2.2 * q, 1.3 * q, 0.6 * q); for (let i = 0; i < w.beads; i++) { const a = t * 3.2 + i / 6 * 6.283; T.put(Fx.Glow, tx + Math.cos(a) * 0.44, ty + Math.sin(a) * 0.44, 0.2, 0.10, 0.10, 0, 1.9, 1.2, 0.55); } if (this.tipFlash > 0.05) T.put(Fx.Flare, tx, ty, 0.2, 0.5 + this.tipFlash * 0.7, 0.5 + this.tipFlash * 0.7, t * 9, 2 * this.tipFlash, 1.3 * this.tipFlash, 0.7 * this.tipFlash); }
-    if (c.aimSeen && this.showSight > 0.02 && !this.pointing && !w.over) { const hot = !!w.locked, weak = hot && w.locked!.mult > 1.2, col: Ink = weak ? [1.9, 1.0, 0.3] : hot ? [1.7, 0.62, 0.36] : [1.25, 1.15, 0.95]; if (w.blade.on) { T.put(Fx.Glow, sx, sy, 0, 0.5, 0.5, 0, 0.5, 0.9, 1.1); T.put(Fx.Arc, sx, sy, 0, 0.42, 0.42, 0, 0.6, 1.1, 1.3, 1, w.edge); } else T.put(Fx.Cross, sx, sy, 0, 0.52, 0.52, hot ? t * 0.7 : 0, col[0], col[1], col[2], 1, clamp(c.hammer, 0, 1) * 0.999 + w.beads * 2); }
+    if (c.aimSeen && this.showSight > 0.02 && !this.pointing && !w.over) { const hot = !!w.locked || w.onShade, weak = w.locked ? w.locked.mult > 1.2 : w.onShade, col: Ink = weak ? [1.9, 1.0, 0.3] : hot ? [1.7, 0.62, 0.36] : [1.25, 1.15, 0.95]; if (w.blade.on) { T.put(Fx.Glow, sx, sy, 0, 0.5, 0.5, 0, 0.5, 0.9, 1.1); T.put(Fx.Arc, sx, sy, 0, 0.42, 0.42, 0, 0.6, 1.1, 1.3, 1, w.edge); } else T.put(Fx.Cross, sx, sy, 0, 0.52, 0.52, hot ? t * 0.7 : 0, col[0], col[1], col[2], 1, clamp(c.hammer, 0, 1) * 0.999 + w.beads * 2); }
     T.flush();
 
     const L = this.beams; L.begin(); for (const q of this.tracers) { const k = q.t / q.T, go = Math.min(1.02, k * 3.2), v = k < 0.3 ? 1 : (1 - (k - 0.3) / 0.7) ** 2; L.put(q.a, q.b, q.w * 1.5, q.w * (1 + (9 - q.b[2]) * 0.05), q.c[0] * v, q.c[1] * v, q.c[2] * v, go); }

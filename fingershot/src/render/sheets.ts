@@ -200,6 +200,8 @@ export class Sheets {
   /** 0 night … 1 dawn: how far the light behind the curtain has come through */
   dawn = 0;
   eclipse = 0;
+  /** a lamp held behind the night: whatever plays in front of it becomes a shadow. Place and size in units of the play plane, k = strength */
+  lamp = { x: 0, y: 0, r: 3.4, k: 0 };
   /** 0 … 1: without the moon only lamps and shots light the paper */
   gloom = 0;
 
@@ -210,9 +212,9 @@ export class Sheets {
     const g = new THREE.PlaneGeometry(2, 2); this.mesh = new THREE.Mesh(g); this.mesh.frustumCulled = false; this.scene.add(this.mesh);
     this.curtain = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, transparent: true, blending: THREE.NoBlending, depthTest: true, depthWrite: false, vertexShader: SHEET_VERT,
       uniforms: { ...this.shared, uPlace: { value: new THREE.Vector3(0, 0, CAM_Z - CURTAIN_D) }, uFlip: { value: 1 }, uHalf: { value: new THREE.Vector2(1, 1) }, uCam: { value: new THREE.Vector2() }, uMid: { value: new THREE.Vector2() }, tStars: { value: this.curtainHoles.texture },
-        uZenith: { value: this.tones.zenith }, uHorizon: { value: this.tones.horizon }, uGlow: { value: this.tones.glow }, uLight: { value: this.tones.light }, uMoon: { value: new THREE.Vector4() }, uMoonCol: { value: this.tones.moon }, uLine: { value: this.tones.line }, uDawn: { value: 0 }, uEclipse: { value: 0 }, tMoon: { value: null }, tSky: { value: null }, uFeast: { value: 0 }, uGloom: { value: 0 }, uScript: { value: 0 } },
+        uZenith: { value: this.tones.zenith }, uHorizon: { value: this.tones.horizon }, uGlow: { value: this.tones.glow }, uLight: { value: this.tones.light }, uMoon: { value: new THREE.Vector4() }, uMoonCol: { value: this.tones.moon }, uLine: { value: this.tones.line }, uDawn: { value: 0 }, uEclipse: { value: 0 }, tMoon: { value: null }, tSky: { value: null }, uFeast: { value: 0 }, uGloom: { value: 0 }, uScript: { value: 0 }, uLamp: { value: new THREE.Vector4() } },
       fragmentShader: GLSL_COMMON + SHARED_GLSL + /* glsl */ `
-      in vec3 vWorld; in vec2 vP; out vec4 outColor;
+      in vec3 vWorld; in vec2 vP; out vec4 outColor; uniform vec4 uLamp;
       uniform sampler2D tStars, tMoon, tSky; uniform vec3 uZenith, uHorizon, uGlow, uLight, uMoonCol, uLine; uniform vec4 uMoon; uniform float uDawn, uEclipse, uFeast, uGloom, uScript;
       void main(){
         vec2 s = vP / ${CURTAIN_D}.;                              // angular position
@@ -223,6 +225,10 @@ export class Sheets {
         // broad light behind the curtain
         col += uGlow * (exp(-max(md, 0.) * 7.) * .20 + exp(-abs(s.y + .06) * 9.) * .10 * (1. - .6 * abs(s.x)));
         col *= 1. + (g.g - .5) * .14 + g.r * .16 + (g2.b - .5) * .35;
+        // the lamp of the shadow play: a round window of warm paper, brightest where the flame stands, never quite still
+        if (uLamp.w > .002) { vec2 q = (s - uLamp.xy) / uLamp.z; float a = atan(q.y, q.x), l = length(q) * (1. + .012 * sin(a * 3. + uTime * .7) + .008 * sin(a * 7. - uTime * 1.1) + (g2.b - .5) * .05), flick = 1. + .05 * sin(uTime * 7.3) + .04 * sin(uTime * 11.9 + 1.7), e = fwidth(l) * 1.5 + .012;
+          float inside = smoothstep(1. + e, 1. - e, l), core = exp(-dot(q - vec2(.0, -.16), q - vec2(.0, -.16)) * 1.7), edge = exp(-abs(l - 1.) * 34.), halo = exp(-max(l - 1., 0.) * 3.2) * (1. - inside);
+          vec3 lampCol = mix(vec3(.96, .30, .06), vec3(1., .64, .24), core); col = mix(col, col * .25, inside * uLamp.w); col += lampCol * uLamp.w * flick * (inside * (.13 + .92 * core) * (.80 + .34 * g.g + .40 * (g2.b - .5)) + edge * .34 + halo * .12); }
         // clouds cut into the curtain: paper on paper, a shadow below and a thread of light above
         vec2 sq = vP; sq.x = mod(sq.x + uTime * .35 + 150., 600.); sq.x = sq.x > 300. ? 600. - sq.x : sq.x; sq.x -= 150.;
         vec2 su = (sq * .1 - vec2(-15., -8.4375)) / vec2(30., 16.875); vec4 sk = texture(tSky, su);
@@ -355,7 +361,7 @@ export class Sheets {
       else { u.tFront.value = s.art; u.tFrontHoles.value = s.holes.texture; u.uFront.value.set(0, 900, 1e5, 1); }
     }
     const c = this.curtain.uniforms;
-    c.uCam.value.set(this.camX, this.camY); this.span(CURTAIN_D, c); c.uMoon.value.set(src.x, src.y, src.r, 0); c.uDawn.value = this.dawn; c.uEclipse.value = this.eclipse; c.uGloom.value = this.gloom; c.uScript.value = this.script;
+    c.uCam.value.set(this.camX, this.camY); this.span(CURTAIN_D, c); c.uMoon.value.set(src.x, src.y, src.r, 0); c.uDawn.value = this.dawn; c.uEclipse.value = this.eclipse; c.uGloom.value = this.gloom; c.uScript.value = this.script; c.uLamp.value.set(this.lamp.x / CAM_Z, this.lamp.y / CAM_Z, this.lamp.r / CAM_Z, this.lamp.k);
     c.uPlace.value.set(this.camX, this.camY, CAM_Z - CURTAIN_D);
   }
 }
