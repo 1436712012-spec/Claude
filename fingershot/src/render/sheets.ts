@@ -210,10 +210,10 @@ export class Sheets {
     const g = new THREE.PlaneGeometry(2, 2); this.mesh = new THREE.Mesh(g); this.mesh.frustumCulled = false; this.scene.add(this.mesh);
     this.curtain = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, transparent: true, blending: THREE.NoBlending, depthTest: true, depthWrite: false, vertexShader: SHEET_VERT,
       uniforms: { ...this.shared, uPlace: { value: new THREE.Vector3(0, 0, CAM_Z - CURTAIN_D) }, uFlip: { value: 1 }, uHalf: { value: new THREE.Vector2(1, 1) }, uCam: { value: new THREE.Vector2() }, uMid: { value: new THREE.Vector2() }, tStars: { value: this.curtainHoles.texture },
-        uZenith: { value: this.tones.zenith }, uHorizon: { value: this.tones.horizon }, uGlow: { value: this.tones.glow }, uLight: { value: this.tones.light }, uMoon: { value: new THREE.Vector4() }, uMoonCol: { value: this.tones.moon }, uLine: { value: this.tones.line }, uDawn: { value: 0 }, uEclipse: { value: 0 }, tMoon: { value: null }, tSky: { value: null }, uFeast: { value: 0 }, uGloom: { value: 0 } },
+        uZenith: { value: this.tones.zenith }, uHorizon: { value: this.tones.horizon }, uGlow: { value: this.tones.glow }, uLight: { value: this.tones.light }, uMoon: { value: new THREE.Vector4() }, uMoonCol: { value: this.tones.moon }, uLine: { value: this.tones.line }, uDawn: { value: 0 }, uEclipse: { value: 0 }, tMoon: { value: null }, tSky: { value: null }, uFeast: { value: 0 }, uGloom: { value: 0 }, uScript: { value: 0 } },
       fragmentShader: GLSL_COMMON + SHARED_GLSL + /* glsl */ `
       in vec3 vWorld; in vec2 vP; out vec4 outColor;
-      uniform sampler2D tStars, tMoon, tSky; uniform vec3 uZenith, uHorizon, uGlow, uLight, uMoonCol, uLine; uniform vec4 uMoon; uniform float uDawn, uEclipse, uFeast, uGloom;
+      uniform sampler2D tStars, tMoon, tSky; uniform vec3 uZenith, uHorizon, uGlow, uLight, uMoonCol, uLine; uniform vec4 uMoon; uniform float uDawn, uEclipse, uFeast, uGloom, uScript;
       void main(){
         vec2 s = vP / ${CURTAIN_D}.;                              // angular position
         vec3 g = grain(s * 1.9), g2 = grain(s * .55 + .3);
@@ -243,11 +243,12 @@ export class Sheets {
         col += uMoonCol * .5 * uEclipse * exp(-abs(md) * 160.);
         // stars are bullet holes
         vec4 st = texture(tStars, (vWorld.xy - vec2(${CURTAIN.x}., ${CURTAIN.y})) / vec2(${CURTAIN.w}., ${CURTAIN.h}));
+        float ins = step(st.b, -.5); st.r += ins * (1. - uScript) * 5.;   // writing cut into the night can close again
         if (st.r < 3.) { float spx = clamp(fwidth(st.r), 1e-4, .3); float in_ = smoothstep(spx, -spx, st.r); float age = uTime + st.g; float hot = exp(-age * 1.6), halo = smoothstep(3., 1.2, st.r);
           float tw = .8 + .2 * sin(uTime * (1.2 + 3. * fract(st.b * 7.)) + st.b * 60.);
           vec3 lc = mix(uLight, vec3(1., .96, .88), fract(st.b * 3.) * .5);
-          col = mix(col, lc * (3.2 + 14. * hot) * tw * (1. + uFeast * 2.), in_);
-          col += lc * halo * exp(-max(st.r, 0.) * (2.6 - uFeast)) * (.16 + 1.6 * hot + uFeast * .4) * tw; }
+          col = mix(col, ins > .5 ? mix(uLight, vec3(1., .80, .50), .35) * (1.22 + .70 * smoothstep(0., -1.5, st.r) + 12. * hot + .25 * (g2.b - .5)) * (.96 + .04 * sin(uTime * 2.3 + vWorld.x * .05)) : lc * (3.2 + 14. * hot) * tw * (1. + uFeast * 2.), in_);
+          col += lc * halo * exp(-max(st.r, 0.) * (2.6 - uFeast)) * (.16 + 1.6 * hot + uFeast * .4 + ins * .10) * tw; }
         col = mix(col, uLight * (1.6 + .7 * g2.b) , uDawn * smoothstep(1.2 - uDawn * 1.6, 1.4 - uDawn * 1.2, 1. - length(s - uMoon.xy)));
         outColor = vec4(col, 1.);
       }` });
@@ -263,6 +264,16 @@ export class Sheets {
           float tear = 0.; for (int i=0;i<4;i++){ float c = hash11(uSeed * 1.7 + float(i) * 5.3) * 6.2832; float w = abs(mod(a - c + 9.4248, 6.2832) - 3.1416); tear += (.25 + .55 * hash11(uSeed + float(i))) * exp(-w * (9. + 8. * hash11(uSeed * 2.3 + float(i)))); }
           float d = (r - uR * (1. + .26 * n * uRagged + tear * uRagged)) * .86;
           o = vec4(d, d < 1.4 ? -uT : 1e4, d < 1.4 ? hash11(uSeed) : 1., 1.); }` });
+  }
+
+  /** cut a shape into the night itself, so that the light behind it shows; the art is measured in curtain units */
+  script = 0; private pen: THREE.ShaderMaterial | null = null;
+  inscribe(sdf: THREE.Texture, x: number, y: number, w: number, h: number) {
+    const m = (this.pen ??= new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, transparent: true, blending: THREE.CustomBlending, blendEquation: THREE.MinEquation, blendEquationAlpha: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, uniforms: { t: { value: null }, uC: { value: new THREE.Vector4() }, uT: { value: 0 } },
+      vertexShader: /* glsl */ `out vec2 v; uniform vec4 uC; void main(){ v = position.xy * .5 + .5; gl_Position = vec4(uC.xy + position.xy * uC.zw, 0., 1.); }`,
+      fragmentShader: GLSL_COMMON + /* glsl */ `in vec2 v; out vec4 o; uniform sampler2D t; uniform float uT; void main(){ float d = -texture(t, v).r; o = vec4(d, d < 3.2 ? -uT : 1e4, d < 3.2 ? -1. : 1., 1.); }` }));
+    m.uniforms.t.value = sdf; m.uniforms.uT.value = this.time; m.uniforms.uC.value.set((x - CURTAIN.x) / CURTAIN.w * 2 - 1, (y - CURTAIN.y) / CURTAIN.h * 2 - 1, w / CURTAIN.w, h / CURTAIN.h);
+    this.mesh.material = m; const r = this.gfx.renderer; r.setRenderTarget(this.curtainHoles); r.render(this.scene, this.cam); r.setRenderTarget(null);
   }
 
   setPalette(p: Palette, instant = false) {
@@ -344,7 +355,7 @@ export class Sheets {
       else { u.tFront.value = s.art; u.tFrontHoles.value = s.holes.texture; u.uFront.value.set(0, 900, 1e5, 1); }
     }
     const c = this.curtain.uniforms;
-    c.uCam.value.set(this.camX, this.camY); this.span(CURTAIN_D, c); c.uMoon.value.set(src.x, src.y, src.r, 0); c.uDawn.value = this.dawn; c.uEclipse.value = this.eclipse; c.uGloom.value = this.gloom;
+    c.uCam.value.set(this.camX, this.camY); this.span(CURTAIN_D, c); c.uMoon.value.set(src.x, src.y, src.r, 0); c.uDawn.value = this.dawn; c.uEclipse.value = this.eclipse; c.uGloom.value = this.gloom; c.uScript.value = this.script;
     c.uPlace.value.set(this.camX, this.camY, CAM_Z - CURTAIN_D);
   }
 }

@@ -6,6 +6,7 @@ import { cutPuppets } from '../render/papercut/puppets';
 import { PPU, paletteOf, sceneryJobs, type Scenery } from '../render/papercut/scenes';
 import { Crane } from '../render/crane';
 import { PuppetHand, SHAPES } from '../render/hand';
+import { Art } from '../render/papercut/art';
 import { Beams, Billboards, Fx, Mote, Motes } from '../render/fx';
 import { paint } from '../render/creatures';
 import { clamp, damp, lerp, smoothstep } from '../render/gfx';
@@ -27,6 +28,8 @@ const mixPalette = (a: Palette, b: Palette, k: number): Palette => { const o = {
 
 export class View {
   box: Lightbox; atlas = new Atlas(2048); puppets!: Puppets; crane!: Crane; hand = new PuppetHand(); air!: Billboards; top!: Billboards; back!: Billboards; beams!: Beams; motes!: Motes;
+  /** 1 = full effects, lower = gentler flashes and shakes */ comfort = 1;
+  /** paused: the scenery stands still, lights keep breathing */ frozen = false;
   now = 0; stage = -1; ready = false; ppu = PPU.low;
   /** conveyor speed in sheets per second */
   cruise = 0.55; private rush = 0;
@@ -46,16 +49,37 @@ export class View {
     const { jobs, result } = sceneryJobs(this.box.baker, stage, this.ppu); for (let i = 0; i < jobs.length; i++) { jobs[i](); yield 0.35 + 0.65 * (i + 1) / jobs.length; }
     this.use(result, stage, true); this.box.sheets.deal(); this.ready = true;
   }
+  /* -------------------------------------------- the title is not a picture: it is cut out of the night */
+  private letters: THREE.WebGLRenderTarget[] = []; private written = 0; private closing = false;
+  static readonly LETTERS = [-3.75, -1.25, 1.25, 3.75]; static readonly LETTER_Y = 2.25;
+  cutLetters(word: string, font: string) {
+    this.letters.forEach((t) => t.dispose()); this.letters = [...word].map((ch) => { const a = new Art(-26, -26, 52, 52, 8); a.both((g) => { g.scale(1, -1); g.font = `46px ${font}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText(ch, 0, 2); }); return this.box.baker.bake(a); });
+  }
+  /** the night before the first letter: hardly any light, and the light will come from the writing */
+  hush() { const H = this.box.sheets, p = paletteOf(0); H.clearStars(); H.script = 1; H.gloom = 0.95; this.gloomTo = 0.95; this.written = 0; this.closing = false; H.setPalette({ ...p, moon: { x: 0, y: 0.17, r: 0.0005, color: p.moon.color, gain: 0.02 } }, true); }
+  strike(i: number) {
+    const x = View.LETTERS[i], y = View.LETTER_Y, k = 150 / 9, H = this.box.sheets; H.inscribe(this.letters[i].texture, x * k, y * k, 52, 52); this.written++; this.gloomTo = [0.7, 0.45, 0.2, 0][i]; const at: P3 = [x, y, -40];
+    this.tracers.push({ a: [this.tip[0], this.tip[1], 0.2], b: [x * 11, y * 11, -90], t: 0, T: 0.5, w: 0.07, c: [3.4, 2.4, 1.3] }); this.hand.kick = 1.4; this.tipFlash = 1.5; this.box.shake.power = 0.28; this.box.post.flash = Math.max(this.box.post.flash, 0.28);
+    this.flash(Fx.Ring, [x, y, 0], 0.3, 2.2, 0.5, [2, 1.4, 0.7], { p0: 0.06 }); this.flash(Fx.Flare, [x, y, 0], 0.8, 2.2, 0.3, [2.4, 1.6, 0.8], { rot: Math.random() * 3 }); const f = 49 / 9; void at; this.motes.burst(Mote.Scrap, 34, x * f, y * f, -40, 16, 0.42, 2.6, this.now, 0.10, 0.12, 0.30, 6); this.motes.burst(Mote.Spark, 26, x * f, y * f, -40, 34, 0.12, 0.8, this.now, 3, 1.7, 0.7, 4); this.glow([x, y, -3], [5, 3.2, 1.5], 9, 0.7);
+  }
+  /** the paper heals, the moon rises */
+  hushAway() { this.closing = true; this.gloomTo = 0; if (this.scenery) this.box.sheets.setPalette(this.scenery.palette); }
+  private gloomTo = 0;
+
   private use(s: Scenery, stage: number, instant: boolean) {
     const H = this.box.sheets; this.old?.dispose(); this.old = this.scenery; this.scenery = s; this.stage = stage; this.n = 0; this.dayK = -1;
     H.next = () => { const d = s.designs[s.order[this.n++ % s.order.length] % s.designs.length]; return { art: d.art, x: (Math.random() - 0.5) * 2 * d.jitter, flip: Math.random() < 0.5 ? -1 : 1 }; };
     H.setPalette(stage === 4 ? DEEP : s.palette, instant); H.setMoonArt(s.moon); H.setSky(s.sky);
   }
+  /** cut the next watch in the background, one sheet per frame */
+  prefetch(stage: number) { if (stage === this.stage || (this.coming && this.swapStage === stage)) return; const { jobs, result } = sceneryJobs(this.box.baker, stage, this.ppu); this.jobs = jobs; this.coming = result; this.swapStage = stage; this.go = false; }
   /** fly on into the next watch */
-  travel(stage: number) { if (stage === this.stage || this.coming) return; const { jobs, result } = sceneryJobs(this.box.baker, stage, this.ppu); this.jobs = jobs; this.coming = result; this.swapStage = stage; }
+  travel(stage: number) { this.prefetch(stage); this.go = true; }
+  private go = false;
   private swapStage = 0;
-  get travelling() { return !!this.coming || this.swap > 0 || this.rush > 0.4; }
+  get travelling() { return (!!this.coming && this.go) || this.swap > 0 || this.rush > 0.4; }
 
+  /** a menu was hit */ nudge() { this.hand.kick = 1.1; this.tipFlash = 1.1; }
   listen(w: World) { this.world = w; w.on((h) => this.hear(h)); }
   private flash(kind: number, at: ArrayLike<number>, a: number, b: number, T: number, c: Ink, o: { p0?: number; p1?: number; rot?: number; spin?: number; top?: boolean } = {}) { if (this.flashes.length < 260) this.flashes.push({ kind, x: at[0], y: at[1], z: at[2], a, b, t: 0, T, c, p0: o.p0 ?? 0.08, p1: o.p1 ?? 0.02, rot: o.rot ?? 0, spin: o.spin ?? 0, top: !!o.top }); }
   private glow(at: ArrayLike<number>, c: Ink, reach: number, T: number) { this.glows.push({ x: at[0], y: at[1], z: at[2] + 1, c, reach, t: 0, T }); if (this.glows.length > 6) this.glows.shift(); }
@@ -77,6 +101,7 @@ export class View {
       case 'boom': { const k = (9 - h.at[2]) / 9, R = h.r * k; this.flash(Fx.Glow, h.at, R * 0.7, R * 1.25, 0.42, [2.2, 1.0, 0.3]); this.flash(Fx.Ring, h.at, R * 0.25, R, 0.42, [2.2, 1.2, 0.5], { p0: 0.09 }); this.flash(Fx.Flare, h.at, R * 0.6, R * 1.1, 0.24, [2.6, 1.7, 0.9], { rot: Math.random() * 3 }); M.burst(Mote.Spark, 16, h.at[0], h.at[1], h.at[2], 9 * k * 0.4, 0.05 * k * 0.6, 0.6, t, 3, 1.5, 0.45); this.glow(h.at, [4, 2.0, 0.7], 8, 0.5); B.shake.power = Math.max(B.shake.power, 0.10); break; }
       case 'crackle': this.flash(Fx.Flare, h.at, 1.0, 2.6, 0.18, [2.8, 1.8, 0.8], { rot: Math.random() * 3 }); this.flash(Fx.Glow, h.at, 1.0, 2.0, 0.24, [1.8, 0.8, 0.3]); M.burst(Mote.Scrap, 7, h.at[0], h.at[1], h.at[2], 7, 0.18, 1.6, t, 0.8, 0.04, 0.03); M.burst(Mote.Spark, 8, h.at[0], h.at[1], h.at[2], 14, 0.07, 0.5, t, 3, 1.6, 0.5); this.glow(h.at, [3, 1.6, 0.6], 6, 0.2); B.shake.power = Math.max(B.shake.power, 0.07); break;
       case 'graze': M.burst(Mote.Spark, 3, h.at[0], h.at[1], 0, 2.6, 0.03, 0.3, t, 1.4, 1.8, 2.4); M.burst(Mote.Home, 1, h.at[0], h.at[1], 0, 1, 0.07, 0.45, t, 1.0, 1.4, 1.8); break;
+      case 'touch': this.crane.blink = 0.5; this.flash(Fx.Ring, h.at, 0.2, 1.6, 0.4, [1.4, 0.9, 0.5], { p0: 0.08 }); break;
       case 'hurt': B.post.hurt = 1; B.shake.power = 0.55; this.crane.blink = 1; this.flash(Fx.Ring, h.at, 0.2, 3.6, 0.55, [2.4, 0.5, 0.3], { p0: 0.10 }); M.burst(Mote.Scrap, 16, h.at[0], h.at[1], 0, 3.4, 0.09, 1.4, t, 0.9, 0.82, 0.7); M.burst(Mote.Spark, 18, h.at[0], h.at[1], 0, 6, 0.05, 0.6, t, 3, 1, 0.4); break;
       case 'gather': this.flash(Fx.Ring, [this.crane.pos.x, this.crane.pos.y, 0], 2.4, 0.4, 0.3, [1.4, 0.9, 0.4], { p0: 0.04, p1: 0.09 }); break;
       case 'burst': { B.shake.power = Math.max(B.shake.power, 0.08 + 0.25 * h.power); B.post.flash = Math.max(B.post.flash, 0.10 + 0.30 * h.power); this.glow(h.at, [4 + 5 * h.power, 2.4 + 3 * h.power, 1.0 + h.power], 9, 0.6); M.burst(Mote.Drift, 20 + 50 * h.power, h.at[0], h.at[1], 0, 6 + 6 * h.power, 0.08, 1.6, t, 2.4, 1.4, 0.5); break; }
@@ -94,16 +119,16 @@ export class View {
   step(real: number, w: World, c: Control, look: HandLook) {
     const dt = Math.min(real, 0.1), B = this.box; this.now += dt; const t = this.now, flow = w.flow;
     // scenery change: hurry, blink, arrive
-    if (this.coming) { this.jobs.shift()?.(); if (!this.jobs.length && this.swap <= 0) { this.swap = 1; } }
+    if (this.coming) { this.jobs.shift()?.(); if (this.go && !this.jobs.length && this.swap <= 0) { this.swap = 1; } }
     if (this.swap > 0) { const was = this.swap; this.swap -= dt / 1.5; if (was > 0.55 && this.swap <= 0.55 && this.coming) { this.use(this.coming, this.swapStage, true); this.coming = null; this.rush = 1; } B.post.fade = smoothstep(0, 0.42, this.swap) * smoothstep(1, 0.6, this.swap); if (this.swap <= 0) { this.swap = 0; B.post.fade = 0; } }
     if (this.rush > 0) this.rush = Math.max(0, this.rush - dt / 3.4);
-    B.sheets.speed = lerp(this.cruise, 3.6, smoothstep(0, 0.5, this.rush) + (this.coming ? 0.35 : 0)) ;
-    const dog = w.boss instanceof Dog ? w.boss : (w.foes.find((f) => f instanceof Dog) as Dog | undefined); B.sheets.eclipse += ((dog && !dog.dying ? dog.swallowed : 0) - B.sheets.eclipse) * damp(dt, 0.35); B.sheets.gloom += (w.darkness * 0.86 - B.sheets.gloom) * damp(dt, 0.3); this.puppets.material.uniforms.uGloom.value = B.sheets.gloom;
+    B.sheets.speed = lerp(this.cruise, 3.6, smoothstep(0, 0.5, this.rush) + (this.coming && this.go ? 0.35 : 0));
+    const dog = w.boss instanceof Dog ? w.boss : (w.foes.find((f) => f instanceof Dog) as Dog | undefined); B.sheets.eclipse += ((dog && !dog.dying ? dog.swallowed : 0) - B.sheets.eclipse) * damp(dt, 0.35); B.sheets.gloom += (Math.max(w.darkness * 0.86, this.gloomTo) - B.sheets.gloom) * damp(dt, 0.3); if (this.closing) { B.sheets.script = Math.max(0, B.sheets.script - dt / 1.1); if (B.sheets.script <= 0) this.closing = false; } this.puppets.material.uniforms.uGloom.value = B.sheets.gloom;
     // daybreak
     if (this.stage === 4) { const k = w.sky ? w.sky.got / w.sky.need * 0.62 : this.dawnTo ? 1 : 0; const q = Math.round(k * 24) / 24; if (q !== this.dayK) { this.dayK = q; B.sheets.setPalette(mixPalette(DEEP, paletteOf(4), q)); } B.sheets.dawn += ((this.dawnTo ? 0.42 : 0) - B.sheets.dawn) * damp(dt, 1.4); } else { this.dawnTo = 0; B.sheets.dawn = 0; }
     B.eye.x += (this.eyeWant.x - B.eye.x) * damp(dt, 0.12); B.eye.y += (this.eyeWant.y - B.eye.y) * damp(dt, 0.12);
-    B.update(dt * flow, t);
-    const P = B.post; P.hurt = Math.max(0, P.hurt - dt * 1.7); P.flash = Math.max(0, P.flash - P.flash * dt * 5 - dt * 0.05); P.focus += (w.crane.fold - P.focus) * damp(dt, 0.08);
+    B.update(this.frozen ? 0 : dt * flow, t);
+    const P = B.post; if (this.comfort < 1) { P.flash = Math.min(P.flash, 0.16); P.hurt = Math.min(P.hurt, 0.4); B.shake.power = Math.min(B.shake.power, 0.05); } P.hurt = Math.max(0, P.hurt - dt * 1.7); P.flash = Math.max(0, P.flash - P.flash * dt * 5 - dt * 0.05); P.focus += (w.crane.fold - P.focus) * damp(dt, 0.08);
     // the crane sits exactly on its hit point
     const K = this.crane; K.look = w.sight[0]; K.update(dt, w.crane.x, w.crane.y, 0.006); K.fold = w.crane.fold; K.glow = (0.62 + 0.38 * Math.max(0, w.lives) / w.maxLives) * (0.94 + 0.06 * Math.sin(t * 13)) * (1 + 1.6 * w.crane.fold) * (w.over ? 0.12 : 1); if (w.crane.inv > 0 && !w.over) K.glow *= 0.65 + 0.35 * Math.sin(t * 26);
     this.motes.home.copy(K.pos);
@@ -130,7 +155,7 @@ export class View {
     P.begin(); for (const f of w.foes) f.draw(P, w.time);
     // hand
     const kick = this.hand.kick, swing = 0.10 * clamp(w.sight[0] / 8, -1, 1), hx = this.handBase[0] * hw / 8 + w.sight[0] * 0.10 + kick * 0.10, hy = this.handBase[1] - (1 - this.showHand) * 6.5 + w.sight[1] * 0.06 - kick * 0.12; void swing;
-    if (this.showHand > 0.02) { P.group(null); this.hand.draw(P, hx, hy, this.handScale, this.lean + kick * 0.10 * -Math.sign(this.hand.mirror), paint(this.handHue, 0xffd27a, 1.3 + this.tipFlash, 0.3), Math.min(1, w.beads / 6 + this.tipFlash)); this.tip = [...this.hand.tip]; }
+    if (this.showHand > 0.02) { P.group(null); this.hand.draw(P, hx, hy, this.handScale, this.lean + kick * 0.10 * -Math.sign(this.hand.mirror), paint(this.handHue, 0xffd27a, 1.3 + this.tipFlash, 0.3), Math.min(1, w.beads / 12 + this.tipFlash)); this.tip = [...this.hand.tip]; }
     P.flush(); C.root.visible = this.showCrane > 0.02; C.apply(0.88);
 
     this.back.begin(); if (this.showCrane > 0.02) this.back.put(Fx.Glow, C.pos.x, C.pos.y + 0.1, 0, 2.1, 1.7, 0, 0.05 * C.glow, 0.025 * C.glow, 0.008, 1, 0.62); this.back.flush();
@@ -142,6 +167,7 @@ export class View {
     for (const f of w.foes) if (!f.dying) for (const m of f.marks()) A.put(Fx.Marker, m.x, m.y, 0.02, m.r, m.r, t * 0.8, 1.5, 0.28, 0.16, 1, clamp(m.k, 0.15, 1));
     for (const f of this.flashes) if (!f.top) { const k = f.t / f.T, e = 1 - (1 - k) ** 3, s = lerp(f.a, f.b, e), v = (1 - k) ** 1.4; A.put(f.kind, f.x, f.y, f.z, s, s, f.rot, f.c[0] * v, f.c[1] * v, f.c[2] * v, v, lerp(f.p0, f.p1, k)); }
     for (const v of w.waves) { const k = v.r / v.R, a = (1 - k) ** 0.8, r = v.r / 0.9; A.put(Fx.Ring, v.x, v.y, 0.05, r, r, 0, 2.6 * a, 1.6 * a, 0.7 * a, 1, 0.05 + 0.03 * k); A.put(Fx.Shield, v.x, v.y, 0, r * 0.96, r * 0.96, 0, 1.0 * a, 0.62 * a, 0.28 * a, 1); }
+    if (w.guide) { const q = w.guide, p = 0.7 + 0.3 * Math.sin(t * 4), kk = q.k; A.put(Fx.Glow, q.x, q.y, 0, q.r * 1.5, q.r * 1.5, 0, 0.30 * p, 0.17 * p, 0.06 * p); A.put(Fx.Ring, q.x, q.y, 0, q.r, q.r, 0, 1.6 * p, 1.05 * p, 0.45 * p, 1, 0.05); A.put(Fx.Arc, q.x, q.y, 0, q.r * 1.25, q.r * 1.25, 0, 2, 1.4, 0.6, 1, kk); for (let i = 0; i < 5; i++) { const an = t * 0.8 + i / 5 * 6.283; A.put(Fx.Blossom, q.x + Math.cos(an) * q.r, q.y + Math.sin(an) * q.r, 0, 0.17, 0.17, an, 1.4, 0.8, 0.3); } }
     // lamp: flame, energy, lives
     const x = C.pos.x, y = C.pos.y, g = C.glow, life = w.over ? 0.35 : 0.72 + 0.28 * w.lives / w.maxLives, F = w.crane.fold;
     if (this.showCrane > 0.02) {
@@ -152,7 +178,7 @@ export class View {
 
     T.begin(); const [sx, sy] = w.sight, tx = this.tip[0], ty = this.tip[1];
     for (const f of this.flashes) if (f.top) { const k = f.t / f.T, s = lerp(f.a, f.b, 1 - (1 - k) ** 3), v = (1 - k) ** 1.4; T.put(f.kind, f.x, f.y, f.z, s, s, f.rot, f.c[0] * v, f.c[1] * v, f.c[2] * v, v, lerp(f.p0, f.p1, k)); }
-    if (this.showHand > 0.3) { const q = 0.18 + 0.12 * w.beads + this.tipFlash * 0.5; T.put(Fx.Glow, tx, ty, 0.2, 0.32 + 0.10 * w.beads, 0.32 + 0.10 * w.beads, 0, 2.2 * q, 1.3 * q, 0.6 * q); for (let i = 0; i < w.beads; i++) { const a = t * 3.2 + i / 6 * 6.283; T.put(Fx.Glow, tx + Math.cos(a) * 0.42, ty + Math.sin(a) * 0.42, 0.2, 0.13, 0.13, 0, 2.6, 1.7, 0.8); } if (this.tipFlash > 0.05) T.put(Fx.Flare, tx, ty, 0.2, 0.5 + this.tipFlash * 0.7, 0.5 + this.tipFlash * 0.7, t * 9, 2 * this.tipFlash, 1.3 * this.tipFlash, 0.7 * this.tipFlash); }
+    if (this.showHand > 0.3) { const q = 0.16 + 0.035 * w.beads + this.tipFlash * 0.4; T.put(Fx.Glow, tx, ty, 0.2, 0.30 + 0.05 * w.beads, 0.30 + 0.05 * w.beads, 0, 2.2 * q, 1.3 * q, 0.6 * q); for (let i = 0; i < w.beads; i++) { const a = t * 3.2 + i / 6 * 6.283; T.put(Fx.Glow, tx + Math.cos(a) * 0.44, ty + Math.sin(a) * 0.44, 0.2, 0.10, 0.10, 0, 1.9, 1.2, 0.55); } if (this.tipFlash > 0.05) T.put(Fx.Flare, tx, ty, 0.2, 0.5 + this.tipFlash * 0.7, 0.5 + this.tipFlash * 0.7, t * 9, 2 * this.tipFlash, 1.3 * this.tipFlash, 0.7 * this.tipFlash); }
     if (c.aimSeen && this.showSight > 0.02 && !w.over) { const hot = !!w.locked, weak = hot && w.locked!.mult > 1.2, col: Ink = weak ? [1.9, 1.0, 0.3] : hot ? [1.7, 0.62, 0.36] : [1.25, 1.15, 0.95]; if (w.blade.on) { T.put(Fx.Glow, sx, sy, 0, 0.5, 0.5, 0, 0.5, 0.9, 1.1); T.put(Fx.Arc, sx, sy, 0, 0.42, 0.42, 0, 0.6, 1.1, 1.3, 1, w.edge); } else T.put(Fx.Cross, sx, sy, 0, 0.52, 0.52, hot ? t * 0.7 : 0, col[0], col[1], col[2], 1, clamp(c.hammer, 0, 1) * 0.999 + w.beads * 2); }
     T.flush();
 
@@ -161,7 +187,7 @@ export class View {
 
     // four lamps: the crane, the fingertip, and the two freshest explosions
     const G = this.glows, last = (i: number) => { const f = G[G.length - 1 - i]; if (!f) return undefined; const v = (1 - f.t / f.T) ** 1.5; return { x: f.x, y: f.y, z: f.z, r: f.c[0] * v, g: f.c[1] * v, b: f.c[2] * v, reach: f.reach }; }, lamp = this.showCrane * g * (1 + 0.6 * B.sheets.gloom);
-    const all = [{ x, y, z: 0.7, r: 1.5 * lamp, g: 0.78 * lamp, b: 0.3 * lamp, reach: 5 + 3 * B.sheets.gloom + 2 * F }, { x: tx, y: ty, z: 1, r: 1.5 * (0.15 + w.beads * 0.13 + this.tipFlash * 2.2) * this.showHand, g: 0.9 * (0.15 + w.beads * 0.13 + this.tipFlash * 2.2) * this.showHand, b: 0.45 * (0.15 + w.beads * 0.13 + this.tipFlash * 2.2) * this.showHand, reach: 4 + 9 * this.tipFlash * (0.3 + B.sheets.gloom) }]; const a0 = last(0), a1 = last(1); if (a0) all.push(a0); if (a1) all.push(a1); B.lights = all; void hh;
+    const all = [{ x, y, z: 0.7, r: 1.5 * lamp, g: 0.78 * lamp, b: 0.3 * lamp, reach: 5 + 3 * B.sheets.gloom + 2 * F }, { x: tx, y: ty, z: 1, r: 1.5 * (0.15 + w.beads * 0.07 + this.tipFlash * 2.2) * this.showHand, g: 0.9 * (0.15 + w.beads * 0.07 + this.tipFlash * 2.2) * this.showHand, b: 0.45 * (0.15 + w.beads * 0.07 + this.tipFlash * 2.2) * this.showHand, reach: 4 + 9 * this.tipFlash * (0.3 + B.sheets.gloom) }]; const a0 = last(0), a1 = last(1); if (a0) all.push(a0); if (a1) all.push(a1); B.lights = all; void hh;
     B.render(out);
   }
 }

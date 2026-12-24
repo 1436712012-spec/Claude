@@ -36,6 +36,7 @@ export type Happening =
   | { type: 'kill'; at: P3; foe: Foe; size: number }
   | { type: 'boom'; at: P3; r: number }
   | { type: 'graze'; at: P3 }
+  | { type: 'touch'; at: P3 }
   | { type: 'hurt'; at: P3; left: number }
   | { type: 'gather' } | { type: 'burst'; at: P3; power: number } | { type: 'window' } | { type: 'full' } | { type: 'bead'; n: number } | { type: 'cut'; at: P3; ink: Ink } | { type: 'dry' }
   | { type: 'fire'; at: P3; heavy: boolean } | { type: 'warn'; text: string } | { type: 'boss'; name: string; sub: string; foe: Foe } | { type: 'bossdown'; foe: Foe } | { type: 'phase'; foe: Foe }
@@ -65,6 +66,8 @@ export class World {
   boss: Foe | null = null; script = new Runner(); /** the watch's own background danmaku */ loom = new Runner(); idle = true; over = false; pushFor = 0;
   /** single-hand play: bullets are fewer because the crane steers itself */
   oneHand = 0; mercy = 0; assist = 0.42; darkness = 0; noFire = false;
+  /** nothing can hurt the lamp while its keeper is learning */ safe = false;
+  /** a ring of light to carry the lamp into */ guide: { x: number; y: number; r: number; k: number } | null = null;
   /** the last watch: the curtain itself is the target */
   sky: { need: number; got: number; open: boolean } | null = null;
   stats = { shots: 0, hits: 0, kills: 0, grazes: 0, hurts: 0, bursts: 0, windows: 0, popped: 0, maxChain: 0, seconds: 0, heavy: 0 };
@@ -83,7 +86,7 @@ export class World {
     this.difficulty = d; this.maxLives = d.lives; this.lives = d.lives; this.energy = 0.35; this.score = 0; this.chain = 0; this.perks.clear(); this.stars.length = 0; this.stage = 0; this.over = false;
     this.stats = { shots: 0, hits: 0, kills: 0, grazes: 0, hurts: 0, bursts: 0, windows: 0, popped: 0, maxChain: 0, seconds: 0, heavy: 0 }; this.wipe();
   }
-  wipe() { this.foes.length = 0; this.bullets.clear(); this.waves.length = 0; this.boss = null; this.darkness = 0; this.sky = null; this.noFire = false; this.focusing = false; this.gathered = 0; this.script.stop(); this.loom.stop(); this.freeze = 0; }
+  wipe() { this.foes.length = 0; this.bullets.clear(); this.waves.length = 0; this.boss = null; this.darkness = 0; this.sky = null; this.guide = null; this.safe = false; this.noFire = false; this.focusing = false; this.gathered = 0; this.script.stop(); this.loom.stop(); this.freeze = 0; }
   run(g: Co) { this.script.start(g); this.idle = false; }
   spawn<T extends Foe>(f: T): T { f.max = f.hp = f.hp * this.difficulty.hp; this.foes.push(f); return f; }
   get alive() { let n = 0; for (const f of this.foes) if (!f.dying) n++; return n; }
@@ -199,7 +202,7 @@ export class World {
 
   /* ---------------------------------------------------------- the world */
   hurt(at: P3) {
-    if (this.crane.inv > 0 || this.over) return; this.lives--; this.stats.hurts++; this.chain = 0; this.crane.inv = 2.4; this.mercy = 1; this.freeze = 0.16;
+    if (this.crane.inv > 0 || this.over) return; if (this.safe) { this.crane.inv = 1.2; this.tell({ type: 'touch', at }); return; } this.lives--; this.stats.hurts++; this.chain = 0; this.crane.inv = 2.4; this.mercy = 1; this.freeze = 0.16;
     for (let i = this.bullets.list.length - 1; i >= 0; i--) { const b = this.bullets.list[i]; if (b.z > -14 && Math.hypot(b.x - this.crane.x, b.y - this.crane.y) < 5.5) this.pop(i, true); }
     this.tell({ type: 'hurt', at, left: this.lives }); if (this.lives <= 0) { this.over = true; this.tell({ type: 'out' }); }
   }
