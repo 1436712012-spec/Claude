@@ -1,8 +1,9 @@
 """Instruments, rooms and noises. Everything pitched goes through a SoundFont; everything else is made of arithmetic."""
-import os, struct, subprocess, zlib
+import os, struct, subprocess, warnings, zlib
 import numpy as np
 from scipy.signal import butter, sosfilt, fftconvolve, lfilter
 from scipy.io import wavfile
+warnings.filterwarnings('ignore', category=wavfile.WavFileWarning)
 
 SR, HERE = 48000, os.path.dirname(os.path.abspath(__file__))
 BUILD = os.path.join(HERE, 'build'); os.makedirs(BUILD, exist_ok=True)

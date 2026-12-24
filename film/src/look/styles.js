@@ -2,7 +2,8 @@
 // Three ways to put the same drawing on screen. Geometry never knows which one is holding the brush.
 const U = require('../core/util'), G = require('../core/gfx');
 const { lerp, mix, rgba, lighten, darken } = U, { Path2D } = G;
-const outer = p => { const q = new Path2D(); q.rect(-9000, -9000, 18000, 18000); q.addPath(p); return q; };
+// (a slightly crooked frame: a true rectangle around a rectangle sends the blur down a path a hundred times slower)
+const outer = p => { const q = new Path2D(); q.moveTo(-9000, -9010); q.lineTo(9000, -8990); q.lineTo(8980, 9000); q.lineTo(-9020, 9010); q.closePath(); q.addPath(p); return q; };
 // Soft inner shadow: paint what lies outside the shape, and let only its blurred shadow fall inside.
 function inner(c, O, col, blur, dx, dy) { c.shadowColor = col; c.shadowBlur = blur; c.shadowOffsetX = dx; c.shadowOffsetY = dy; c.fill(O, 'evenodd'); }
 
