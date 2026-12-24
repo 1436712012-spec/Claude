@@ -4,6 +4,10 @@
 // Every frame of the film is a pure function of its frame number.
 #pragma once
 #include <algorithm>
+#include <unistd.h>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
