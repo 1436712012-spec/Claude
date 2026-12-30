@@ -1,6 +1,6 @@
 {
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const hot = self.claude?.hot, S = { q: 0, got: [], phase: 'read', pick: -1, tank: [0, 0, 0, 0], at: 0 };
+const hot = self.claude?.hot, S = { q: 0, got: [], phase: 'read', pick: -1, tank: [0, 0, 0, 0], at: 0, w: 0 };
 const keep = () => hot?.snapshot?.(() => ({ ...S, at: $('#v').currentTime || 0 }));
 const mark = (n = 3, c = 'mark') => `<svg class="${c}" data-n="${n}" viewBox="0 0 150 84" aria-hidden="true"><path d="M14 4l120 1.4"/><path d="M36 43h82"/><path d="M0 81l149 2"/><path d="M8 120h134"/></svg>`;
 
@@ -11,6 +11,7 @@ const reel = new Reel(v, LENGTH, (s, again) => { note.textContent = s; if (again
 $('#reel').innerHTML = CH.map(([n, t], i) => `<li style="--w:${((CH[i + 1]?.[1] ?? LENGTH) - t).toFixed(1)}"><button type="button" data-t="${t}"><i></i>${n}</button></li>`).join('');
 const show = t => { $('#go').hidden = true; $('#after').hidden = true; v.controls = true; reel.play(t); };
 const watch = t => { show(t); $('#screen').scrollIntoView({ block: 'center' }); };
+reel.set.then(s => { if (s.list.draft) $('#draft').hidden = false; }, () => {});
 $('#go').onclick = () => show(S.at || undefined);
 $('#reel').onclick = e => { const b = e.target.closest('button'); if (b) show(+b.dataset.t); };
 for (const e of ['play', 'pause', 'ended']) v.addEventListener(e, () => body.classList.toggle('playing', !v.paused && !v.ended));
@@ -35,25 +36,33 @@ function knocks(n, gap = .30) {
 
 /* ---------------------------------------------------------------- the retest */
 const Q = [
-  { u: '三秒', t: 39.17, say: '演唱会散场，人群突然往同一个出口涌。你被夹在中间。', ask: '往哪儿走？', opt: ['跟着往前冲', '转身往回挤', '斜着挪到边上'], yes: 2, key: '斜着走', why: '顺着冲，后面的人会把你推倒；逆着挤，谁也顶不过一群人。双手抬到胸前，撑住呼吸的空间。等人浪停下的那一刻，斜着挪几步，停一停再挪，直到退出人流。' },
-  { u: '三分钟', t: 70.88, say: '办公楼着火了，你在十二楼。电梯就停在你面前，门开着。', ask: '怎么走？', opt: ['进电梯', '走楼梯往下', '往楼顶跑'], yes: 1, key: '走楼梯', why: '电梯随时会断电，把你停在半空。往上跑，跑不过烟。走楼梯往下；要是楼道里已经全是烟，就退回屋里关上门，用湿毛巾堵住门缝，打 119，到窗口求救。' },
-  { u: '三小时', t: 102.04, say: '有人拿着刀闯进了楼里。你躲进一间屋，门已经反锁。', ask: '接下来呢？', opt: ['大声呼救', '关灯，手机静音', '贴着门听动静'], yes: 1, key: '关灯', why: '再用柜子把门顶住，离开门和窗，别出声。能打电话就打 110。不方便说话，就发短信到 12110，后面加上区号后三位，写清楚地点。' },
-  { u: '三天', t: 128.12, say: '通知说，今晚起停水三天。家里三口人。', ask: '至少存多少水？', opt: ['12 升', '24 升', '36 升'], yes: 2, key: '存 36 升', why: '每人每天 4 升，喝的、做饭的、刷牙的都算在里面。3 个人 × 3 天 × 4 升 = 36 升，装满八个 5 升的桶。天热，或者家里有病人、孕妇，还要再多存。' },
-  { u: '附加题', t: 163.88, say: '小区里的流浪猫抓了你一下，破了点皮。', ask: '先做什么？', opt: ['贴创可贴', '肥皂水冲洗', '没流血，不管'], yes: 1, key: '冲水', why: '肥皂加流动的水，冲满 15 分钟，别包扎，然后马上去打狂犬疫苗。狂犬病一旦发病，几乎百分之百致命；及时冲洗加上打疫苗，能防住它。' },
-  { u: '三周', t: 184.21, say: '停电六小时了。冰箱冷藏室里，有昨晚的剩菜。', ask: '还能吃吗？', opt: ['闻着没坏就吃', '热透了再吃', '扔掉'], yes: 2, key: '扔掉', why: '冷藏室断电以后，只撑得住 4 小时。让人生病的细菌闻不出来，有些毒素加热也去不掉。冷冻室不开门，满箱能撑大约 48 小时，接着吃它；罐头留到最后。' },
-  { u: '三个月', t: 218.21, say: '地震以后，你被困在屋里。手机没电，外面很静。', ask: '怎么让人找到你？', opt: ['一直大声喊', '隔一会儿敲几下', '不动，等着'], yes: 1, key: '敲三下', why: '敲管子，或者敲墙：三下一组，停一停再来。有哨子就吹哨子。一直喊，会吸进灰尘，很快就没力气。听见外面有人了，再喊。' }];
+  { u: '三秒', t: 39.17, say: '演唱会散场，人群突然往同一个出口涌。你被夹在中间。', ask: '往哪儿走？', opt: ['跟着往前冲', '转身往回挤', '斜着挪到边上'], yes: 2, key: '斜着走',
+    sit: '人群挤过来了', at: 49.79, way: [['双手抬到胸前，别喊叫', '给呼吸撑出一点空间'], ['等人浪停下的那一刻，斜着挪', '人浪总是推一阵，停一阵'], ['停一停，再挪几步', '直到退到人群边上']], no: '别跟着冲，后面的人会把你推倒。别逆着挤，谁也顶不过一群人。' },
+  { u: '三分钟', t: 70.88, say: '办公楼着火了，你在十二楼。电梯就停在你面前，门开着。', ask: '怎么走？', opt: ['进电梯', '走楼梯往下', '往楼顶跑'], yes: 1, key: '走楼梯',
+    sit: '楼里着火了', at: 87.46, way: [['走楼梯，往下', '电梯随时会断电，把你停在半空'], ['楼道里全是烟，就退回屋里', '关上门，用湿毛巾堵住门缝'], ['打 119，到窗口求救', '说清楚你在几楼、哪一间']], no: '别坐电梯。别往楼顶跑，人跑不过烟。' },
+  { u: '三小时', t: 102.04, say: '有人拿着刀闯进了楼里。你躲进一间屋，门已经反锁。', ask: '接下来呢？', opt: ['大声呼救', '关灯，手机静音', '贴着门听动静'], yes: 1, key: '关灯',
+    sit: '有人拿刀闯进来', at: 93.71, act: '躲好', lead: '跑得掉，先跑。跑不掉，就躲进一间能反锁的屋子：', way: [['先反锁，再顶住', '把柜子推过去，抵在门后'], ['关灯，手机静音', '离开门和窗，别出声'], ['打 110', '不方便说话，就发短信到 12110，末尾加上区号后三位，写清楚地点']], no: '别大声呼救，也别贴着门听。' },
+  { u: '三天', t: 128.12, say: '通知说，今晚起停水三天。家里三口人。', ask: '至少存多少水？', opt: ['12 升', '24 升', '36 升'], yes: 2, key: '存 36 升',
+    sit: '要停水了', at: 128.12, act: '先存水', way: [['每人每天，算 4 升', '喝的、做饭的、刷牙的，都在里面'], ['至少存够三天', '3 个人 × 3 天 × 4 升 = 36 升，装满八个 5 升的桶'], ['水已经停了？放热水器里的水', '一台就有六十升，<a href="#water">在下面练一遍</a>']], no: '别只存喝的。天热，或者家里有病人、孕妇，还要再多存。' },
+  { u: '附加题', t: 163.88, say: '小区里的流浪猫抓了你一下，破了点皮。', ask: '先做什么？', opt: ['贴创可贴', '肥皂水冲洗', '没流血，不管'], yes: 1, key: '冲水',
+    sit: '被猫狗咬了、抓了', at: 163.88, way: [['肥皂加流动的水，冲 15 分钟', '看着表，冲满'], ['别包扎', '让伤口敞着'], ['马上去打狂犬疫苗', '狂犬病一旦发病，几乎百分之百致命；冲洗加疫苗，能防住它']], no: '破一点皮也算。没流血，也要冲，也要打针。' },
+  { u: '三周', t: 184.21, say: '停电六小时了。冰箱冷藏室里，有昨晚的剩菜。', ask: '还能吃吗？', opt: ['闻着没坏就吃', '热透了再吃', '扔掉'], yes: 2, key: '扔掉',
+    sit: '停电了', at: 211.04, act: '少开冰箱', way: [['冷藏室，4 小时内吃完', '超过 4 小时，剩菜和肉就扔掉'], ['冷冻室，先别开门', '满满一箱，能撑大约 48 小时'], ['罐头和干粮，留到最后', '它们不怕停电']], no: '别靠闻：让人生病的细菌闻不出来，有些毒素热透了也去不掉。' },
+  { u: '三个月', t: 218.21, say: '地震以后，你被困在屋里。手机没电，外面很静。', ask: '怎么让人找到你？', opt: ['一直大声喊', '隔一会儿敲几下', '不动，等着'], yes: 1, key: '敲三下',
+    sit: '被困住了', at: 225.46, way: [['敲管子，或者敲墙', '三下一组；有哨子就吹哨子'], ['停一分钟，再来三下', '省下力气，也听听外面'], ['天黑了，用光闪三下', '听见有人来了，再喊']], no: '别一直喊，会吸进灰尘，很快就没力气。' }];
+const way = q => `<ol class="way">${q.way.map(([a, b]) => `<li><b>${a}</b><span>${b}</span></li>`).join('')}</ol><p class="dont"><span>${q.no}</span></p>`;
 const LIFE = ['', '三秒', '三分钟', '三小时', '三天', '三周', '三个月'], stage = $('#stage'); let timer = [], since = 0;
 const rungs = () => `<ol class="rungs">${Q.map((q, i) => `<li class="${i < S.got.length ? (S.got[i] ? 'yes' : 'no') : ''}${i === S.q && S.phase !== 'end' ? ' now' : ''}"><span>${q.u}</span></li>`).join('')}</ol>`;
-const opts = (q, off) => `<ol>${q.opt.map((o, i) => `<li><button type="button" data-o="${i}" id="o${i}"${off ? ' disabled' : ''}><b>${'ABC'[i]}</b>${o}</button></li>`).join('')}</ol>`;
+const opts = q => `<ol class="opt">${q.opt.map((o, i) => `<li><button type="button" data-o="${i}" id="o${i}"><b>${'ABC'[i]}</b>${o}</button></li>`).join('')}</ol>`;
 function draw(focus) {
   timer.forEach(clearTimeout); timer = []; const q = Q[S.q], no = S.phase === 'said' && !S.got[S.q]; let h = '';
   if (S.phase === 'read') h = `<p class="tag">${q.u}</p><h3 tabindex="-1"><span>${q.say}</span><span>${q.ask}</span></h3><button type="button" id="ready">${$('#slow').checked ? '看选项' : '看清了，三秒开始'}</button>`;
   if (S.phase === 'ask') h = `<p class="tag">${q.u}</p><h3><span>${q.ask}</span></h3>${opts(q)}${$('#slow').checked ? '' : `<div class="clock" role="timer">${mark(3)}秒</div>`}`;
-  if (S.phase === 'said') h = `<p class="tag">${mark(no ? 4 : 3, 'mark san')}${no ? (S.pick < 0 ? '三秒过了，没答' : `你选了「${q.opt[S.pick]}」`) : '答对了'}</p><strong tabindex="-1">${q.key}</strong><p class="why">${q.why}</p><div class="acts"><button type="button" id="next">${S.q < 6 ? '下一题' : '看看能活多久'}</button><button type="button" class="plain" id="again">片子里这一段</button></div>`;
+  if (S.phase === 'said') h = `<p class="tag">${mark(no ? 4 : 3, 'mark san')}${no ? (S.pick < 0 ? '三秒过了，没答' : `你选了「${q.opt[S.pick]}」`) : '答对了'}</p><strong tabindex="-1">${q.key}</strong>${way(q)}<div class="acts"><button type="button" id="next">${S.q < 6 ? '下一题' : '看看能活多久'}</button><button type="button" class="plain" id="again">片子里这一段</button></div>`;
   if (S.phase === 'end') {
     const n = Math.min(6, S.got.filter(Boolean).length), miss = Q.map((q, i) => [q, i]).filter(([, i]) => !S.got[i]);
     h = `<p class="tag">七道题，答对 ${S.got.filter(Boolean).length} 道</p><h3 tabindex="-1"><span>${n ? '你能活' : '三秒都没撑过'}</span></h3>${n ? `<div class="clock">${mark(3)}<strong>${LIFE[n].slice(1)}</strong></div>` : ''}` +
-      (miss.length ? `<p class="why">差在这${miss.length > 1 ? '几' : '一'}步：</p><ul class="misses">${miss.map(([q, i]) => `<li><span>${q.u}</span><b>${q.key}</b><button type="button" class="plain" data-w="${q.t}">重看</button></li>`).join('')}</ul>` : '<p class="why">七道全对。现在去把它们写成你家的答案。</p>') +
+      (miss.length ? `<p class="why">差在这${miss.length > 1 ? '几' : '一'}步：</p><ul class="misses">${miss.map(([q, i]) => `<li><span>${q.u}</span><b>${q.key}</b><button type="button" class="plain" data-w="${i}">看三步</button></li>`).join('')}</ul>` : '<p class="why">七道全对。现在去把它们写成你家的答案。</p>') +
       `<div class="acts"><button type="button" id="redo">再考一次</button><a href="#home">写我家的清单</a></div>`;
   }
   stage.className = no ? 'wrong' : ''; stage.innerHTML = `<img src="img/q${S.phase === 'end' ? 8 : S.q + 1}.jpg" alt="" width="1600" height="670"><div class="card">${h}</div>`; const old = $('#retest .rungs'); if (old) old.outerHTML = rungs(); else stage.insertAdjacentHTML('afterend', rungs());
@@ -66,12 +75,23 @@ stage.onclick = e => {
   if (b.id === 'ready') { S.phase = 'ask'; since = performance.now(); draw(); $('#o0').focus({ preventScroll: true }); }
   else if (b.dataset.o) { if (performance.now() - since > 250) answer(+b.dataset.o); }                    // the second half of a double click is not an answer
   else if (b.id === 'again') watch(Q[S.q].t);
-  else if (b.dataset.w) watch(+b.dataset.w);
+  else if (b.dataset.w) look(+b.dataset.w, true);
   else if (b.id === 'next') { if (S.q < 6) { S.q++; S.phase = 'read'; } else S.phase = 'end'; draw(true); }
   else if (b.id === 'redo') { Object.assign(S, { q: 0, got: [], phase: 'read', pick: -1 }); draw(true); }
 };
 addEventListener('keydown', e => { const i = 'abc123'.indexOf(e.key.toLowerCase()); if (S.phase === 'ask' && e.key.length === 1 && i >= 0 && !/INPUT/.test(e.target.tagName)) answer(i % 3); });
 $('#slow').onchange = () => { if (S.phase === 'read' || S.phase === 'ask') { S.phase = 'read'; draw(); } };
+
+/* ---------------------------------------------------------------- what to do: pick what happened, see the three steps */
+const panel = document.createElement('article'), still = matchMedia('(prefers-reduced-motion:reduce)'); panel.id = 'way';
+$('#look').innerHTML = Q.map((q, i) => `<button type="button" class="sit" data-i="${i}" aria-controls="way"><span>${q.u}</span>${q.sit}</button>`).join('');
+const near = new IntersectionObserver(([e]) => { const c = $('video', panel); if (!c) return; if (e.isIntersecting && !still.matches) c.play().catch(() => {}); else c.pause(); }, { rootMargin: '120px' });
+function look(i, go) {
+  S.w = i; const q = Q[i], b = $(`.sit[data-i="${i}"]`); $$('.sit').forEach(x => x.setAttribute('aria-expanded', x === b)); b.after(panel);
+  panel.innerHTML = `<video muted loop playsinline preload="none" poster="img/q${i + 1}.jpg" src="clip/${i + 1}.mp4" width="1280" height="536" aria-hidden="true"${still.matches ? ' controls' : ''}></video><div><strong>${q.act || q.key}</strong>${q.lead ? `<p class="lead">${q.lead}</p>` : ''}${way(q)}<button type="button" class="plain" data-t="${q.at}">在片子里看</button></div>`;
+  near.unobserve(panel); near.observe(panel); if (go) { $('#ways').scrollIntoView(); b.focus({ preventScroll: true }); } keep();
+}
+$('#look').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.t) watch(+b.dataset.t); else { const y = b.getBoundingClientRect().top; look(+b.dataset.i); scrollBy({ top: b.getBoundingClientRect().top - y, behavior: 'instant' }); } };
 
 /* ---------------------------------------------------------------- the tank */
 const P = [['拔掉电源', '电源已拔'], ['关上进水阀', '进水阀已关'], ['打开热水龙头', '热水龙头已开'], ['打开泄水阀', '泄水阀已开']], tank = $('#tank'), step = $('#step');
@@ -198,9 +218,9 @@ $('#refs').innerHTML = [
 
 /* ---------------------------------------------------------------- pick up where a reload left off */
 function boot(d) {
-  if (d && Array.isArray(d.got)) Object.assign(S, { q: d.q | 0, got: d.got, pick: d.pick, phase: d.phase === 'ask' ? 'read' : d.phase, at: +d.at || 0 });
+  if (d && Array.isArray(d.got)) Object.assign(S, { q: d.q | 0, got: d.got, pick: d.pick, phase: d.phase === 'ask' ? 'read' : d.phase, at: +d.at || 0, w: d.w | 0 });
   if (S.at > 3 && S.at < LENGTH - 5) $('#go').lastChild.textContent = '接着放';
-  draw(); refill(); let saved = {}; try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {} load(saved);
+  draw(); look(S.w); refill(); let saved = {}; try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {} load(saved);
 }
 boot(hot?.data); hot?.ready?.(d => { if (d?.got) boot(d); });
 }

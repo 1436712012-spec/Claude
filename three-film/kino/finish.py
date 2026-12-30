@@ -24,6 +24,9 @@ class Roll:
     def __init__(s, name): s.name, s.p, s.next, s.end = name, None, -1, -1
 
     def get(s, f):
+        while s.p and s.next < f <= s.next + 12:                   # reading past a few frames is cheaper than opening the roll again
+            if len(s.p.stdout.read(W * H * 6)) < W * H * 6: s.close()
+            s.next += 1
         if s.p is None or f != s.next or f >= s.end:
             s.close(); c = [p for p in sorted(glob.glob(f'{R}/neg/{s.name}/*.mkv')) if not p.endswith('.part.mkv') and int(os.path.basename(p)[:5]) <= f]
             if not c: return s.proxy(f)
@@ -52,12 +55,12 @@ class Stage:
 
 def camera(roll):
     """World -> screen for every frame of a roll, and the focus distance. The scene is played through once without being drawn."""
-    p = f'{R}/cam/{roll}.npz'
-    if not os.path.exists(p):
+    p = f'{R}/cam/{roll}.npz'; here = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); src = [f'{here}/shots/{film.PART.get(roll, (roll,))[0]}.py', f'{here}/kino/film.py']
+    if not os.path.exists(p) or os.path.getmtime(p) < max(map(os.path.getmtime, src)):          # a moved camera moves the labels
         from . import shot
         os.makedirs(os.path.dirname(p), exist_ok=True); s = shot.load(roll, Stage()); m, z = [], []
         for f in range(film.LEN[roll]): c = s.at(f / film.FPS).cam; tx = 18. / c.mm; m.append(engine.persp(tx, tx * H / W, c.near, c.far, 0, 0, *c.shift) @ engine.look(c.eye, c.at, c.roll)); z.append(c.focus)
-        np.savez(p, m=np.array(m), z=np.array(z))
+        q = f'{p[:-4]}.{os.getpid()}.npz'; np.savez(q, m=np.array(m), z=np.array(z)); os.replace(q, p)
     q = np.load(p); return q['m'], q['z']
 
 

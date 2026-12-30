@@ -1,9 +1,11 @@
 """From negatives to a film you can send.
 
   master.py print [cut ...]    develop every cut whose negatives are complete; skips prints that are still fresh
+  master.py draft [cut ...]    the whole picture at eight frames a second from whatever exists, to judge the teaching before the render is done
   master.py encode [h] [a]     h: H.264 + AAC, one file that plays everywhere.  a: AV1 + Opus, 10 bit, for the projection page
   master.py check <file>       length, frames, loudness, silences, and a contact sheet next to the file
   master.py split <file> <dir> <letter>    self-contained pieces of about six seconds, with a list, for the projection page
+  master.py clips <file> <dir>             seven silent loops, one for each thing to do, without the matte
 
 Environment: RENDER (work folder). The finished sound is $RENDER/mix.wav.
 """
@@ -55,6 +57,29 @@ def prints(cuts, workers=4):
         if r.returncode: bad.append(j)
     with ThreadPoolExecutor(workers) as ex: list(ex.map(one, todo))
     if bad or wait: sys.exit(f'not complete: failed {bad}, waiting {wait}')
+
+
+def sketch(cut, a, b):
+    """A piece of the draft: every third frame, shown three times."""
+    import numpy as np
+    from PIL import Image
+    from kino import finish
+    f0 = film.START[cut]; d = f'{R}/draft/{cut}'; os.makedirs(d, exist_ok=True); k = finish.Bench(); q = f'{d}/{a:05d}'
+    ff = subprocess.Popen(['ffmpeg', '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', '1280x720', '-r', '24', '-i', '-', '-vf', 'scale=out_color_matrix=bt709:out_range=tv', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '10', '-pix_fmt', 'yuv420p', *TAG, f'{q}.part.mkv'], stdin=subprocess.PIPE)
+    for i in range(a, b):
+        if (i - a) % 3 == 0: x = np.asarray(Image.fromarray(np.ascontiguousarray(k.frame(f0 + i, (.5,))[0])).resize((1280, 720), Image.LANCZOS)).tobytes()
+        ff.stdin.write(x)
+    ff.stdin.close(); assert ff.wait() == 0; os.rename(f'{q}.part.mkv', f'{q}.mkv')
+
+
+def draft(names, workers=4):
+    """Whatever is missing or named is sketched again; then the whole picture goes on one small reel with the finished sound."""
+    todo = [(c[0], a, b) for c in film.CUTS for a, b in pieces(c[0]) if c[0] in names or not os.path.exists(f'{R}/draft/{c[0]}/{a:05d}.mkv')]; print(len(todo), 'pieces to sketch', flush=True)
+    with ThreadPoolExecutor(workers) as ex: r = list(ex.map(lambda j: subprocess.run([sys.executable, __file__, 'sketch', *map(str, j)], env={**os.environ, 'LP_NUM_THREADS': '1', 'OPENBLAS_NUM_THREADS': '1'}).returncode, todo))
+    if any(r): sys.exit('draft failed')
+    src = ['ffmpeg', '-y', '-v', 'error', *reel('draft'), '-i', f'{R}/mix.wav', '-map', '0:v', '-map', '1:a']; key = ['-g', '144', *KEY, *TAG, *META, '-movflags', '+faststart']
+    v = dict(h=['-c:v', 'libx264', '-preset', 'medium', '-crf', '24', '-aq-mode', '3', '-pix_fmt', 'yuv420p', *key, '-c:a', 'aac', '-b:a', '128k'], a=['-c:v', 'libsvtav1', '-preset', '8', '-crf', '36', '-pix_fmt', 'yuv420p10le', *key, '-c:a', 'libopus', '-b:a', '96k'])
+    with ThreadPoolExecutor(2) as ex: list(ex.map(lambda k: subprocess.run([*src, *v[k], f'{OUT}/draft_{dict(h="h264", a="av1")[k]}.mp4'], check=True, stderr=subprocess.DEVNULL), v))
 
 
 # ------------------------------------------------------------------ encodes
@@ -126,10 +151,24 @@ def split(f, d, letter, least=5.9):
     m = dict(at=[round(q[0], 4) for q in out], head=len(head), bytes=sum(len(q[1]) for q in out) + len(head)); json.dump(m, open(f'{d}/{letter}.json', 'w')); print(letter, len(out), 'pieces', f"{m['bytes'] / 1e6:.1f} MB, largest {max(len(q[1]) for q in out) / 1e6:.1f} MB", m['at'][:4]); return m
 
 
+#        the crowd      the stairs     lock, block    the sum        the wound      what to eat    three flashes
+LOOPS = [(50.9, 8.1), (87.5, 6.2), (93.75, 8.25), (144.3, 7.0), (171.2, 5.9), (211.1, 7.0), (231.5, 9.0)]
+
+
+def clips(f, d):
+    os.makedirs(d, exist_ok=True)
+    def one(i): a, n = LOOPS[i]; subprocess.run(['ffmpeg', '-y', '-v', 'error', '-ss', str(a), '-i', f, '-t', str(n), '-an', '-vf', 'crop=iw:iw*804/1920,scale=1280:536:flags=lanczos', '-c:v', 'libx264', '-preset', 'slow', '-crf', '27', '-aq-mode', '3', '-pix_fmt', 'yuv420p', *TAG, '-movflags', '+faststart', f'{d}/{i + 1}.mp4'], check=True)
+    with ThreadPoolExecutor(3) as ex: list(ex.map(one, range(len(LOOPS))))
+    print([f"{os.path.getsize(f'{d}/{i + 1}.mp4') / 1e3:.0f} KB" for i in range(len(LOOPS))])
+
+
 if __name__ == '__main__':
     v = sys.argv
     if v[1] == 'print': prints(v[2:])
+    elif v[1] == 'draft': draft(v[2:])
+    elif v[1] == 'sketch': sketch(v[2], int(v[3]), int(v[4]))
     elif v[1] == 'encode':
         with ThreadPoolExecutor(2) as ex: [q.result() for q in [ex.submit(dict(h=h264, a=av1)[k]) for k in (v[2:] or ['h', 'a'])]]
     elif v[1] == 'check': check(v[2])
     elif v[1] == 'split': split(*v[2:5])
+    elif v[1] == 'clips': clips(*v[2:4])

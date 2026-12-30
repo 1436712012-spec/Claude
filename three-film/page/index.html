@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>假如丧尸爆发</title>
-<meta name="claude:search" content="一部教人求生的短片和它的放映页，中文。上面看 5 分 41 秒的电影，六道题每题三秒；下面用七个真实场景补考，在一台画出来的电热水器上练习取水，再填一张贴在冰箱上的家庭应急清单并存成图片。黑色影院开场，结尾是白色冰箱门。也可以叫：丧尸求生指南、应急科普短片、家庭防灾计划。">
+<meta name="claude:search" content="一部教人求生的短片和它的放映页，中文。上面看 5 分 41 秒的电影，六道题每题三秒；下面用七个真实场景补考，再查七件事各自该怎么办（每件三步），在一台画出来的电热水器上练习取水，再填一张贴在冰箱上的家庭应急清单并存成图片。黑色影院开场，结尾是白色冰箱门。也可以叫：丧尸求生指南、应急科普短片、家庭防灾计划。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@900&display=swap">
@@ -15,7 +15,7 @@
 <section id="film">
   <header>
     <svg class="san" viewBox="0 0 150 84" aria-hidden="true"><path d="M14 4l120 1.4M36 43h82M0 81l149 2"/></svg>
-    <nav class="scroll" aria-label="本页内容"><a href="#film">看片</a><a href="#retest">补考</a><a href="#water">取水</a><a href="#home">写清单</a><a href="#sources">出处</a></nav>
+    <nav class="scroll" aria-label="本页内容"><a href="#film">看片</a><a href="#retest">补考</a><a href="#ways">怎么办</a><a href="#water">取水</a><a href="#home">写清单</a><a href="#sources">出处</a></nav>
   </header>
   <div class="head">
     <h1><span>假如丧尸爆发，</span><span>你能活多久？</span></h1>
@@ -27,6 +27,7 @@
     <p id="after" hidden>放完了。<a href="#retest">去补考</a></p>
   </div>
   <p id="note" role="status"></p>
+  <p id="draft" hidden>现在放的是样片：画面还在一格一格地算，动作会一顿一顿。题目、步骤和声音已经定了。</p>
   <ol id="reel" aria-label="按章节跳转"></ol>
 </section>
 
@@ -37,6 +38,14 @@
     <div class="opts"><label><input type="checkbox" id="slow">慢慢答，不计时</label><label><input type="checkbox" id="knock" checked>敲门声</label></div>
   </div>
   <div id="stage"></div>
+</section>
+
+<section id="ways">
+  <div class="head">
+    <h2><span>遇到事，</span><span>该怎么办？</span></h2>
+    <p>七件事，每件三步。点一件，看怎么做。</p>
+  </div>
+  <div id="look"></div>
 </section>
 
 <section id="water">
