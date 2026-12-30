@@ -77,9 +77,10 @@ def draft(names, workers=4):
     todo = [(c[0], a, b) for c in film.CUTS for a, b in pieces(c[0]) if c[0] in names or not os.path.exists(f'{R}/draft/{c[0]}/{a:05d}.mkv')]; print(len(todo), 'pieces to sketch', flush=True)
     with ThreadPoolExecutor(workers) as ex: r = list(ex.map(lambda j: subprocess.run([sys.executable, __file__, 'sketch', *map(str, j)], env={**os.environ, 'LP_NUM_THREADS': '1', 'OPENBLAS_NUM_THREADS': '1'}).returncode, todo))
     if any(r): sys.exit('draft failed')
-    src = ['ffmpeg', '-y', '-v', 'error', *reel('draft'), '-i', f'{R}/mix.wav', '-map', '0:v', '-map', '1:a']; key = ['-g', '144', *KEY, *TAG, *META, '-movflags', '+faststart']
-    v = dict(h=['-c:v', 'libx264', '-preset', 'medium', '-crf', '24', '-aq-mode', '3', '-pix_fmt', 'yuv420p', *key, '-c:a', 'aac', '-b:a', '128k'], a=['-c:v', 'libsvtav1', '-preset', '8', '-crf', '36', '-pix_fmt', 'yuv420p10le', *key, '-c:a', 'libopus', '-b:a', '96k'])
-    with ThreadPoolExecutor(2) as ex: list(ex.map(lambda k: subprocess.run([*src, *v[k], f'{OUT}/draft_{dict(h="h264", a="av1")[k]}.mp4'], check=True, stderr=subprocess.DEVNULL), v))
+    def small(q): subprocess.run(['ffmpeg', '-y', '-v', 'error', '-i', q, '-an', '-vf', 'hqdn3d=3:2:6:4', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '28', '-aq-mode', '3', '-pix_fmt', 'yuv420p', '-threads', '1', *TAG, q[:-4] + '.mp4'], check=True); return q[:-4] + '.mp4'
+    reel('draft'); l = [re.search(r"'(.+)'", q)[1] for q in open(f'{OUT}/draft.txt')]                   # each piece by itself, four at a time
+    with ThreadPoolExecutor(workers) as ex: open(f'{OUT}/draft.txt', 'w').write(''.join(f"file '{q}'\n" for q in ex.map(small, l)))
+    subprocess.run(['ffmpeg', '-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', f'{OUT}/draft.txt', '-i', f'{R}/mix.wav', '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k', *META, '-movflags', '+faststart', f'{OUT}/draft_h264.mp4'], check=True)
 
 
 # ------------------------------------------------------------------ encodes

@@ -21,10 +21,12 @@ button:hover{background:#fff}button.plain{color:inherit;background:none;box-shad
 #film nav{display:flex;gap:clamp(14px,2.4vw,28px)}
 #film nav a{flex:none;padding:10px 0;text-decoration:none;color:var(--dim)}#film nav a:hover{color:var(--ink)}
 #film .head{margin-bottom:clamp(18px,2.4vw,28px);transition:opacity 1.2s}
+#film .head a{display:inline-block;color:#f4f6f8;line-height:1.45}
 #screen{position:relative;margin-inline:calc(-1*var(--edge,0px));background:#000;aspect-ratio:16/9}
 video{display:block;width:100%;height:100%;background:#000}
 #go{position:absolute;left:clamp(14px,3.2%,40px);bottom:max(12px,calc(6.4% - 28px));display:flex;align-items:center;gap:10px;min-height:56px;padding:0 26px 0 20px;font-size:19px}
 #go svg{width:24px;fill:currentColor}
+@media(min-width:940px){#go{top:max(12px,calc(6.4% - 28px));bottom:auto}}
 #after{position:absolute;inset:auto 0 9% 0;margin:0;text-align:center;font-size:18px}
 #note{margin:10px 0 0;min-height:1.7em;color:var(--dim)}#note:empty{display:none}#draft{margin:10px 0 0;color:var(--amber)}#note button{margin-left:12px;min-height:40px}
 #reel{list-style:none;margin:14px 0 0;padding:0;display:flex;gap:3px;transition:opacity 1.2s}

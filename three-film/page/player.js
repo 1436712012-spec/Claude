@@ -11,7 +11,7 @@ class Reel {
     video.addEventListener('seeked', () => { this.goal = null; });
   }
 
-  /* a: AV1, ten bits, grain grown again by the viewer's machine. h: H.264, for everyone else. null: no streaming here, load the film whole. */
+  /* a: AV1, ten bits, grain grown again by the viewer's machine. h: H.264, for everyone else. null: no streaming here, load the film whole. The first of them that is really there wins. */
   async choose() {
     const a = 'video/mp4; codecs="av01.0.08M.10, opus"', h = 'video/mp4; codecs="avc1.640028, mp4a.40.2"', can = t => !!this.MS && this.MS.isTypeSupported(t);
     let smooth = false;
@@ -19,8 +19,9 @@ class Reel {
       const r = await navigator.mediaCapabilities.decodingInfo({ type: 'media-source', video: { contentType: 'video/mp4; codecs="av01.0.08M.10"', width: 1920, height: 1080, bitrate: 2400000, framerate: 24 } });
       smooth = r.supported && r.smooth;
     } catch { smooth = true; }
-    const set = can(a) && (smooth || !can(h)) ? { id: 'a', type: a } : can(h) ? { id: 'h', type: h } : { id: this.v.canPlayType('video/mp4; codecs="avc1.640028"') ? 'h' : 'a', type: null };
-    set.list = await (await fetch(`film/${set.id}.json`)).json(); this.ready = set; return set;
+    const A = { id: 'a', type: a }, H = { id: 'h', type: h }, all = [can(a) && smooth && A, can(h) && H, can(a) && A, { id: this.v.canPlayType(h) ? 'h' : 'a', type: null }].filter(Boolean);
+    for (const set of all) { const r = await fetch(`film/${set.id}.json`); if (r.ok) { set.list = await r.json(); return this.ready = set; } }
+    throw Error('no film');
   }
 
   async piece(id, i, signal) {
