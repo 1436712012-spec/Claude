@@ -1,6 +1,6 @@
 """The finishing bench: negatives in, picture out.
 
-  finish.py print <cut> [f0 f1]           develop a cut with its titles -> $RENDER/print/<cut>/<f0>.mkv
+  finish.py print <cut> [f0 f1]           develop a cut with its titles -> $RENDER/print/<cut>/<f0>.mkv and $RENDER/web/...
   finish.py proof out.png scale t [t...]  single frames, by film time (12.5) or cut time (q1:2.4)
   finish.py cam <roll> [roll...]          camera moves, for the labels that hold on to things
 
@@ -14,7 +14,7 @@ from . import cues, engine, film, ink, lab, titles
 R = os.environ.get('RENDER', '/tmp/claude-0/s/328614251981/scratchpad/render'); W, H, FW, FH = ink.W, ink.H, lab.FW, lab.FH; TOP = (FH - H) // 2
 CUT = {n: (r, i, l) for n, r, i, l in film.CUTS}
 LIN = engine.from_log(np.arange(4096) / 4095.).astype('f4')
-GRAIN = float(os.environ.get('GRAIN', 1))            # the web print carries finer grain, so that the bits go to the picture
+PRINTS = dict(print=1., web=.5)                       # two prints off every exposure. The one for the network carries finer grain, so that the bits go to the picture
 
 
 # ------------------------------------------------------------------ negatives
@@ -96,14 +96,16 @@ class Bench:
         if roll not in s.cam: s.cam[roll] = View(roll)
         return s.cam[roll]
 
-    def frame(s, n):
-        """Film frame n, finished: 1920 x 1080 RGB. The last reel leaves the 2.39 matte: it is no longer the film speaking."""
-        cut = max((c for c in film.CUTS if film.START[c[0]] <= n), key=lambda c: film.START[c[0]]); name, roll, i, l = cut; f = i + n - film.START[name]; t = n / film.FPS; tall = name == 'end'; look = printer(roll, None if tall else f); look = look(grain=look.d['grain'] * GRAIN); d = look.d; h = FH if tall else H
+    def frame(s, n, grains=(1.,)):
+        """Film frame n, finished: a list of 1920 x 1080 RGB prints. The last reel leaves the 2.39 matte: it is no longer the film speaking."""
+        cut = max((c for c in film.CUTS if film.START[c[0]] <= n), key=lambda c: film.START[c[0]]); name, roll, i, l = cut; f = i + n - film.START[name]; t = n / film.FPS; tall = name == 'end'; look = printer(roll, None if tall else f); d = look.d; h = FH if tall else H
         x = np.zeros((h, W, 3), 'f4') if roll is None else s.neg(roll, f); x = np.ascontiguousarray(x)
         if (d['vig'], h) not in _vig: _vig[d['vig'], h] = ink.vignette(d['vig'], h)
         gain = (1 / (_vig[d['vig'], h][..., None] * np.asarray(d['wb'], 'f4') * 2. ** d['ev'] * max(d['fade'], .02))).astype('f4'); p = ink.Plate(x, gain); titles.write(p, t, name, (n - film.START[name]) / film.FPS, f, roll, s)
-        if tall: s.big = getattr(s, 'big', None) or lab.Lab(FW, FH); return s.big.develop(p.x, look, t).copy()
-        im = s.lab.develop(p.x, look, t); full = np.zeros((FH, FW, 3), 'u1'); full[TOP:TOP + H] = im; return titles.caption(full, t, name)
+        if tall: s.big = getattr(s, 'big', None) or lab.Lab(FW, FH); return s.big.develop(p.x, look, t, grains=grains)
+        o = [np.zeros((FH, FW, 3), 'u1') for _ in grains]
+        for full, im in zip(o, s.lab.develop(p.x, look, t, grains=grains)): full[TOP:TOP + H] = im; titles.caption(full, t, name)
+        return o
 
     def slit(s, cut, c, y, h):
         """A strip of another shot, h pixels high around y, at second c of its cut, as bright as it was printed there."""
@@ -111,10 +113,17 @@ class Bench:
 
 
 def printing(cut, a=0, b=None):
-    l = CUT[cut][2]; b = min(l, b or l); d = f"{R}/{os.environ.get('PRINT', 'print')}/{cut}"; os.makedirs(d, exist_ok=True); o = f'{d}/{a:05d}.mkv'; k = Bench()
-    ff = subprocess.Popen(['ffmpeg', '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{FW}x{FH}', '-r', '24', '-i', '-', '-vf', 'scale=out_color_matrix=bt709:out_range=tv', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '7', '-pix_fmt', 'yuv444p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-threads', '1', o + '.part.mkv'], stdin=subprocess.PIPE)
-    for f in range(a, b): ff.stdin.write(k.frame(film.START[cut] + f).tobytes())
-    ff.stdin.close(); ff.wait(); os.replace(o + '.part.mkv', o); print(cut, a, b, 'printed', flush=True)
+    l = CUT[cut][2]; b = min(l, b or l); k = Bench(); out = [f'{R}/{q}/{cut}/{a:05d}.mkv' for q in PRINTS]; ff = []
+    for o in out:
+        os.makedirs(os.path.dirname(o), exist_ok=True)
+        ff.append(subprocess.Popen(['ffmpeg', '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{FW}x{FH}', '-r', '24', '-i', '-', '-vf', 'scale=out_color_matrix=bt709:out_range=tv', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '7', '-pix_fmt', 'yuv444p',
+                                    '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-threads', '1', o + '.part.mkv'], stdin=subprocess.PIPE))
+    for f in range(a, b):
+        for p, x in zip(ff, k.frame(film.START[cut] + f, tuple(PRINTS.values()))): p.stdin.write(np.ascontiguousarray(x).tobytes())
+    for p in ff: p.stdin.close()
+    if any([p.wait() for p in ff]): sys.exit(f'{cut} {a} {b}: ffmpeg failed')
+    for o in out: os.replace(o + '.part.mkv', o)
+    print(cut, a, b, 'printed', flush=True)
 
 
 if __name__ == '__main__':
@@ -123,7 +132,7 @@ if __name__ == '__main__':
     elif v[1] == 'cam': [print(q, camera(q)[0].shape, flush=True) for q in v[2:]]
     else:
         k = Bench(); im = []
-        for q in v[4:]: t = cues.at(q.split(':')[0], float(q.split(':')[1])) if ':' in q else float(q); im.append(Image.fromarray(k.frame(int(t * film.FPS + 1e-6))))
+        for q in v[4:]: t = cues.at(q.split(':')[0], float(q.split(':')[1])) if ':' in q else float(q); im.append(Image.fromarray(k.frame(int(t * film.FPS + 1e-6))[0]))
         z = float(v[3]); c = 1 if len(im) < 4 else 2; w, h = int(FW * z), int(FH * z); sh = Image.new('RGB', (w * c, h * ((len(im) + c - 1) // c)))
         for i, m in enumerate(im): sh.paste(m.resize((w, h), Image.LANCZOS), (i % c * w, i // c * h))
         sh.save(v[2])

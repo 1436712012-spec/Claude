@@ -51,8 +51,8 @@ class Lab:
     def _t(s, w, h, fb=False):
         t = s.c.texture((w, h), 3, dtype='f2'); t.filter = (moderngl.LINEAR, moderngl.LINEAR); t.repeat_x = t.repeat_y = False; return (t, s.c.framebuffer([t])) if fb else t
 
-    def develop(s, x, look, t=0., overlay=None, ova=1., glow=0.):
-        """x: linear HDR (H,W,3). overlay: premultiplied RGBA8 (H,W,4) type drawn after the print."""
+    def develop(s, x, look, t=0., overlay=None, ova=1., glow=0., grains=None):
+        """x: linear HDR (H,W,3). overlay: premultiplied RGBA8 (H,W,4) type drawn after the print. grains: several prints of one exposure, each with that much of the look's grain."""
         d = look.d; s.src.write(np.ascontiguousarray(x[::-1].astype('f2')).tobytes()); c = s.c; c.disable(moderngl.BLEND | moderngl.DEPTH_TEST); src = s.src; w, h = s.w, s.h
         for tx, fb in s.dn: src.use(0); fb.use(); s.pd['s'] = 0; s.pd['px'] = (1 / w, 1 / h); s.vd.render(); src = tx; w, h = tx.size
         cur = s.dn[-1][0]
@@ -63,7 +63,9 @@ class Lab:
         s.src.use(0); s.up[0][0].use(1); s.up[2][0].use(2); a.use(3); s.ov.use(4); s.noise.use(5); s.out.use(); p = s.pp; rs = np.random.default_rng(int(t * 24 + .5) + 99); wv = rs.normal(size=2) * [.00012, .00022]
         for k, v in dict(s=0, bl=1, hl=2, sk=3, ov=4, nz=5, tm=float((t * 24) % 997), weave=tuple(wv), ova=float(ova if overlay is not None else 0.), ovg=float(glow), **d).items():
             if k in p: p[k].value = v if not isinstance(v, (list, np.ndarray)) else tuple(v)
-        s.vp.render(); return np.frombuffer(s.out.read(components=3), 'u1').reshape(s.h, s.w, 3)[::-1]
+        o = []
+        for g in grains or (1.,): p['grain'].value = d['grain'] * g; s.vp.render(); o.append(np.frombuffer(s.out.read(components=3), 'u1').reshape(s.h, s.w, 3)[::-1])
+        return o if grains else o[0]
 
 
 def matte(img, bar=None):
