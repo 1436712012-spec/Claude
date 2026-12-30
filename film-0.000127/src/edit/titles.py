@@ -83,7 +83,7 @@ for i, it in enumerate(g):
     t = a + i * .20 + (.35 if i > 4 else 0); you = it[0] == '你'; A.draw([it], x, H * .53, t, b + (.55 if you else -.25), .55, .9 if you else .8, rgb=(.97, .95, .90), blur=9., shadow=.45)
 texts['last'] = [line, a, b]
 # ---- credits: five lines on the five notes 5 6 1 2 7
-notes = [384.05, 385.89, 386.81, 387.73, 388.88]; R = [('风与海', 'ERA5 · ECMWF / Copernicus Climate Change Service'), ('云与地球', 'NOAA GOES-16 · GridSat-B1 · NASA Blue Marble / Black Marble'), ('星与台球', 'HYG Database · M. V. Berry, 1978'), ('琴与声', 'VSCO 2 Community Orchestra · Upright Piano KW · Kokoro'), ('主演', '你')]; texts['credits'] = []
+notes = [384.05, 385.89, 386.81, 387.73, 388.88]; R = [('风与海', 'ERA5 · ECMWF / Copernicus Climate Change Service'), ('云与地球', 'NOAA GOES-16 · GridSat-B1 · NASA Blue Marble / Black Marble'), ('星与台球', 'HYG Database · M. V. Berry, 1978'), ('琴与声', 'Versilian Studios VSCO 2 CE · Upright Piano KW · Kokoro'), ('主演', '你')]; texts['credits'] = []
 A.dim(W / 2 + 40, H * .47, 640, 250, 384.0, T['credits'][1] - .3, .50)
 for i, ((r, n), t) in enumerate(zip(R, notes)):
     y = H * .355 + i * 46 + (26 if i == 4 else 0); z = T['credits'][1] - (.55 if i < 4 else 0); A.text(r, W / 2 - 300, y, t, z, 21, 'serif', 400, .12, 'r', fi=.35, fo=1.1, a=.62, blur=6., shadow=.4); A.text(n, W / 2 - 262, y, t + .06, z, 23 if i < 4 else 27, 'serif', 480 if i < 4 else 600, .03, 'l', fi=.35, fo=1.1, a=.92, blur=6., shadow=.4); texts['credits'].append([r, n, t, z])

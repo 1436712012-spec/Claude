@@ -4,7 +4,7 @@
 @font-face { font-family: "Film Latin"; src: url(fonts/latin.woff2) format("woff2"); font-weight: 500 700; font-display: swap; }
 :root { color-scheme: dark; --ink: #f1ebdf; --dim: rgba(241, 235, 223, .66); --hair: rgba(241, 235, 223, .22); --you: #5fe6d2; --serif: "Film Serif", "Noto Serif SC", "Songti SC", "Source Han Serif SC", serif; --type: "Film Type", "Courier New", monospace; }
 * { box-sizing: border-box; min-width: 0; }
-html { scroll-behavior: smooth; background: #000; }
+html { scroll-behavior: smooth; background: #000; scrollbar-color: #34363d #000; scrollbar-width: thin; }
 body { margin: 0; background: #000; color: var(--ink); color-scheme: dark; font: 17px/1.75 var(--serif); font-weight: 450; overflow-x: clip; -webkit-font-smoothing: antialiased; }
 h1, h2, h3, p, dl, dd { margin: 0; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }

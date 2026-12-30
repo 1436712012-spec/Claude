@@ -1,0 +1,407 @@
+1
+00:00:01,337 --> 00:00:03,808
+Before you pressed play,
+
+2
+00:00:03,828 --> 00:00:07,915
+the universe had already been running for 13.8 billion years.
+
+3
+00:00:08,438 --> 00:00:12,980
+In all that time, not one thing went wrong.
+
+4
+00:00:13,638 --> 00:00:15,616
+Change just one of them,
+
+5
+00:00:15,636 --> 00:00:19,453
+and whoever is sitting here now is not you.
+
+6
+00:00:21,384 --> 00:00:23,162
+Winter, 1961.
+
+7
+00:00:23,182 --> 00:00:27,907
+Lorenz, a meteorologist, wants to run a stretch of weather once more.
+
+8
+00:00:28,108 --> 00:00:29,114
+To save time,
+
+9
+00:00:29,134 --> 00:00:31,936
+instead of 0.506127
+
+10
+00:00:31,956 --> 00:00:34,936
+he types in 0.506.
+
+11
+00:00:36,261 --> 00:00:39,732
+Then he goes for a cup of coffee.
+
+12
+00:00:40,896 --> 00:00:43,081
+An hour later he comes back.
+
+13
+00:00:43,101 --> 00:00:47,139
+The weather in the machine has become another world.
+
+14
+00:00:47,228 --> 00:00:49,592
+What he had dropped without a thought
+
+15
+00:00:49,737 --> 00:00:53,045
+was 0.000127.
+
+16
+00:00:54,151 --> 00:00:59,196
+Later, people gave it a name: the butterfly.
+
+17
+00:00:59,918 --> 00:01:02,797
+November 2022, South Africa.
+
+18
+00:01:02,990 --> 00:01:06,148
+A butterfly beats its wings, once.
+
+19
+00:01:06,636 --> 00:01:09,253
+Does that have anything to do with you?
+
+20
+00:01:09,648 --> 00:01:12,422
+Just keep that one beat in mind.
+
+21
+00:01:16,087 --> 00:01:20,275
+1972. The sea off Peru warms by a few degrees.
+
+22
+00:01:21,445 --> 00:01:24,350
+The anchovies vanish. The fishmeal stops.
+
+23
+00:01:24,370 --> 00:01:27,593
+The pigs and chickens of the world switch to soy.
+
+24
+00:01:27,912 --> 00:01:30,976
+There isn't enough soy. America halts exports.
+
+25
+00:01:30,996 --> 00:01:35,948
+Japan panics, and goes to the wild plains of Brazil to grow beans.
+
+26
+00:01:36,794 --> 00:01:38,492
+Fifty years later,
+
+27
+00:01:38,512 --> 00:01:41,132
+this piece of braised pork on your chopsticks
+
+28
+00:01:41,152 --> 00:01:43,998
+was, very likely, raised on Brazilian soy.
+
+29
+00:01:47,532 --> 00:01:53,031
+209 BC, Dazexiang. It rained.
+
+30
+00:01:53,537 --> 00:01:57,134
+Nine hundred men, held up by the rain, miss their deadline.
+
+31
+00:01:57,154 --> 00:01:59,284
+By law, they die.
+
+32
+00:01:59,937 --> 00:02:04,182
+So they decide: we are not going.
+
+33
+00:02:04,646 --> 00:02:07,905
+The Qin dynasty began to fall in that rain.
+
+34
+00:02:07,972 --> 00:02:10,104
+After it came the Han.
+
+35
+00:02:10,225 --> 00:02:14,273
+What you speak is called Hanyu. What you write, Hanzi.
+
+36
+00:02:14,847 --> 00:02:17,179
+On the left, rain.
+
+37
+00:02:17,549 --> 00:02:20,487
+On the right, a hand.
+
+38
+00:02:22,597 --> 00:02:27,592
+26 September 1983, a quarter past midnight.
+
+39
+00:02:28,095 --> 00:02:30,791
+A beam of sunlight falls on some clouds.
+
+40
+00:02:30,811 --> 00:02:34,952
+A Soviet satellite takes it for five nuclear missiles.
+
+41
+00:02:35,448 --> 00:02:38,097
+The man on duty stares at the screen
+
+42
+00:02:38,117 --> 00:02:39,811
+and makes a decision:
+
+43
+00:02:40,479 --> 00:02:41,894
+"I don't believe it."
+
+44
+00:02:44,452 --> 00:02:46,871
+Every morning since
+
+45
+00:02:46,891 --> 00:02:49,904
+has been living inside those words.
+
+46
+00:02:51,858 --> 00:02:56,124
+Sixty-six million years ago, an asteroid.
+
+47
+00:02:56,223 --> 00:03:00,026
+Half a minute earlier, or half a minute later, and it falls into deep ocean.
+
+48
+00:03:00,046 --> 00:03:02,421
+The dinosaurs might still be here.
+
+49
+00:03:04,213 --> 00:03:05,656
+And your ancestor,
+
+50
+00:03:05,676 --> 00:03:08,019
+no bigger than a mouse at the time,
+
+51
+00:03:08,039 --> 00:03:10,864
+was hiding in a hole, trembling.
+
+52
+00:03:12,334 --> 00:03:16,534
+From the first cell, to this one, to you,
+
+53
+00:03:16,679 --> 00:03:21,590
+every ancestor lived to the day the fire was passed on.
+
+54
+00:03:22,483 --> 00:03:24,589
+Four billion years.
+
+55
+00:03:24,859 --> 00:03:27,343
+Not one exception.
+
+56
+00:03:29,953 --> 00:03:31,163
+Schrödinger said:
+
+57
+00:03:31,183 --> 00:03:35,609
+until the box is opened, the cat is both alive and dead.
+
+58
+00:03:37,900 --> 00:03:41,114
+Barcelona, 2000.
+
+59
+00:03:41,189 --> 00:03:42,915
+Someone has no paper at hand,
+
+60
+00:03:42,935 --> 00:03:48,068
+and writes a thirteen-year-old's contract on a napkin.
+
+61
+00:03:49,304 --> 00:03:53,191
+Twenty-two years on, that boy is thirty-five.
+
+62
+00:03:53,211 --> 00:03:56,578
+World Cup final, the hundred and twenty-third minute.
+
+63
+00:03:56,598 --> 00:03:58,550
+The other side is through. One on one.
+
+64
+00:03:59,242 --> 00:04:01,503
+Before you see it,
+
+65
+00:04:01,523 --> 00:04:05,058
+the ball is both in and not in.
+
+66
+00:04:06,362 --> 00:04:09,635
+We took that one beat of the butterfly's wings,
+
+67
+00:04:09,655 --> 00:04:14,128
+put it into the real winds of those days, and ran it ten million times.
+
+68
+00:04:14,277 --> 00:04:15,923
+In sixteen of them,
+
+69
+00:04:15,943 --> 00:04:20,276
+at exactly this minute, it drifts over this city.
+
+70
+00:04:21,646 --> 00:04:25,046
+And then you looked.
+
+71
+00:04:28,914 --> 00:04:31,505
+Maybe it had nothing to do with you.
+
+72
+00:04:31,525 --> 00:04:34,683
+Maybe nothing to do with the butterfly, either.
+
+73
+00:04:34,876 --> 00:04:37,617
+But who could prove it?
+
+74
+00:04:39,312 --> 00:04:41,345
+Later, of those sixteen,
+
+75
+00:04:41,365 --> 00:04:44,032
+fifteen drifted across China.
+
+76
+00:04:44,251 --> 00:04:47,382
+Maybe they stirred your curtain.
+
+77
+00:04:48,900 --> 00:04:49,951
+Oh, and by the way:
+
+78
+00:04:50,118 --> 00:04:52,520
+the cat is alive.
+
+79
+00:04:54,477 --> 00:04:55,348
+So,
+
+80
+00:04:55,391 --> 00:04:58,917
+is everything connected?
+
+81
+00:04:59,064 --> 00:05:03,408
+We computed one more thing: a billiard table without friction.
+
+82
+00:05:03,528 --> 00:05:08,172
+After five seconds, you must count the gravity of one person standing beside it.
+
+83
+00:05:08,340 --> 00:05:09,649
+In less than a minute,
+
+84
+00:05:09,669 --> 00:05:13,844
+you must count the gravity of one electron at the edge of the universe.
+
+85
+00:05:14,863 --> 00:05:19,211
+The faintest connection is still a connection.
+
+86
+00:05:20,546 --> 00:05:21,777
+A rain.
+
+87
+00:05:21,920 --> 00:05:23,254
+A cloud.
+
+88
+00:05:23,449 --> 00:05:25,143
+A paper napkin.
+
+89
+00:05:25,312 --> 00:05:27,575
+A fire that never went out.
+
+90
+00:05:27,729 --> 00:05:29,939
+All of it had to happen.
+
+91
+00:05:29,959 --> 00:05:32,238
+It had to be exactly so.
+
+92
+00:05:32,505 --> 00:05:35,102
+Only then was it your turn.
+
+93
+00:05:37,674 --> 00:05:43,168
+The world is in the habit of rounding a person off.
+
+94
+00:05:43,566 --> 00:05:44,721
+But the future
+
+95
+00:05:44,741 --> 00:05:47,543
+starts from the digit that was dropped,
+
+96
+00:05:47,563 --> 00:05:49,664
+and becomes a different one.
+
+97
+00:05:50,579 --> 00:05:53,093
+Every decision you make
+
+98
+00:05:53,136 --> 00:05:55,625
+is that digit.
+
+99
+00:06:03,239 --> 00:06:06,223
+The past: understand it.
+
+100
+00:06:07,316 --> 00:06:10,400
+The present: do it well.
+
+101
+00:06:11,349 --> 00:06:14,549
+The future: look up.
+
+102
+00:06:17,700 --> 00:06:22,500
+The next note is yours.
