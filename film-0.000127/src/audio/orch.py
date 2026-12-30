@@ -25,12 +25,13 @@ def cal(name, vel):
         try: json.dump(CAL, open(_CF + f'.{os.getpid()}', 'w')); os.replace(_CF + f'.{os.getpid()}', _CF)
         except OSError: pass
     return -23 - CAL[q]
+TUNE = {('Timpani', 36): 40, ('Timpani', 45): -85, ('TimpaniRolls', 36): -37, ('TimpaniRolls', 37): -39, ('TimpaniRolls', 38): -39, ('TimpaniRolls', 43): 8}      # cents, measured on the samples
 class Stage:
     """the buses of one section of the film"""
     names = ('pno', 'str', 'plk', 'pad', 'drm')
     def __init__(s, t0, t1): s.t0, s.t1 = t0, t1; s.B = {k: Bus(t0, t1) for k in s.names}; s.rr = 0
     def play(s, name, key, t, dur, lvl=0., vel=70, bus=None, pan=0., att=0., rel=None, width=.8, tune=0., shape=None, lead=0., fc=None):
-        y = inst(name).note(K(key), vel, dur, rel=rel, att=att, rr=s.rr, tune=tune); s.rr += 1
+        y = inst(name).note(K(key), vel, dur, rel=rel, att=att, rr=s.rr, tune=tune + TUNE.get((name, K(key)), 0)); s.rr += 1
         if fc: y = lp(y, fc)
         if shape: n = len(y); y = y * np.interp(np.arange(n) / n_(max(dur, .01)), *np.array(shape, float).T).astype(f32)[:, None]
         s.B[bus or 'str'].add(y, t - lead, lvl + cal(name, vel), pan, width)
@@ -60,7 +61,7 @@ class Stage:
     # ---- plucked
     def harp(s, t, ks, lvl=0., gap=0., vel=70, pan=-.2, dur=2.5):
         for i, k in enumerate(keys(ks)): s.play('Harp', k, t + i * gap, dur, lvl + 1, vel, 'plk', pan + .02 * (k - 64) / 12, rel=2.)
-    def glock(s, t, k, lvl=0., pan=.2, dur=1.8): s.play('Glockenspiel', k, t, dur, lvl - 3, 70, 'plk', pan, rel=1.5)
+    def glock(s, t, k, lvl=0., pan=.2, dur=1.8): s.play('Glockenspiel', K(k) - 12 if K(k) >= 79 else k, t, dur, lvl - 3, 70, 'plk', pan, rel=1.5)
     def marimba(s, t, k, lvl=0., pan=.2, vel=70): s.play('Marimba', k, t, .5, lvl, vel, 'plk', pan, rel=.5)
     def pizz(s, t, k, lvl=0., vel=70):
         k = K(k); nm, pan = ('ContrabassPizz', .28) if k < 40 else ('CelloEnsPizz', .36) if k < 55 else ('ViolaEnsPizz', .05) if k < 67 else ('ViolinEnsPizz', -.35); s.play(nm, k, t, .4, lvl, vel, 'plk', pan, rel=.4)

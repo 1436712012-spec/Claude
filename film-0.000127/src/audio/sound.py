@@ -274,7 +274,18 @@ def title():
     q = t + 1.75; i = 0; L = [(-.62, q)]                                                       # the point flies away
     while q < up + 8.: x = (q - t - 1.75) / 8.; s.f(flap(.20 - .06 * x, .7 - .4 * x, 300 + i), q, -20 - 22 * x, -.62 + 1.2 * x); q += .4545; i += 1
     s.save('snd_title')
-SEC = dict(origin=origin, typing=typing, coffee=coffee, butterfly=butterfly, chain=chain, rain=rain, petrov=petrov, rock=rock, flames=flames, box=box, napkin=napkin, stadium=stadium, wind2=wind2, collapse=collapse, china=china, balls=balls, montage=montage, attractor=attractor, title=title)
+def ticks():
+    """the number in the corner and the lines of evidence are typed too, very quietly, on the same machine"""
+    X = json.load(open(S + '/out/texts.json')); r = rng('ticks')
+    for i, (ch, t, _) in enumerate(X['digits'][1:]): s = Scene(t - .1, t + 1.3); s.f(wet(clack(900 + i, .9), .25, rt=.8), t - .004, -23, .62); s.save(f'snd_tick{i}')
+    for j, (line, a, b, _) in enumerate(X['captions']):
+        if '→' in line or 'ERA5' in line: continue
+        s = Scene(a - .1, a + 3.2); n = 0
+        for ch in line:
+            if ch != ' ': s.f(lp(clack(950 + n, .6), 5200), a + n / 26. - .004, -34 + r.uniform(-2, 1), -.60 + .01 * n)
+            n += 1 if ch != ' ' else .5
+        s.save(f'snd_line{j}')
+SEC = dict(origin=origin, typing=typing, coffee=coffee, butterfly=butterfly, chain=chain, rain=rain, petrov=petrov, rock=rock, flames=flames, box=box, napkin=napkin, stadium=stadium, wind2=wind2, collapse=collapse, china=china, balls=balls, montage=montage, attractor=attractor, title=title, ticks=ticks)
 if __name__ == '__main__':
     import time
     for n in (sys.argv[1:] or SEC): t = time.time(); SEC[n](); print(f'{n:10s} {time.time() - t:5.1f} s', flush=True)
