@@ -1,27 +1,28 @@
 # TASK_STATE · 《0.000127》
 
-大文件（数据、素材、模型、渲染帧）放在会话暂存区，不入库；丢失时按"重建"一节的脚本重新生成。
+片长 6 分 34.5 秒，9,468 帧，1920×804，24 帧。剧本、数据口径与计算方法见 `docs/剧本与分镜.md`。
+大文件（数据、素材、模型、渲染帧、母版）放在会话暂存区，不入库；丢失时按"重建"一节重新生成。
 
 ## 已完成
-- 剧本与分镜定稿：docs/剧本与分镜.md（八章对应片名八个字符；简谱动机 5 0 6 | 1 2 7）
-- 史实核查（口径见剧本末尾表格）
-- 渲染核心：src/render/film.h（HDR、散景溅射、相机、胶片显影）、raster.h（多重采样景深光栅器）、scene.h（镜头注册 + 旁白线索点）、still.cpp（任意镜头任意时刻出静帧）
-- 风场倒推：最强来源为 2022-11-08 12:00 UTC，南非 27.0°S 30.0°E（当地 14:00）
-- 三小时间隔的真实云图 324 张（2022-11-08 → 12-18）；1972 年海温距平 14 个月
-- 镜头（C++）：origin 播放键→宇宙→虹膜，typing 1961 稿纸，coffee 咖啡→真实飓风 Lorenzo，butterfly 绿霓德凤蝶与涡环，ocean 1972 海温，rain 九百斗笠→汉，petrov 1983 之眼，dawn 日出，rock 小行星，flames 2^20 簇火→1，napkin 餐巾合同
-- 配音选型：Kokoro v1.1 中文 67 号（自然度 4.41/4.64），备选 88 号
+- 剧本、旁白、史实核查定稿；中英双语字幕
+- 三次真实计算：风场追踪（10,000,000 次中 16 次命中）、台球（160 位小数，60 种开球）、2022-12-18 的星空
+- 31 个镜头的渲染程序（`src/render`），时间线（`src/edit/timeline.py`）
+- 配乐、音效、混音（`src/audio`）：24 位 48 kHz，综合响度 -16.5 LUFS，真峰值 -1.2 dB
+- 片尾八个音的管弦乐应答（`src/audio/answers.py`）
+- 字幕、角标、颗粒层（`src/edit/titles.py`、`finish.cpp`），母版拼接（`master.py`），网页分段（`segment.py`）
+- 互动放映页（`web/`）：星空、分段播放、双语字幕、八个琴键与实时计算的洛伦兹轨迹、留念图、十二条关联的出处
 
 ## 进行中
-- forward.py：1000 万气团正向推演（每 96 小时存档，可续跑），产出 N
-- burrow 洞中先祖：压暗、只留眼里火光
+- 全片 1920×804 渲染：`src/edit/render_all.py`，每 24 或 48 帧存一段，可随时中断续跑
 
 ## 待完成
-- 其余镜头：尘入风场、鱼群、巴西圆形灌溉田、盒中猫、球场 88,966 盏灯、千条球路、风抵卢赛尔、收束、窗帘与猫、圆形蒙太奇、洛伦兹吸引子蝴蝶、片名
-- Blender：咖啡杯俯拍底图、大豆、红烧肉
-- 配音定稿、配乐、音效、混音
-- 全片渲染、字幕、角标数字、母版、互动放映页
+- 每个镜头的成片画面过一遍
+- 母版（带字幕与颗粒）、入库版、网页用的两档分段
+- 放映页发布与检查
 
 ## 重建
-1. python 环境：uv venv + numpy scipy pillow numcodecs h5py soundfile onnxruntime opencv-python-headless sherpa-onnx；Blender 用 bpy==5.3.1
-2. src/assets_earth.py、assets_clouds.py、assets_lorenzo.py 生成地球、云图、飓风素材
-3. src/wind/*.py 依赖 ERA5 0.7° 分块数据（getwind.py 下载）
+1. python 环境：uv venv，numpy scipy pillow numcodecs h5py soundfile onnxruntime opencv-python-headless sherpa-onnx mpmath fonttools brotli；Blender 用 bpy==5.3.1
+2. `src/assets_*.py`、`src/data_prep/sky.py`、`src/blender/*.py` 生成地球、云图、飓风、星表、咖啡与红烧肉素材；`src/wind/*.py` 依赖 ERA5 0.7° 分块数据
+3. `make -C src/render` 编译；`src/edit/timeline.py` 生成剪辑表；`src/edit/render_all.py <程序> <剪辑表> <输出目录>` 渲染
+4. `src/audio/make_vo.py`、`orch.py`、`sound.py`、`mix.py`、`answers.py` 生成声音
+5. `src/edit/titles.py`、`finish.cpp`、`master.py` 合成；`segment.py`、`webdata.py`、`fonts.py` 生成放映页所需文件

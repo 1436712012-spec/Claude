@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>0.000127</title>
+<meta name="claude:search" content="A cinematic short film, six and a half minutes long, about faint connections, the butterfly effect and you. Every picture and every note is computed. Press the ring to watch, with Chinese or English subtitles. When it ends, the viewer plays the next note and gets a butterfly of their own from Lorenz's equations. Below the screen, each connection in the film is listed with its evidence. Black night sky, stars, warm white and blue-green.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="cinema" class="idle">
+  <canvas id="sky" aria-hidden="true"></canvas>
+  <div id="frame">
+    <video id="film" playsinline preload="auto" aria-label="短片 0.000127"></video>
+    <canvas id="grain" aria-hidden="true"></canvas>
+    <div id="burn" aria-hidden="true"><p id="cap0"></p><p id="cap1"></p><p id="digits"></p><p id="last"></p><dl id="credits"></dl><p id="colophon"></p></div>
+    <p id="sub"></p>
+    <button id="ring" aria-label="播放短片"><img src="img/ring.webp" alt="" width="1920" height="804"><svg viewBox="0 0 1920 804" aria-hidden="true"><circle id="load" cx="960" cy="402" r="203" pathLength="1"/></svg></button>
+  </div>
+  <section id="note" aria-label="下一个音" hidden>
+    <canvas id="wing" role="img" aria-label="两条轨迹：没有你，和有你"></canvas>
+    <div id="desk">
+      <p id="line" aria-live="polite"></p>
+      <p id="num"><span id="base">0.000127</span><span id="mine"></span><i aria-hidden="true"></i></p>
+      <div id="keys" role="group" aria-label="八个音"></div>
+      <div id="after"><p id="again"></p><button id="keep">留下这只蝴蝶</button><button id="replay">再看一遍</button><a href="#threads">这些关联，都是真的吗？</a></div>
+    </div>
+  </section>
+  <header id="bill">
+    <h1>0.000127</h1>
+    <p>一部关于你的短片。6 分 34 秒，请戴上耳机。</p>
+    <p id="before"></p>
+  </header>
+  <a id="down" href="#threads">这些关联，都是真的吗？</a>
+  <div id="bar">
+    <div id="seek" role="slider" tabindex="0" aria-label="进度" aria-valuemin="0" aria-valuemax="395" aria-valuenow="0"><span id="buffer"></span><span id="done"></span><div id="marks" aria-hidden="true"></div></div>
+    <button id="play" aria-label="播放"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="playicon" d="M7 4.5v15l12-7.5z"/></svg></button>
+    <span id="time">0:00</span>
+    <div id="langs" role="group" aria-label="字幕"><button data-lang="zh" aria-pressed="true">中文</button><button data-lang="en" aria-pressed="false">English</button><button data-lang="off" aria-pressed="false">无字幕</button></div>
+    <button id="mute" aria-label="静音" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path id="waves" d="M15 9a4.2 4.2 0 0 1 0 6M17.5 6.5a8 8 0 0 1 0 11"/></svg></button>
+    <button id="full" aria-label="全屏"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  </div>
+  <dialog id="card" aria-label="你的蝴蝶"><img id="cardimg" alt="你的蝴蝶和你的数字"><p id="cardtip"></p><div><button id="save" hidden>保存图片</button><button id="shut">回到星空</button></div></dialog>
+</main>
+
+<section id="threads">
+  <div class="lead">
+    <h2>有关联，不等于是原因</h2>
+    <p>片子里的每一处关联，都标出了它有多可靠：有的查得到，有的算得出来，有的只能说“也许”。点一下时间，就回到那一幕。</p>
+  </div>
+  <div id="list"></div>
+</section>
+
+<section id="made">
+  <img src="img/title.webp" width="1152" height="482" alt="片尾的片名：咖啡、蝴蝶、海、斗笠、眼睛、烛火，和一颗球写出的 2" loading="lazy">
+  <div class="lead">
+    <h2>没有摄影机，没有演员</h2>
+    <p>每一帧都由程序算出来，没有用素材库，也没有用生成式的画面。片名的八个字符，就是八章；按简谱读，5 0 6 是 sol、休止、la，全片的音乐都停在这半句上，直到最后补上 do、re、ti。ti 是最想往下走的音，所以下一个音留给了你。</p>
+  </div>
+  <dl id="facts">
+    <div><dt>9,468</dt><dd>帧，31 个镜头</dd></div>
+    <div><dt>10,000,000</dt><dd>个气团，放进当时真实的风里推演四十天</dd></div>
+    <div><dt>160</dt><dd>位小数，用来算那张台球桌</dd></div>
+    <div><dt>15,817</dt><dd>颗星，按星表排在那一夜的位置上</dd></div>
+  </dl>
+  <div class="small">
+    <p>风与海温：ERA5，ECMWF 与哥白尼气候变化服务（本片含有经修改的哥白尼气候变化服务信息）。云图：NOAA GOES-16 与 GridSat-B1。地球：NASA Blue Marble 与 Black Marble。星表：HYG Database，CC BY-SA。乐器采样：VSCO 2 Community Edition 与 Upright Piano KW。旁白为合成语音，Kokoro。字体：思源宋体、Special Elite、Cormorant Garamond。</p>
+  </div>
+</section>
+<script type="module" src="app.js"></script>
+</body>
+</html>
