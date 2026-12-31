@@ -49,9 +49,11 @@ def one(i, j):
         c = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', vin, '-s', f'{W}x{H}', '-r', str(FPS), '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-i', '-'] + (['-vf', f"scale={size.replace('x', ':')}:flags=lanczos+accurate_rnd+full_chroma_int:sws_dither=ed"] if small else []) + ['-c:v', 'libx264', '-threads', '1',
               '-preset', preset, '-g', str(gop), '-keyint_min', str(min(gop, 24)), '-flags', '+cgop', '-x264-params', xp] + extra + ['-pix_fmt', vf, '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-video_track_timescale', '24000'] + dst, stdin=b.stdout); b.stdout.close()
         return c.wait() | b.wait() | a.wait()
-    part = base + '.part.mp4'
+    part = f'{base}.{os.getpid()}.part.mp4'   # two runs at the same time must not write into one file
     r = (run(['-b:v', f'{kbps}k', '-maxrate', f'{kbps * 3}k', '-bufsize', f'{kbps * 6}k', '-pass', '1', '-passlogfile', base], ['-f', 'null', '-']) or run(['-b:v', f'{kbps}k', '-maxrate', f'{kbps * 3}k', '-bufsize', f'{kbps * 6}k', '-pass', '2', '-passlogfile', base], ['-an', part])) if kbps else run(['-crf', str(crf)], ['-an', part])
-    if r: bad.append(fn); return None
+    if not r:   # as many pictures as went in, and nothing a decoder stumbles over
+        p = subprocess.run(['ffmpeg', '-v', 'error', '-threads', '1', '-i', part, '-f', 'null', '-', '-progress', 'pipe:1'], capture_output=True, text=True); r = p.stderr.strip() or [l for l in p.stdout.split() if l.startswith('frame=')][-1:] != [f'frame={n}']
+    if r: bad.append(f'{fn} {r}'); return None
     os.rename(part, fn); return fn
 files = {}
 def worker():
