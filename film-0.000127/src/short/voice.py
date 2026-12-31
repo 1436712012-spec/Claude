@@ -7,11 +7,11 @@ description of a person and the complete text; the melody runs through, and the 
 invented from the description: it belongs to nobody.
 
   voice.py <model dir> <script.txt> <out dir> [seed ...]       one take per seed: <out dir>/<seed>.wav, about seven minutes each on four cores
-The film uses seed 7. Then align.py (where every character falls) and pieces.py (sentences, without touching their inside)."""
+The film uses seed 7. FILM_WHO describes another narrator. Then align.py (where every character falls) and pieces.py (sentences, without touching their inside)."""
 import os, sys, time, types
 from importlib.machinery import ModuleSpec
 import numpy as np, soundfile as sf, torch, transformers, librosa                      # noqa: F401   (the last two look for the modules below: load them first)
-WHO = '三十岁左右的女性，声音温柔干净，音调偏低，靠近话筒，像在对一个老朋友讲故事，语气真诚，有自然的气息。语速自然流畅，不拖沓，没有播音腔。'
+WHO = os.environ.get('FILM_WHO') or '三十岁左右的女性，声音温柔干净，音调偏低，靠近话筒，像在对一个老朋友讲故事，语气真诚，有自然的气息。语速自然流畅，不拖沓，没有播音腔。'
 for m in ('onnxruntime', 'torchaudio', 'torchaudio.compliance', 'torchaudio.compliance.kaldi', 'sox'):
     if m not in sys.modules:                                                            # only needed to imitate a recorded voice, which is not done here
         try: __import__(m)
