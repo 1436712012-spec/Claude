@@ -7,6 +7,8 @@
 
 丧尸是编的，方法是真的：人群拥挤、着火、停水、停电、被猫狗咬伤、被困，用的都是同一套办法。
 
+**成片：[`film/假如丧尸爆发.mp4`](film/假如丧尸爆发.mp4)**（1920×1080，每秒 24 格，97 MB，H.264，手机和电脑都能直接播）
+
 ## 该怎么办
 
 | 遇到什么 | ① | ② | ③ | 别做什么 |
@@ -51,8 +53,10 @@ sh tools/fetch.sh ~/three-work && . ~/three-work/env      # 1. 素材和依赖�
 OUT=$VO python audio/voice.py 71 0 1 && python audio/phrases.py $VO && OUT=$WALLA python audio/crowd.py 0 1   # 2. 配音
 python audio/mix.py $RENDER/mix.wav                       # 3. 混音
 for s in $(python -c "from kino import film; print(*film.LEN)"); do python tools/farm.py add $s; done; python tools/farm.py run 4   # 4. 底片
-python tools/master.py print && python tools/master.py encode h a      # 5. 冲印、压制；再用 split 和 clips 切给放映页
+bash tools/finish.sh                                      # 5. 冲印、压制、检查，再切成放映页要用的分段和示范短片
 ```
+
+第 4、5 步随时可以中断，再运行一次 `tools/finish.sh` 就从断的地方接着做。第 5 步的结果在 `$RENDER/out/`：把 `film/` 和 `clip/` 复制到 `page/` 下面，网页就能放。
 
 `python tools/master.py draft` 随时能拼出一版每秒八格的样片，用来看教学顺不顺，不必等底片全部渲完。
 

@@ -111,7 +111,7 @@ def av1(crf='30'):
 def check(f):
     g = json.loads(subprocess.run(['ffprobe', '-v', 'error', '-show_format', '-show_streams', '-count_packets', '-of', 'json', f], capture_output=True, text=True).stdout); v, a = [next(s for s in g['streams'] if s['codec_type'] == t) for t in ('video', 'audio')]
     print(os.path.basename(f), f"{int(g['format']['size']) / 1e6:.1f} MB", g['format']['duration'], 's', v['codec_name'], v['pix_fmt'], v['width'], v['height'], v['nb_read_packets'], 'frames', a['codec_name'], a['sample_rate'])
-    e = subprocess.run(['ffmpeg', '-hide_banner', '-nostats', '-i', f, '-map', '0:a', '-af', 'ebur128=peak=true,silencedetect=-60dB:d=.8', '-f', 'null', '-'], capture_output=True, text=True).stderr
+    e = subprocess.run(['ffmpeg', '-hide_banner', '-nostats', '-i', f, '-map', '0:a', '-af', 'ebur128=peak=true,silencedetect=-60dB:d=0.8', '-f', 'null', '-'], capture_output=True, text=True).stderr
     print(re.findall(r'I:\s+\S+ LUFS', e)[-1], re.findall(r'Peak:\s+\S+ dBFS', e)[-1]); print('silence', re.findall(r'silence_(?:start|end): [\d.]+', e))
     subprocess.run(['ffmpeg', '-y', '-v', 'error', '-i', f, '-vf', "fps=1/4,scale=480:-1,tile=8x11", '-frames:v', '1', f[:-4] + '_sheet.jpg'], check=True)
     assert int(v['nb_read_packets']) == film.TOTAL, (v['nb_read_packets'], film.TOTAL)
