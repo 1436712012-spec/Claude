@@ -3,11 +3,11 @@
 
   master.py <pieces dir> <cuts.txt> <layers.bin> <finish binary> <out.mp4> [key=value ...]
 
-  audio=mix.wav   crf=17  or  kbps=1700 (two passes)   preset=slow   grain=1   bits=8   jobs=4   cuts=1,3   work=<dir>   x264=<extra params>   gop=48   abr=256   size=1280x536
+  audio=mix.wav   crf=17  or  kbps=1700 (two passes)   preset=slow   grain=1   bits=8   jobs=4   cuts=1,3   work=<dir>   x264=<extra params>   gop=48   abr=256   size=1280x536   frame=1080x1920 (the shape of the pieces, when it is not 1920x804)
 Stretches are finished one by one in the work directory and are not made twice."""
 import os, sys, subprocess, threading, queue, time, hashlib
 pieces, cutfile, layers, finish, out = sys.argv[1:6]; pieces = os.path.abspath(pieces); opt = dict(a.split('=', 1) for a in sys.argv[6:]); O = lambda k, d: type(d)(opt.get(k, d))
-W, H, FPS = 1920, 804, 24
+(W, H), FPS = map(int, opt.get('frame', '1920x804').split('x')), 24
 only = [int(x) for x in opt['cuts'].split(',')] if 'cuts' in opt else None
 # ---- the pieces, in order, without a hole
 cuts = [(int(f[0]), f[1], int(f[2]), int(f[3])) for f in (l.split() for l in open(cutfile)) if len(f) >= 4 and not f[0].startswith('#')]

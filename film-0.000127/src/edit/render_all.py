@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Render every cut of the film in small resumable pieces.
 
-  render_all.py <film binary> <cuts.txt> <out dir> [workers] [width] [cut,cut,...]
+  render_all.py <film binary> <cuts.txt> <out dir> [workers] [size] [cut,cut,...]      size: 1920 is the wide film, 1080x1920 the upright one
 
 A finished piece is never rendered twice: stop and start as often as you like.
 Pieces are named <cut>_<shot>_<first>_<count>.mkv ; the piece being written ends in .part.mkv
@@ -9,7 +9,7 @@ Pieces are named <cut>_<shot>_<first>_<count>.mkv ; the piece being written ends
 import os, sys, subprocess, threading, time, queue
 film, cuts, out = sys.argv[1:4]
 workers = int(sys.argv[4]) if len(sys.argv) > 4 else 4
-W = int(sys.argv[5]) if len(sys.argv) > 5 else 1920
+W = sys.argv[5] if len(sys.argv) > 5 else '1920'
 only = [int(x) for x in sys.argv[6].split(',')] if len(sys.argv) > 6 else None
 os.makedirs(out, exist_ok=True)
 SLOW = {'typing', 'napkin', 'beans', 'burrow', 'balls', 'rain', 'pivot', 'butterfly', 'box'}
@@ -34,7 +34,7 @@ def work():
         except queue.Empty: return
         fn = f'{out}/{k:02d}_{shot}_{a:04d}_{m:03d}.mkv'; t = time.time(); skip = os.path.exists(fn)
         if not skip:
-            r = subprocess.run([film, cuts, str(k), str(a), str(m), str(W), fn], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            r = subprocess.run([film, cuts, str(k), str(a), str(m), W, fn], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             if r.returncode or not os.path.exists(fn): print(f'FAILED {fn}\n{r.stdout.decode(errors="replace")[-800:]}', flush=True); continue
         with lock:
             done[0] += m; fresh[0] += 0 if skip else m

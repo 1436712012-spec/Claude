@@ -1,11 +1,12 @@
 """Red-braised pork belly, path-traced.
-usage: python pork.py <mode> <out.fimg> [scale] [samples]
+usage: python pork.py <mode> <out.fimg> [scale] [samples] [tall]
 modes: plate  - the round dish seen from straight above (its rim is the film's circle)
        back   - macro view: the dish out of focus, without the piece being lifted
        piece  - macro view: the lifted piece and the chopsticks only, RGBA premultiplied
        piece2 - the same with the lamps moved, so that the film can let the highlights travel
 Output: linear half-float FIMG (3 or 4 channels)."""
 import bpy, sys, math, random, struct, numpy as np, mathutils
+TALL = 'tall' in sys.argv; sys.argv = [a for a in sys.argv if a != 'tall']  # tall: the upright film. A meal photographed from above, the way a phone does it: rice, dish, chopsticks
 mode, out = sys.argv[1], sys.argv[2]; alt = mode == 'piece2'; mode = 'piece' if alt else mode; scale = float(sys.argv[3]) if len(sys.argv) > 3 else 1; spp = int(sys.argv[4]) if len(sys.argv) > 4 else 200
 bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene; R = random.Random(12)
 
@@ -109,6 +110,9 @@ def pile(skip=False):
             if z is None: break
         if z is None: continue
         ring((x, y, z), tilt, q.uniform(.13, .20), q.uniform(.055, .10), i)
+if TALL and mode == 'plate':
+    m, nt, b = mat('clay'); b.inputs['Base Color'].default_value = (.36, .43, .44, 1); b.inputs['Roughness'].default_value = .14; b.inputs['Coat Weight'].default_value = .6; b.inputs['Coat Roughness'].default_value = .05; CLAY = m  # celadon grey
+    m, nt, b = mat('rice'); b.inputs['Base Color'].default_value = (.86, .83, .75, 1); b.inputs['Roughness'].default_value = .30; b.inputs['Subsurface Weight'].default_value = .6; b.inputs['Subsurface Radius'].default_value = (.5, .42, .30); b.inputs['Subsurface Scale'].default_value = .10; b.inputs['Coat Weight'].default_value = .35; b.inputs['Coat Roughness'].default_value = .12; RICE = m
 # ---------------------------------------------------------------- table
 m, nt, b = mat('table'); L = nt.links; tc = node(nt, 'ShaderNodeTexCoord'); mp = node(nt, 'ShaderNodeMapping'); mp.inputs['Scale'].default_value = (.10, 1.3, 1); L.new(tc.outputs['Object'], mp.inputs[0]); nz = node(nt, 'ShaderNodeTexNoise', i_Scale=1.5, i_Detail=8.0, i_Roughness=.62, i_Distortion=.9); L.new(mp.outputs[0], nz.inputs['Vector']); cr = node(nt, 'ShaderNodeValToRGB'); e = cr.color_ramp.elements; e[0].position = .30; e[0].color = (.016, .0075, .0045, 1); e[1].position = .72; e[1].color = (.080, .038, .020, 1); L.new(nz.outputs['Fac'], cr.inputs[0]); L.new(cr.outputs[0], b.inputs['Base Color']); b.inputs['Roughness'].default_value = .34
 if mode != 'piece': add('table', [(-40, -40, -.54), (40, -40, -.54), (40, 40, -.54), (-40, 40, -.54)], [(0, 1, 2, 3)], m)
@@ -120,15 +124,38 @@ def stick(a, b_, r0=.085, r1=.20):
     for j in range(k):
         for i in range(n): F.append((j * n + i, j * n + (i + 1) % n, (j + 1) * n + (i + 1) % n, (j + 1) * n + i))
     V.append((0, 0, -.02)); F += [(len(V) - 1, (i + 1) % n, i) for i in range(n)]; o = add('stick', V, F, STICK); o.rotation_mode = 'QUATERNION'; o.rotation_quaternion = d.to_track_quat('Z', 'Y'); o.location = a; return o
+def bowl(c, r):
+    """a bowl of rice, for the upright film: 5 200 grains lying on a dome"""
+    lathe('bowl', [(r * a, z) for a, z in ((.001, 1.05), (.90, 1.10), (.935, 1.55), (.965, 1.72), (.99, 1.76), (1.0, 1.70), (.985, 1.50), (.93, .95), (.80, .35), (.60, -.05), (.44, -.30), (.42, -.54))], CLAY, 200, c)
+    q = random.Random(9); V, F = [], []; n, k = 10, 6
+    for _ in range(5200):
+        a = q.uniform(0, math.tau); rr = r * .925 * math.sqrt(q.random()); x, y = rr * math.cos(a), rr * math.sin(a); z = 1.12 + .98 * (1 - (rr / r) ** 2) ** .8 + .16 * (float(vn(np.array([x * 1.6 + 9, y * 1.6 + 9, 1.]))) - .5) + q.uniform(-.10, .05); ln_, w_ = q.uniform(.150, .190), q.uniform(.052, .064); e = mathutils.Euler((q.gauss(0, .55), q.gauss(0, .55), q.uniform(0, math.tau))).to_matrix(); b0 = len(V)
+        for j in range(k + 1):
+            t = math.pi * j / k
+            for i in range(n): p = e @ mathutils.Vector((ln_ * math.cos(t), w_ * math.sin(t) * math.cos(i / n * math.tau), w_ * .82 * math.sin(t) * math.sin(i / n * math.tau))); V.append((x + p.x, y + p.y, z + p.z))
+        F += [(b0 + j * n + i, b0 + j * n + (i + 1) % n, b0 + (j + 1) * n + (i + 1) % n, b0 + (j + 1) * n + i) for j in range(k) for i in range(n)]
+    add('rice', V, F, RICE, c)
+def rest(c):
+    """a small porcelain pillow for the chopsticks"""
+    V, F = [], []; n, k = 24, 24
+    for j in range(k + 1):
+        for i in range(n + 1): u, v = i / n * 2 - 1, j / k * 2 - 1; V.append((u * .42, v * 1.05, .42 * (1 - abs(u) ** 4) ** .5 * (1 - abs(v) ** 6) ** .5 * (.80 + .20 * v * v)))
+    for j in range(k):
+        for i in range(n): a = j * (n + 1) + i; F.append((a, a + 1, a + n + 2, a + n + 1))
+    return add('rest', V, F, CLAY, c, (0, 0, math.radians(-6)))
 def area(name, loc, tgt, size, power, col, sy=None):
     l = bpy.data.lights.new(name, 'AREA'); l.size = size; l.energy = power; l.color = col
     if sy: l.shape = 'RECTANGLE'; l.size_y = sy
     o = bpy.data.objects.new(name, l); sc.collection.objects.link(o); o.location = loc; o.rotation_euler = (mathutils.Vector(tgt) - mathutils.Vector(loc)).to_track_quat('-Z', 'Y').to_euler(); return o
 cam = bpy.data.cameras.new('c'); cam.sensor_fit = 'VERTICAL'; cam.sensor_height = 24; co = bpy.data.objects.new('c', cam); sc.collection.objects.link(co); sc.camera = co; cam.dof.use_dof = True
-W_, H_ = 2560, 1072
+W_, H_ = (1296, 2304) if TALL else (2560, 1072)
 w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; bg = w.node_tree.nodes['Background']
 if mode == 'plate':
-    dish(); pile(); stick((3.6, -4.2, .62), (12.5, 2.4, .1)); stick((3.9, -4.75, .62), (12.8, 1.7, .1)); co.location = (0, 0, 24); cam.lens = 12 * 24 / 6.4; cam.dof.focus_distance = 23; cam.dof.aperture_fstop = 1.2; bg.inputs[0].default_value = (.5, .62, .9, 1); bg.inputs[1].default_value = .10
+    dish(); pile()
+    if TALL:
+        bowl((2.75, 8.75, 0), 3.0); stick((-3.9, -7.05, .10), (8.2, -7.95, .30)); stick((-4.1, -7.75, .10), (8.0, -8.95, .30)); rest((3.75, -8.0, -.40))
+    else: stick((3.6, -4.2, .62), (12.5, 2.4, .1)); stick((3.9, -4.75, .62), (12.8, 1.7, .1))
+    co.location = (0, 0, 24); cam.lens = 12 * 24 / (10.1 if TALL else 6.4); cam.dof.focus_distance = 23; cam.dof.aperture_fstop = 1.2; bg.inputs[0].default_value = (.5, .62, .9, 1); bg.inputs[1].default_value = .10
     area('key', (-9, 9, 9), (0, 0, .5), 3.2, 1500, (1, .80, .56), 5); area('rim', (8, 10, 5), (0, 0, .5), 2.5, 420, (1, .62, .32)); area('fill', (4, -12, 12), (0, 0, 0), 9, 200, (.55, .72, 1))
 else:
     PC = (0.0, -.35, 3.35)
@@ -139,7 +166,7 @@ else:
         for i, (x, y, z, r) in enumerate(((-.33, -.40, 4.155, .19), (.18, -.10, 4.18, .165), (.10, -.72, 4.14, .15))): ring((x, y, z), (R.uniform(-.25, .25), R.uniform(-.25, .25), i), r, .085, 80 + i)
         # a drop of glaze gathering at the lowest corner
         pr = [(.001, -.330), (.045, -.322), (.080, -.292), (.098, -.245), (.100, -.200), (.086, -.140), (.062, -.080), (.048, -.020), (.056, .040), (.110, .110), (.18, .15)]; o = lathe('drop', pr, DROP, 48, (-.02, -1.18, 2.60))
-    co.location = (-1.6, -11.2, 5.3); tgt = mathutils.Vector((.15, -.35, 3.12)); co.rotation_euler = (tgt - co.location).to_track_quat('-Z', 'Y').to_euler(); cam.lens = 12 * 7.6; cam.dof.focus_distance = (mathutils.Vector((-.2, -1.0, 3.4)) - co.location).length; cam.dof.aperture_fstop = .11; bg.inputs[0].default_value = (.35, .45, .75, 1); bg.inputs[1].default_value = .05
+    co.location = (-1.6, -11.2, 5.3); tgt = mathutils.Vector((.15, -.35, 3.12)); co.rotation_euler = (tgt - co.location).to_track_quat('-Z', 'Y').to_euler(); cam.lens = 12 * (4.75 if TALL else 7.6); cam.dof.focus_distance = (mathutils.Vector((-.2, -1.0, 3.4)) - co.location).length; cam.dof.aperture_fstop = .11; bg.inputs[0].default_value = (.35, .45, .75, 1); bg.inputs[1].default_value = .05
     area('key', (-4.2, 6.8, 9.8) if alt else (-7, 4.5, 9.5), (0, -.3, 3), 2.2, 1150, (1, .78, .52), 4); area('back', (6.6, 6.6, 7.4) if alt else (4.5, 8.5, 6.5), (0, 0, 3), 2.0, 900, (1, .58, .27)); area('soft', (-3, -12, 9), (0, 0, 2.6), 5, 230, (1, .88, .74)); area('cool', (9, -4, 5), (0, 0, 3), 3, 130, (.50, .68, 1))
 sc.render.film_transparent = mode == 'piece'; sc.render.resolution_x = W_; sc.render.resolution_y = H_; sc.render.resolution_percentage = int(100 * scale); sc.render.engine = 'CYCLES'; cy = sc.cycles; cy.device = 'CPU'; cy.samples = spp; cy.use_adaptive_sampling = True; cy.adaptive_threshold = .012; cy.use_denoising = True; cy.denoiser = 'OPENIMAGEDENOISE'; cy.max_bounces = 10; cy.transmission_bounces = 8; cy.caustics_reflective = False; cy.caustics_refractive = False; cy.sample_clamp_indirect = 5
 sc.view_settings.view_transform = 'Raw'; im = sc.render.image_settings; im.file_format = 'OPEN_EXR'; im.color_depth = '32'; im.color_mode = 'RGBA' if mode == 'piece' else 'RGB'; exr = out + '.exr'; sc.render.filepath = exr; bpy.ops.render.render(write_still=True)

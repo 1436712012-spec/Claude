@@ -1,8 +1,8 @@
 """Top-down plate: a winter afternoon desk in 1961, a white mug of black coffee, a fan-fold print-out, a pencil.
 Scale: 1 unit = the unit used by s_storm.h (coffee radius 2.30). Camera looks straight down from h=4.64, focal 1.6 half-heights.
-Output: linear half-float FIMG, 3072x1286. usage: python coffee_plate.py <out.fimg> [scale] [samples]"""
+Output: linear half-float FIMG, 3072x1286. usage: python coffee_plate.py <out.fimg> [scale] [samples] [tall]"""
 import bpy, sys, math, random, struct, numpy as np
-out = sys.argv[1]; scale = float(sys.argv[2]) if len(sys.argv) > 2 else 1; spp = int(sys.argv[3]) if len(sys.argv) > 3 else 256
+TALL = 'tall' in sys.argv; sys.argv = [a for a in sys.argv if a != 'tall']; out = sys.argv[1]; scale = float(sys.argv[2]) if len(sys.argv) > 2 else 1; spp = int(sys.argv[3]) if len(sys.argv) > 3 else 256
 random.seed(1961); C = bpy.context; bpy.ops.wm.read_factory_settings(use_empty=True); sc = C.scene
 def mat(name): m = bpy.data.materials.new(name); m.use_nodes = True; nt = m.node_tree; return m, nt, nt.nodes['Principled BSDF']
 def node(nt, t, **k):
@@ -102,7 +102,9 @@ ar = bpy.data.lights.new('sky', 'AREA'); ar.shape = 'RECTANGLE'; ar.size = 9; ar
 w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; w.node_tree.nodes['Background'].inputs[0].default_value = (.35, .47, .72, 1); w.node_tree.nodes['Background'].inputs[1].default_value = .06
 # ---- camera: straight down, focal length 1.6 half-heights
 cam = bpy.data.cameras.new('c'); cam.sensor_fit = 'VERTICAL'; cam.sensor_height = 24; cam.lens = 1.6 * 12; co = bpy.data.objects.new('c', cam); sc.collection.objects.link(co); co.location = (0, 0, 4.64); sc.camera = co; cam.dof.use_dof = True; cam.dof.focus_distance = 4.5; cam.dof.aperture_fstop = .55
-W, H = 3072, 1286; sc.render.resolution_x = W; sc.render.resolution_y = H; sc.render.resolution_percentage = int(100 * scale); sc.render.engine = 'CYCLES'; cy = sc.cycles; cy.device = 'CPU'; cy.samples = spp; cy.use_adaptive_sampling = True; cy.adaptive_threshold = .012; cy.use_denoising = True; cy.denoiser = 'OPENIMAGEDENOISE'; cy.max_bounces = 8; cy.caustics_reflective = False; cy.caustics_refractive = False; cy.sample_clamp_indirect = 6
+W, H = 3072, 1286
+if TALL: co.location = (0, 0, 9.6); co.rotation_euler = (0, 0, math.pi / 2); cam.dof.focus_distance = 9.46; W, H = 1620, 2880  # the upright film: the desk turned a quarter, the window at the top, the whole mug across the width
+sc.render.resolution_x = W; sc.render.resolution_y = H; sc.render.resolution_percentage = int(100 * scale); sc.render.engine = 'CYCLES'; cy = sc.cycles; cy.device = 'CPU'; cy.samples = spp; cy.use_adaptive_sampling = True; cy.adaptive_threshold = .012; cy.use_denoising = True; cy.denoiser = 'OPENIMAGEDENOISE'; cy.max_bounces = 8; cy.caustics_reflective = False; cy.caustics_refractive = False; cy.sample_clamp_indirect = 6
 sc.view_settings.view_transform = 'Raw'; sc.render.image_settings.file_format = 'OPEN_EXR'; sc.render.image_settings.color_depth = '32'; sc.render.image_settings.exr_codec = 'ZIP'; exr = out + '.exr'; sc.render.filepath = exr; bpy.ops.render.render(write_still=True)
 im = bpy.data.images.load(exr); w_, h_ = im.size; a = np.empty(w_ * h_ * 4, np.float32); im.pixels.foreach_get(a); a = a.reshape(h_, w_, 4)[::-1, :, :3]
 open(out, 'wb').write(b'FIMG' + struct.pack('<4i', w_, h_, 3, 3) + np.clip(a, 0, 60000).astype('<f2').tobytes()); print('saved', out, w_, h_, a.mean(), a.max())

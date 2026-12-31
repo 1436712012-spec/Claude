@@ -3,7 +3,7 @@
 Reads every frame small and reports: length, black stretches, frozen pictures, jumps that are not cuts (a bad seam between two rendered pieces),
 and for a film with sound: length, peak, silences."""
 import sys, os, subprocess, re, numpy as np
-src, cutf = sys.argv[1:3]; W, H = 240, 100; cuts = [(int(f[0]), f[1], int(f[2]), int(f[3])) for f in (l.split() for l in open(cutf)) if len(f) > 3 and not f[0].startswith('#')]
+src, cutf = sys.argv[1:3]; one = src if not os.path.isdir(src) else f'{src}/{next(f for f in sorted(os.listdir(src)) if re.match(chr(92) + "d+_.*[0-9][.]mkv$", f))}'; w, h = map(int, subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', one], stdout=subprocess.PIPE, check=True).stdout.decode().split(',')[:2]); W, H = (240, 100) if w > h else (108, 192); cuts = [(int(f[0]), f[1], int(f[2]), int(f[3])) for f in (l.split() for l in open(cutf)) if len(f) > 3 and not f[0].startswith('#')]
 def frames(args): 
     p = subprocess.run(['ffmpeg', '-v', 'error', '-threads', '2', *args, '-vf', f'scale={W}:{H}:flags=area', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], stdout=subprocess.PIPE, check=True); return np.frombuffer(p.stdout, np.uint8).reshape(-1, H, W).astype(np.float32)
 seams = set()

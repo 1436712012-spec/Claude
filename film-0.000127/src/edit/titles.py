@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Everything written on the picture, drawn once and handed to finish.cpp as layers.
-usage: titles.py <timeline.json> <fonts dir> <layers.bin> [texts.json] [srt prefix]"""
-import json, sys, datetime as dt, numpy as np
+usage: titles.py <timeline.json> <fonts dir> <layers.bin> [texts.json] [srt prefix] [1080x1920]     an upright size gives the upright layout"""
+import json, sys, re, datetime as dt, numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
-T = json.load(open(sys.argv[1])); FD = sys.argv[2]; OUT = sys.argv[3]; W, H = 1920, 804; SS = 4
+W, H = 1920, 804
+for q in [q for q in sys.argv if re.fullmatch(r'\d+x\d+', q)]: W, H = map(int, q.split('x')); sys.argv.remove(q)
+V = H > W; T = json.load(open(sys.argv[1])); FD = sys.argv[2]; OUT = sys.argv[3]; SS = 4
 EV = {}; [EV.setdefault(n, []).append(t) for t, n, *_ in T['events']]; E = lambda n, i=0: EV[n][i]; START = {}
 for c in T['cuts']: START.setdefault(c['shot'], c['start'] / 24.)
 VO = json.load(open(sys.argv[1].rsplit('/', 2)[0] + '/vo/vo.json')); C0 = lambda k, i: T['vo'][k] + VO[k]['clauses'][i]['t0']
@@ -26,10 +28,10 @@ def glyphs(text, style, size, wght, track):
     return o, x - track * size
 class Layers:
     def __init__(s): s.L = []
-    def draw(s, items, x, base, t0, t1, fi, fo, rgb=(.94, .92, .87), a=1., settle=1., tau=1., shadow=.62, blur=7., glow=0.):
+    def draw(s, items, x, base, t0, t1, fi, fo, rgb=(.94, .92, .87), a=1., settle=1., tau=1., shadow=.62, blur=7., glow=0., halo=3):
         """items: [(char, font, dx)] on a baseline"""
         x0 = min(x + i[2] for i in items); x1 = max(x + i[2] + i[1].getlength(i[0]) / SS for i in items); asc = max(i[1].size for i in items) / SS; p = int(blur * 3) + 4; X, Y = int(np.floor(x0)) - p, int(base - asc * 1.05) - p; w, h = int(np.ceil(x1 - x0)) + 2 * p + 2, int(asc * 1.45) + 2 * p
-        im = Image.new('L', (w * SS, h * SS)); d = ImageDraw.Draw(im); [d.text(((x + dx - X) * SS, (base - Y) * SS), ch, fill=255, font=f, anchor='ls') for ch, f, dx in items]; al = im.reduce(SS); sh = np.asarray(al.filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.GaussianBlur(blur)), float) * 1.9 + np.asarray(al.filter(ImageFilter.GaussianBlur(1.6)), float) * .7
+        im = Image.new('L', (w * SS, h * SS)); d = ImageDraw.Draw(im); [d.text(((x + dx - X) * SS, (base - Y) * SS), ch, fill=255, font=f, anchor='ls') for ch, f, dx in items]; al = im.reduce(SS); sh = np.asarray(al.filter(ImageFilter.MaxFilter(halo)).filter(ImageFilter.GaussianBlur(blur)), float) * 1.9 + np.asarray(al.filter(ImageFilter.GaussianBlur(1.6)), float) * .7
         s.L.append((np.array([t0, t1, fi, fo, *rgb, a, settle, tau, shadow, 0], '<f4'), np.array([X, Y, w, h], '<i4'), np.asarray(al, np.uint8), np.clip(sh, 0, 255).astype(np.uint8)))
     def dim(s, x, y, rx, ry, t0, t1, a):
         """a soft shade behind a block of small type"""
@@ -50,14 +52,31 @@ class Layers:
 A = Layers(); texts = dict(cards=[], captions=[], digits=[])
 # ---- subtitles
 fix = {'输成了 0.506': '输成了 0.506'}
-for s, a, b in T['cards']: A.text(s, W / 2, H - 44, a, b, 35, 'serif', 560, .045, 'c'); texts['cards'].append([s, a, b])
+def folded(s, most=14):
+    """one line, or two that are as even as the punctuation allows, the shorter one on top; the mark at the fold goes"""
+    if len(s) <= most: return [s]
+    k = min((i + 1 for i, ch in enumerate(s[:-1]) if ch in '，。、'), key=lambda i: (max(i - 1, len(s) - i), i)); return [s[:k - 1], s[k:]]
+SPOKEN = {'过去，读懂它', '现在，做好它', '未来，抬头看'}                                              # the upright title writes these three into the picture itself
+for s, a, b in T['cards']:
+    texts['cards'].append([s, a, b])
+    if not V: A.text(s, W / 2, H - 44, a, b, 35, 'serif', 560, .045, 'c')
+    elif s not in SPOKEN:
+        q = folded(s)
+        for i, l in enumerate(q): A.text(l, W / 2, 1494 - 80 * (len(q) - 1 - i), a, b, 56, 'serif', 620, .05, 'c', blur=11., shadow=.80, halo=7)
 # ---- the number in the corner is typed by the chapters themselves
-g, w = glyphs('0.000127', 'type', 25, None, .10); x = W - 70 - w; end = E('montage') - .1
-for (ch, t), it in zip(T['digits'], g): assert ch == it[0]; A.draw([it], x, 70, t, end, .02, 1.6, a=.95, settle=.46, tau=.9, blur=5., shadow=.5); texts['digits'].append([ch, t, end])
+g, w = glyphs('0.000127', 'type', 46 if V else 25, None, .10); x = W - 70 - w; end = E('montage') - .1; TOP = 236
+for i, ((ch, t), it) in enumerate(zip(T['digits'], g)):
+    assert ch == it[0]; texts['digits'].append([ch, t, end])
+    if not V: A.draw([it], x, 70, t, end, .02, 1.6, a=.95, settle=.46, tau=.9, blur=5., shadow=.5); continue
+    last = i == 7; t1 = end if last else T['digits'][i + 1][1]; x = W / 2 - (it[2] + it[1].getlength(ch) / SS) / 2; fo = 1.6 if last else 0   # the carriage moves: what stands there so far is always in the middle
+    A.draw([it], x, TOP, t, t1, .02, fo, a=.95, settle=.52, tau=.9, blur=9., shadow=.72, halo=5); i and A.draw(g[:i], x, TOP, t, t1, 0, fo, a=.95 * .52, settle=1., tau=1., blur=9., shadow=.72, halo=5)
 # ---- evidence, top left
-CX, CY = 70, 70
-def cap(text, a, b, **k): A.typed(text, CX, CY, a, b, **k); texts['captions'].append([text, round(a, 3), round(b, 3), 0])
-def cap2(text, a, b, **k): A.typed(text, CX, CY + 32, a, b, **k); texts['captions'].append([text, round(a, 3), round(b, 3), 1])
+CX, CY = 70, 70; CS, ROW = 27, 42
+def stack(text, a, b, row=0, cps=26., **k):
+    """upright: the parts of a caption one below the other, in the middle, under the number"""
+    for l in re.split(r' {3,}', text): _, w = glyphs(l, 'mono', CS, 500, .05); A.typed(l, W / 2 - w / 2, TOP + 56 + ROW * row, a, b, CS, cps, track=.05, **dict(dict(blur=8., shadow=.78, halo=5), **k)); a += len(l) / cps; row += 1
+def cap(text, a, b, **k): stack(text, a, b, **k) if V else A.typed(text, CX, CY, a, b, **k); texts['captions'].append([text, round(a, 3), round(b, 3), 0])
+def cap2(text, a, b, **k): stack(text, a, b, 2, **k) if V else A.typed(text, CX, CY + 32, a, b, **k); texts['captions'].append([text, round(a, 3), round(b, 3), 1])
 cap(T['captions'][0][0], *T['captions'][0][1:3]); cap(T['captions'][1][0], *T['captions'][1][1:3])
 def running(fn, a, b, row=0, **k):
     """a line that changes with every frame"""
@@ -65,7 +84,8 @@ def running(fn, a, b, row=0, **k):
     for f in range(int(np.ceil(a * 24)), int(b * 24) + 1):
         s = fn(f / 24.) if f <= int(b * 24) - 1 else None
         if s != last:
-            if last is not None: A.text(last, CX, CY + 32 * row, t0, f / 24., 21, 'mono', 500, .04, fi=0, fo=0, a=.72, blur=5.)
+            if last is not None and V: [A.text(l, W / 2, TOP + 56 + ROW * i, t0, f / 24., CS, 'mono', 500, .05, 'c', fi=0, fo=0, a=.72, blur=8., shadow=.78, halo=5) for i, l in enumerate(re.split(r' {2,}', last))]
+            elif last is not None: A.text(last, CX, CY + 32 * row, t0, f / 24., 21, 'mono', 500, .04, fi=0, fo=0, a=.72, blur=5.)
             last = s; t0 = f / 24.
 sm = lambda u: u * u * (3 - 2 * u)
 oc = START['ocean']; od = START['fish'] - oc
@@ -76,18 +96,31 @@ _, _, (_, wa, wb, w0, w1) = T['captions']; D0, D1 = dt.datetime(2022, 11, 8, 14,
 running(lambda t: (D0 + (D1 - D0) * float(np.clip((t - w0) / (w1 - w0), 0, 1))).strftime('%Y-%m-%d  %H:%M'), wa, wb); texts['captions'].append(['2022-11-08 → 2022-12-18', wa, wb, 0])
 cap2('16 / 10,000,000', E('hits') + .1, wb); cap('15 / 16', C0('h1', 2) + .1, E('window') - .2)
 cap('4.9 秒    70 kg · 1 m', E('b_five') + .35, E('b_fast') - .1); cap('53.5 秒    1 个电子 · 465 亿光年', E('b_split') + .25, E('b_near') + 3.2)
-cap('2022-12-18  17:44 UTC    35°N 105°E', E('up') + 1.6, T['last'][0] - .25)
+cap('2022-12-18  17:44 UTC    35°N 105°E', E('up') + (2.9 if V else 1.6), T['last'][0] - .25)
 # ---- the last line: written one character at a time; the word that stays longest is "you"
-a, b = T['last']; line = '下一个音，是你的。'; g, w = glyphs(line, 'serif', 46, 420, .30); x = W / 2 - w / 2; k = 0
+a, b = T['last']; line = '下一个音，是你的。'; g, w = glyphs(line, 'serif', 46, 420, .30); x = W / 2 - w / 2; k = 0; y = 640
+if V:                                                                                            # it hangs from the star, one character below the other
+    f = font('serif', 64, 430)
+    for i, ch in enumerate(line):
+        if ch in '，。': y += 46; continue
+        t = a + i * .20 + (.35 if i > 4 else 0); you = ch == '你'; A.draw([(ch, f, 0.)], W / 2 - f.getlength(ch) / SS / 2, y, t, b + (.55 if you else -.25), .55, .9 if you else .8, rgb=(.97, .95, .90), blur=14., shadow=.5); y += 100
+    g = []
 for i, it in enumerate(g):
     t = a + i * .20 + (.35 if i > 4 else 0); you = it[0] == '你'; A.draw([it], x, H * .53, t, b + (.55 if you else -.25), .55, .9 if you else .8, rgb=(.97, .95, .90), blur=9., shadow=.45)
 texts['last'] = [line, a, b]
 # ---- credits: five lines on the five notes 5 6 1 2 7
 notes = [384.05, 385.89, 386.81, 387.73, 388.88]; R = [('风与海', 'ERA5 · ECMWF / Copernicus Climate Change Service'), ('云与地球', 'NOAA GOES-16 · GridSat-B1 · NASA Blue Marble / Black Marble'), ('星与台球', 'HYG Database · M. V. Berry, 1978'), ('琴与声', 'Versilian Studios VSCO 2 CE · Upright Piano KW · Kokoro'), ('主演', '你')]; texts['credits'] = []
-A.dim(W / 2 + 40, H * .47, 640, 250, 384.0, T['credits'][1] - .3, .50)
-for i, ((r, n), t) in enumerate(zip(R, notes)):
+if V:
+    A.dim(W / 2, 960, 560, 520, 384.0, T['credits'][1] - .3, .55); y = 612
+    for i, ((r, n), t) in enumerate(zip(R, notes)):
+        z = T['credits'][1] - (.55 if i < 4 else 0); u = i == 4; texts['credits'].append([r, n, t, z]); y += 40 if u else 0; A.text(r, W / 2, y, t, z, 26, 'serif', 400, .30, 'c', fi=.35, fo=1.1, a=.62, blur=8., shadow=.45); y += 52 if not u else 82
+        for l in {0: ['ERA5 · ECMWF', 'Copernicus Climate Change Service'], 1: ['NOAA GOES-16 · GridSat-B1', 'NASA Blue Marble / Black Marble'], 3: ['Versilian Studios VSCO 2 CE', 'Upright Piano KW · Kokoro']}.get(i, [n]): A.text(l, W / 2, y, t + .06, z, 70 if u else 32, 'serif', 600 if u else 480, .03, 'c', fi=.35, fo=1.1, a=.94, blur=9., shadow=.45); y += 44
+        y += 34
+    for i, l in enumerate(['没有摄影机，没有演员。', '每一帧、每一个音，都由代码计算。']): A.text(l, W / 2, 1506 + 44 * i, 384.6, T['credits'][1] - .55, 27, 'serif', 400, .10, 'c', fi=.8, fo=1.1, a=.60, blur=8., shadow=.45)
+else: A.dim(W / 2 + 40, H * .47, 640, 250, 384.0, T['credits'][1] - .3, .50)
+for i, ((r, n), t) in enumerate(zip([] if V else R, notes)):
     y = H * .355 + i * 46 + (26 if i == 4 else 0); z = T['credits'][1] - (.55 if i < 4 else 0); A.text(r, W / 2 - 300, y, t, z, 21, 'serif', 400, .12, 'r', fi=.35, fo=1.1, a=.62, blur=6., shadow=.4); A.text(n, W / 2 - 262, y, t + .06, z, 23 if i < 4 else 27, 'serif', 480 if i < 4 else 600, .03, 'l', fi=.35, fo=1.1, a=.92, blur=6., shadow=.4); texts['credits'].append([r, n, t, z])
-A.text('没有摄影机，没有演员。每一帧、每一个音，都由代码计算。', W / 2, H * .80, 384.6, T['credits'][1] - .55, 19, 'serif', 400, .10, 'c', fi=.8, fo=1.1, a=.55, blur=6., shadow=.4)
+if not V: A.text('没有摄影机，没有演员。每一帧、每一个音，都由代码计算。', W / 2, H * .80, 384.6, T['credits'][1] - .55, 19, 'serif', 400, .10, 'c', fi=.8, fo=1.1, a=.55, blur=6., shadow=.4)
 GR = dict(petrov=.038, burrow=.042, glint=.045, rain=.034, typing=.034, napkin=.034); grain = np.zeros(T['frames'], '<f4')
 for c in T['cuts']: grain[c['start']:c['start'] + c['n']] = GR.get(c['shot'], .030)
 A.save(OUT, grain); print(len(A.L), 'layers')
