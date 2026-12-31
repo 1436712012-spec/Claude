@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Cut a film into short MP4 files that a page can stream (Media Source Extensions).
 
-  segment.py <film.mp4> <out dir> <prefix> [seconds per file]
+  segment.py <film.mp4> <out dir> <prefix> [seconds per file | table.json of another tier, to be cut at the same moments]
 Every file begins with the same header, so each is a complete MP4 and can be opened by itself. Prints the table the page needs."""
 import sys, os, struct, subprocess, json, re
-src, out, pre = sys.argv[1:4]; want = float(sys.argv[4]) if len(sys.argv) > 4 else 6.; os.makedirs(out, exist_ok=True); frag = f'{out}/{pre}.frag'
+src, out, pre = sys.argv[1:4]; arg = sys.argv[4] if len(sys.argv) > 4 else '6'; like = [x[0] for x in json.load(open(arg))['segments']] if arg.endswith('.json') else None; want = 6. if like else float(arg); os.makedirs(out, exist_ok=True); frag = f'{out}/{pre}.frag'
 # negative composition offsets: the first picture is shown at exactly 0, not two frames late
 subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', src, '-map', '0:v', '-map', '0:a?', '-c', 'copy', '-movflags', '+frag_keyframe+empty_moov+default_base_moof+negative_cts_offsets', '-f', 'mp4', frag], check=True)
 d = open(frag, 'rb').read(); os.remove(frag)
@@ -36,10 +36,11 @@ for k, (t, a, i, e) in enumerate(top):
 total = float(subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=duration', '-of', 'csv=p=0', src], capture_output=True, text=True).stdout.split()[0])
 groups = []
 for t0, b in fr:
-    if not groups or t0 - groups[-1][0] >= want - 1e-3: groups.append((t0, []))
+    if (any(abs(t0 - x) < .01 for x in like) if like else not groups or t0 - groups[-1][0] >= want - 1e-3): groups.append((t0, []))
     groups[-1][1].extend(b)
 for f in os.listdir(out):
     if re.fullmatch(re.escape(pre) + r'\d+\.mp4', f): os.remove(f'{out}/{f}')
+assert not like or len(groups) == len(like), f'{len(groups)} of the {len(like)} cuts begin with a key frame'
 tab = []
 for k, (t0, b) in enumerate(groups):
     x = head + b''.join(b); open(f'{out}/{pre}{k:02d}.mp4', 'wb').write(x); tab.append([round(t0, 4), len(x)])
