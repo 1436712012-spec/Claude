@@ -18,6 +18,11 @@ function grade(s, { sat = 1, con = 1, bri = 0, gam = 1, tint = [1, 1, 1], lift =
   for (let i = 0; i < p.length; i += 4) { if (!p[i + 3]) continue; const r = L[0][p[i]], g = L[1][p[i + 1]], b = L[2][p[i + 2]], y = .3 * r + .59 * g + .11 * b; p[i] = y + (r - y) * sat; p[i + 1] = y + (g - y) * sat; p[i + 2] = y + (b - y) * sat; }
   s.ctx.putImageData(d, 0, 0); return s;
 }
+/** the scan shows the edge of the canvas as a dark line; cover it with the paint next to it */
+function trim(s, b = 16) {
+  if (s.trimmed) return s; const q = G.surface(s.w, s.h, s.k), c = s.ctx, n = Math.round(b * s.k), h = s.cv.height, w = s.cv.width; q.ctx.drawImage(s.cv, 0, 0, s.w, s.h); c.save();
+  c.setTransform(-1, 0, 0, 1, 2 * n, 0); c.drawImage(q.cv, n, 0, n, h, n, 0, n, h); c.setTransform(-1, 0, 0, 1, 2 * (w - n), 0); c.drawImage(q.cv, w - 2 * n, 0, n, h, w - 2 * n, 0, n, h); c.restore(); s.trimmed = true; return s;
+}
 /** repeat a layer sideways, every other copy mirrored so the seams meet */
 function strip(ctx, s, x, y, a = 1) { const i0 = Math.floor(-x / s.w), i1 = Math.floor((W * 1.2 - x) / s.w); for (let i = i0; i <= i1; i++) { ctx.save(); ctx.globalAlpha *= a; if (i & 1) { ctx.translate(x + (i + 1) * s.w, y); ctx.scale(-1, 1); } else ctx.translate(x + i * s.w, y); ctx.drawImage(s.cv, 0, 0, s.w + .6, s.h); ctx.restore(); } }
 /** one layer on its own; ax, ay anchor, r radians */
@@ -84,4 +89,4 @@ function skin(s, r = 9, amt = 1.1) { const d = s.ctx.getImageData(0, 0, s.cv.wid
 // ---------- small lives ----------
 function butterfly(ctx, x, y, s, t, col = '#3f8fe0', seed = 0) { const f = Math.abs(Math.sin(t * 13 + seed * 5)); ctx.save(); ctx.translate(x, y); ctx.rotate(-.3 + .2 * Math.sin(t * 2 + seed)); for (const [m, k] of [[-1, .8], [1, 1]]) { ctx.save(); ctx.scale(m * (.25 + .75 * f) * k, 1); const w = G.poly(G.spline([[0, 0], [s * .5, -s * .8], [s * 1.1, -s * .7], [s * .9, -s * .1], [s * .75, s * .5], [s * .25, s * .55]], true, 6)); ctx.fillStyle = col; ctx.fill(w); ctx.strokeStyle = 'rgba(10,14,40,.85)'; ctx.lineWidth = s * .13; ctx.stroke(w); ctx.fillStyle = 'rgba(200,240,255,.75)'; ctx.beginPath(); ctx.arc(s * .55, -s * .36, s * .14, 0, 7); ctx.fill(); ctx.restore(); } ctx.fillStyle = '#1a1420'; ctx.beginPath(); ctx.ellipse(0, 0, s * .09, s * .42, 0, 0, 7); ctx.fill(); ctx.restore(); }
 
-module.exports = { W, H, DIR, pic, grade, strip, put, sway, cast, shadow, moon, repaint, strokes, flowsky, bend, oil, ground, skin, butterfly };
+module.exports = { W, H, DIR, pic, grade, trim, strip, put, sway, cast, shadow, moon, repaint, strokes, flowsky, bend, oil, ground, skin, butterfly };

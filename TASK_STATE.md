@@ -25,7 +25,9 @@
 - [x] 油画渲染器 `film/native/gallery.c`，两条原创街景
 - [x] 32 秒小样：画面 `film/src/gallery/`，配乐 `film/audio/gallery.py`
 - [x] 画作与照片来源：`film/docs/画作与照片来源.md`（CC BY 照片公开时必须署名）
+- [x] 全片方案（20 幕，每幕一个笑点）：`film/docs/入画方案.md`
 - [ ] 主人定三件事：时代取舍；1930 年后是否以中国街头为主；画风选哪条路线
+- [ ] 方案确定后的第一步：把 20 幕各画一张关键帧，拼成「画廊墙」给主人逐幅挑
 - [ ] 按定下的方案重写分镜（`film/docs/分镜.md` 是旧版）
 - [ ] 其余时代逐幕制作
 - [ ] 全片配乐、成片渲染、逐段检查、片尾来源字幕
@@ -43,4 +45,5 @@
 - `ctx.filter = blur()` 不能包住成千上万次小绘制，先画完再模糊一次。
 - `G.text` / `G.measure` 的字体名要带前缀，如 `FKuaiLe`，否则会落到像素字体。
 - 新画面里用 `look/pen.js` 的 `rib` 画线；`gfx.stroke` 有最小线宽。
+- 画布比镜头要走的路短时，`K.strip` 会露出镜像接缝。先接长画布（见 `jungle.js` 的 `graft`、`wheat.js` 的 `field`），再用 `K.trim` 抹掉扫描件的黑边。
 - `src/eras/`、`src/scenes/`、`src/look/` 是被否掉的旧画风，只留笑点参考。
