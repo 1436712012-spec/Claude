@@ -12,7 +12,7 @@ export class Stream {
   async open() {
     const MS = self.ManagedMediaSource || self.MediaSource, table = n => fetch(this.base + n + '.json').then(r => { if (!r.ok) throw Error(n + ' ' + r.status); return r.json(); });
     try {
-      if (!MS) throw Error('no media source');
+      if (!MS) throw Error('no media source'); if (this.up && navigator.connection && navigator.connection.saveData) throw Error('data saver');
       const all = await Promise.all(this.names.map(table)); this.tiers = Object.fromEntries(this.names.map((n, i) => [n, all[i]])); for (const t of all) t.rate = t.segments.reduce((s, x) => s + x[1], 0) * 8 / t.duration;
       this.cuts = this.tiers.m.segments; this.type = c => `video/mp4; codecs="${c}, mp4a.40.2"`; const first = this.up ? 'v' : this.names[0]; for (const t of all) if (!MS.isTypeSupported(this.type(t.codec))) throw Error('codec');
       this.duration = this.tiers.m.duration; const ms = this.ms = new MS(); this.video.disableRemotePlayback = true; const url = URL.createObjectURL(ms); this.video.src = url;
@@ -35,7 +35,10 @@ export class Stream {
   end(i) { const s = this.cuts; return i + 1 < s.length ? s[i + 1][0] : this.duration; }
   index(t) { const s = this.cuts; let i = 0; while (i + 1 < s.length && s[i + 1][0] <= t + .01) i++; return i; }
   has(i) { if (this.shape[i] !== this.up) return false; const b = this.sb.buffered, a = this.start(i) + .15, z = this.end(i) - .15; for (let k = 0; k < b.length; k++) if (b.start(k) <= a && b.end(k) >= z) return true; return false; }
-  next() { const t = this.video.currentTime, n = this.cuts.length; for (let i = this.index(t); i < n && this.start(i) < t + this.ahead; i++) if (!this.here(i)) return i; return -1; }
+  late(i, t) {                                                // turned near the end of a piece: the new framing would only arrive when this piece is over, so begin with the next one
+    const v = this.speed; return this.both && this.shape[i] !== undefined && this.shape[i] !== this.up && !this.video.paused && v > 0 && this.tiers[this.pick(i)].segments[i][1] * 8 / v + .7 > this.end(i) - t;
+  }
+  next() { const t = this.video.currentTime, n = this.cuts.length; let i = this.index(t); if (this.late(i, t)) i++; for (; i < n && this.start(i) < t + this.ahead; i++) if (!this.here(i)) return i; return -1; }
   here(i) { return this.kept.has(i) || this.has(i); }
   get all() { const b = this.video.buffered; return b.length > 0 && b.end(b.length - 1) > (this.duration || this.video.duration) - .3; }
   get running() { const b = this.video.buffered, t = this.video.currentTime; for (let k = 0; k < b.length; k++) if (b.start(k) <= t + .1 && b.end(k) > t + .5) return true; return false; }

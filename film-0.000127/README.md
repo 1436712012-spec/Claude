@@ -40,7 +40,7 @@
 | `src/audio` | 配乐、音效、旁白与混音 |
 | `src/wind` `src/sim` | 风场追踪与台球模拟 |
 | `src/edit` | 时间线、可续跑的渲染队列、字幕与颗粒、逐帧质检、母版与各档压制、网页分段 |
-| `web` | 互动放映页，播放需要先用 `src/edit/encode.sh` 与 `segment.py` 生成 `web/film/`，再用 `page.py` 装成大屏版或手机版 |
+| `web` | 互动放映页；影片分段用 `src/edit/encode.sh` 与 `segment.py` 生成，再由 `page.py` 装成大屏版或手机版 |
 
 重建步骤见 [`TASK_STATE.md`](TASK_STATE.md)。
 

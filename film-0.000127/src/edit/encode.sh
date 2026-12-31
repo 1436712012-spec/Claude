@@ -5,10 +5,11 @@
 #   s       one small file for browsers that cannot stream. h + m + s + the page have to stay under 256 MiB together
 #   r   the file kept in the repository                             master  words, grain, 1920x804, the file to show
 #   ut  720x1280 with words, intermediate      ur  the upright file kept in the repository      um  the upright master, 1080x1920
-#   uz  864x1536 without words or grain, intermediate      v  the page's upright tier (a key frame every second: a turned phone waits for one)      sv  the small upright file for browsers that cannot stream
+#   uz  864x1536 without words or grain, intermediate      sv  the small upright file for browsers that cannot stream
+#   v, mp   the two framings of the page's phone edition; a key frame every second, because a turned phone waits for the next one
 # FILM_WORK is the work folder: cuts/ (rendered pieces), edit/cuts_v1.txt, audio/mix.wav, out/layers.bin, out/blank.bin, bin/finish;
 # for the upright film cuts_v/ and out/layers_v.bin. Results go to fin/.
-# Then, for each tier: segment.py fin/h.mp4 web/film h src/edit/pieces.json      and page.py puts an edition together
+# Then, for each tier: segment.py fin/h.mp4 <film dir> h src/edit/pieces.json (phones: fin/v.mp4 as v, fin/mp.mp4 as m), and page.py puts an edition together
 S=${FILM_WORK:?set FILM_WORK to the work folder}; F=$(cd "$(dirname "$0")" && pwd); cd "$S"; mkdir -p fin
 C=$S/edit/cuts_v1.txt; A=$S/audio/mix.wav; L=$S/out/layers.bin; B=$S/out/blank.bin; V=$S/out/layers_v.bin; N="nice -n 5"; log() { echo "$(date +%H:%M:%S) $*" >> fin/log.txt; }
 AQ="aq-mode=3:aq-strength=0.8:deblock=-1,-1:psy-rd=1.0,0.15:qcomp=0.65:bframes=5:ref=4"; CL="aq-mode=3:aq-strength=0.9:psy-rd=0.9,0.08:qcomp=0.65:bframes=6:ref=4"
@@ -24,6 +25,7 @@ case $1 in
  mz) [ -f fin/mz.mp4 ] || $N python3 $F/master.py $S/cuts $C $B bin/finish fin/mz.mp4 crf=9 grain=0 preset=veryfast size=1280x536 work=fin/w_mz jobs=${2:-4} && log mz $(stat -c %s fin/mz.mp4);;
  mt) [ -f fin/mt.mp4 ] || $N python3 $F/master.py $S/cuts $C $L bin/finish fin/mt.mp4 crf=9 grain=0 preset=veryfast size=1280x536 work=fin/w_mt jobs=${2:-4} && log mt $(stat -c %s fin/mt.mp4);;
  m) [ -f fin/m_v.mp4 ] || two fin/mz.mp4 1400 3600 fin/m_v.mp4 slow "$(times)"; ffmpeg -v error -y -i fin/m_v.mp4 -i fin/web_a.m4a -map 0:v -map 1:a -c copy -video_track_timescale 24000 -movflags +faststart fin/m.mp4 && log m $(stat -c %s fin/m.mp4);;
+ mp) [ -f fin/mp_v.mp4 ] || GOP=24 two fin/mz.mp4 1500 4500 fin/mp_v.mp4 slow "$(times)"; ffmpeg -v error -y -i fin/mp_v.mp4 -i fin/web_a.m4a -map 0:v -map 1:a -c copy -video_track_timescale 24000 -movflags +faststart fin/mp.mp4 && log mp $(stat -c %s fin/mp.mp4);;
  s) [ -f fin/s_v.mp4 ] || two fin/mz.mp4 480 1600 fin/s_v.mp4 slow; ffmpeg -v error -y -i fin/s_v.mp4 -i fin/web_s.m4a -map 0:v -map 1:a -c copy -video_track_timescale 24000 -movflags +faststart fin/small.mp4 && log small $(stat -c %s fin/small.mp4);;
  r) [ -f fin/r_v.mp4 ] || two fin/mt.mp4 790 2600 fin/r_v.mp4 slow; ffmpeg -v error -y -i fin/r_v.mp4 -i $A -map 0:v -map 1:a -c:v copy -c:a aac -b:a 160k -video_track_timescale 24000 -movflags +faststart -metadata title=0.000127 fin/repo.mp4 && log repo $(stat -c %s fin/repo.mp4);;
  master) [ -f fin/master.mp4 ] || $N python3 $F/master.py $S/cuts $C $L bin/finish fin/master.mp4 audio=$A crf=24 grain=.7 preset=medium x264="$AQ" abr=320 work=fin/w_ma jobs=${2:-4} && log master $(stat -c %s fin/master.mp4);;
@@ -32,5 +34,5 @@ case $1 in
  uz) [ -f fin/up_z.mp4 ] || $N python3 $F/master.py $S/cuts_v $C $B bin/finish fin/up_z.mp4 frame=1080x1920 crf=9 grain=0 preset=veryfast size=864x1536 work=fin/w_uz jobs=${2:-4} && log uz $(stat -c %s fin/up_z.mp4);;
  v) [ -f fin/up_v.mp4 ] || GOP=24 two fin/up_z.mp4 2100 8000 fin/up_v.mp4 slow "$(times)"; ffmpeg -v error -y -i fin/up_v.mp4 -i fin/web_a.m4a -map 0:v -map 1:a -c copy -video_track_timescale 24000 -movflags +faststart fin/v.mp4 && log v $(stat -c %s fin/v.mp4);;
  sv) [ -f fin/up_s.mp4 ] || two fin/up_z.mp4 480 1600 fin/up_s.mp4 slow "" "" 576x1024; ffmpeg -v error -y -i fin/up_s.mp4 -i fin/web_s.m4a -map 0:v -map 1:a -c copy -video_track_timescale 24000 -movflags +faststart fin/small_v.mp4 && log small_v $(stat -c %s fin/small_v.mp4);;
- um) [ -f fin/up_master.mp4 ] || $N python3 $F/master.py $S/cuts_v $C $V bin/finish fin/up_master.mp4 frame=1080x1920 audio=$A crf=24 grain=.7 preset=medium x264="$AQ" abr=320 work=fin/w_um jobs=${2:-4} && log um $(stat -c %s fin/up_master.mp4);;
+ um) [ -f fin/up_master.mp4 ] || $N python3 $F/master.py $S/cuts_v $C $V bin/finish fin/up_master.mp4 frame=1080x1920 audio=$A crf=25 grain=.7 preset=medium x264="$AQ" abr=320 work=fin/w_um jobs=${2:-4} && log um $(stat -c %s fin/up_master.mp4);;
 esac

@@ -208,8 +208,8 @@ h3 { font-size: clamp(22px, 2.2vw, 29px); font-weight: 600; line-height: 1.35; t
 #cinema.up #credits { top: 53.2cqw; display: block; padding: 0; text-align: center; line-height: 1.375; font-size: max(12.5px, 2.963cqw); }
 #cinema.up #credits dt { text-align: center; font-size: max(10.5px, 2.407cqw); line-height: 2; letter-spacing: .30em; text-indent: .30em; }
 #cinema.up #credits dd { white-space: pre-line; margin: 0 0 1.06em; }
-#cinema.up #credits dt:last-of-type { margin-top: 1.5em; }
-#cinema.up #credits dd:last-of-type { margin-top: .48em; font-size: 6.48cqw; }
+#cinema.up #credits dt:last-of-type { margin-top: 2.88em; }
+#cinema.up #credits dd:last-of-type { margin-top: .03em; font-size: 6.48cqw; line-height: 1; }
 #cinema.up #colophon { top: auto; bottom: 33.1cqw; padding: 0; font-size: max(11.5px, 2.5cqw); line-height: 1.63; white-space: pre-line; }
 @media (max-height: 460px) { #cinema { min-height: 320px; } #desk { gap: 4px; padding-bottom: 6px; } #keys b { width: min(44px, 100% - 6px); } #after p { display: none; } #bill { bottom: 62px; } #down { bottom: 62px; } #bill h1 { font-size: 30px; } #bill { max-width: 33%; } #bill p { line-height: 1.6; } }
 @media (max-height: 350px) { #bill { bottom: 50px; } }
