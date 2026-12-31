@@ -1,0 +1,23 @@
+// node tools/cast.js OUT.jpg — the one who walks: seven sets of clothes, eight moods, one cowlick
+process.env.FILM_SCALE = process.env.FILM_SCALE || '1';
+const fs = require('fs'), U = require('../src/core/util'), G = require('../src/core/gfx'), R = require('../src/core/rig'), K = require('../src/gallery/kit'), S = require('../src/gallery/star'), M = require('../src/gallery/walk'), { WEAR } = require('../src/gallery/wear'), { nana } = require('../src/gallery/bits');
+const W = 2560, H = 1420, GY = 846, s = G.surface(W, H, 1), c = s.ctx, grad = (x0, y0, x1, y1, q) => G.lg(c, x0, y0, x1, y1, q);
+// the air of every picture he crosses, laid in as one wash and then painted
+c.fillStyle = grad(0, 0, W, 0, [[0, '#1f6a68'], [.12, '#3f8577'], [.26, '#d8a440'], [.38, '#edc768'], [.48, '#f0e2c0'], [.56, '#a9c6d6'], [.66, '#7fa7d0'], [.76, '#9dbb63'], [.86, '#c9b35c'], [.94, '#8c55b0'], [1, '#4a2b8c']]); c.fillRect(0, 0, W, H);
+c.fillStyle = grad(0, 0, 0, GY, [[0, 'rgba(20,20,70,.28)'], [.55, 'rgba(255,240,200,.12)'], [1, 'rgba(255,244,214,.62)']]); c.fillRect(0, 0, W, GY);
+c.fillStyle = grad(0, GY - 60, 0, H, [[0, 'rgba(255,238,200,0)'], [.1, 'rgba(250,232,196,.86)'], [.42, 'rgba(252,240,214,.95)'], [1, 'rgba(249,232,200,.97)']]); c.fillRect(0, GY - 60, W, H);
+const r = U.rng(5); for (let i = 0; i < 900; i++) { const y = r() * GY, x = r() * W, l = 60 + r() * 170; c.strokeStyle = r() < .5 ? `rgba(255,255,235,${.05 + .12 * r()})` : `rgba(30,30,80,${.04 + .08 * r()})`; c.lineWidth = 8 + r() * 22; c.lineCap = 'round'; c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + l * .5, y - 20 - 40 * r(), x + l, y + 24 * (r() - .5)); c.stroke(); }
+K.oil(s, { r: [26, 13, 6], t: 7, len: 7, jit: .2, relief: .5, lean: -.12, seed: 3 }); K.moon(c, 2098, 128, 74, { rot: -.62, glow: .9, gc: '255,224,140' });
+
+const LIT = { tint: ['#fffaf0', '#dcd3dd'], rim: ['#fff6cf', 4, -5, .9, .5], halo: .3, haloC: '#2a1c18' };
+function put(x, y, k, w, face, t, act = {}, o = {}) {
+  const Wr = WEAR[w], e = Wr.e == null ? 1 : Wr.e, P = R.solve(t, S.body(e), R.pace(M.V / k, 2, -M.V / k * t, 0), { ...S.GAIT, lift: 34, ...(e < .5 ? { lean: 10, hunch: 6 } : {}), ...(act.g || {}) }, { head: { yaw: 42, pitch: 0, ...(act.head || {}) }, hands: act.hands || {} });
+  const X = o.box || 760; K.cast(c, [x - X / 2, y - X * .8, X, X], q => { q.translate(x, y); q.scale(k, k); S.draw(q, P, S.FACE[face], Wr, { t, gaze: act.gaze || [.5, 0], blink: 1, ...(o.draw || {}) }); if (o.fade) { q.setTransform(q.getTransform()); q.globalCompositeOperation = 'destination-out'; q.fillStyle = G.lg(q, 0, o.fade - 84, 0, o.fade, [[0, 'rgba(0,0,0,0)'], [1, '#000']]); q.fillRect(-400, o.fade - 84, 800, 600); } }, { ...LIT, ...(o.lit || {}), name: 'cast' }); return P;
+}
+const say = (x, y, a, b, sz = 34) => { c.textAlign = 'center'; c.fillStyle = '#2a1a14'; c.font = `${sz}px FSerifBlack`; c.fillText(a, x, y); if (b) { c.fillStyle = '#8a6a50'; c.font = `${Math.round(sz * .66)}px FSansMed`; c.fillText(b, x, y + sz * 1.05); } };
+const hand = (k, p, pose = 'open', a = -30) => ({ [k]: { p, pose, w: 1, a } });
+const ROW = [['ape', 'sly', .62, '约 700 万年前', '呆毛已就位', { hands: hand('R', [82, 44], 'fist', -20), gaze: [.9, .5] }], ['early', 'happy', .12, '约 7 万年前', '兽皮，当季新款', {}], ['reaper', 'love', .87, '1565 年', '草帽，没压住呆毛', {}], ['edo', 'laugh', .37, '1831 年', '头巾，没压住呆毛', { hands: { ...hand('L', [86, -30], 'open', -30), ...hand('R', [-78, -22], 'open', 200) } }], ['steam', 'proud', 1.12, '1889 年', '礼帽，还是没压住', {}], ['y1985', 'wow', .6, '1985 年', '海魂衫配军挎包', { gaze: [.6, -.5], head: { pitch: -8 } }], ['now', 'happy', .1, '今晚', '耳机一戴，谁也不爱', {}]];
+ROW.forEach(([w, f, t, a, b, act], i) => { const x = 196 + i * 348, k = i === 0 ? 1.55 : 1.46; K.shadow(c, x + 8, GY + 6, 150, .4); put(x, GY, k, w, f, t, act, { box: 860, draw: i ? {} : { hold: { R: { under: (q, a) => nana(q, a.ha[0] + 14, a.ha[1] - 22, 34, -.5) } } } }); say(x, GY + 74, a, b); });
+const MOOD = [['ape', 'sly', '偷着乐', [.9, .5]], ['reaper', 'love', '馋了', [.5, .3]], ['edo', 'laugh', '笑翻', [.5, 0]], ['steam', 'wow', '看呆', [.4, -.4]], ['y1985', 'scared', '吓一跳', [.8, .1]], ['y1985', 'hmm', '犯迷糊', [.9, .4]], ['steam', 'proud', '得意', [.5, 0]], ['now', 'tired', '累瘫', [.6, .8]]];
+MOOD.forEach(([w, f, n, gz], i) => { const x = 186 + i * 312, e = WEAR[w].e == null ? 1 : WEAR[w].e; put(x - 20, H + 34 + (e < .5 ? -64 : 0), 1.02, w, f, i * .37, { gaze: gz, g: { arm: 6, sway: 0, bob: 0 } }, { fade: e < .5 ? -74 : -128, lit: { halo: .14, edge: 0 } }); say(x + 10, H - 44, n, '', 30); });
+fs.writeFileSync(process.argv[2], s.cv.toBuffer(process.argv[2].endsWith('.png') ? 'image/png' : 'image/jpeg', 92)); console.log(process.argv[2]);

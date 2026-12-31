@@ -63,7 +63,7 @@ function strokes(seed, o = {}) {
 /** draw B over A as far as p (0..1) says; the result is in A */
 function repaint(A, B, p, seed = 1, o = {}) {
   if (p <= 0) return A; if (p >= 1) { A.ctx.save(); A.ctx.setTransform(1, 0, 0, 1, 0, 0); A.ctx.drawImage(B.cv, 0, 0); A.ctx.restore(); return A; }
-  const { him = NOBODY, ...so } = o, [m1, m2] = strokes(seed, so), w = A.cv.width, h = A.cv.height, a = A.ctx.getImageData(0, 0, w, h), b = B.ctx.getImageData(0, 0, w, h), lag = .2; N.repaint(new Uint8Array(a.data.buffer), new Uint8Array(b.data.buffer), w, h, m1[0], m1[1], m1[2], m2[0], m2[2], MW, MH, p * (1.06 + lag) - .03, lag, .016, him); A.ctx.putImageData(a, 0, 0); return A;
+  const { him = NOBODY, lag = .2, ...so } = o, [m1, m2] = strokes(seed, so), w = A.cv.width, h = A.cv.height, a = A.ctx.getImageData(0, 0, w, h), b = B.ctx.getImageData(0, 0, w, h); N.repaint(new Uint8Array(a.data.buffer), new Uint8Array(b.data.buffer), w, h, m1[0], m1[1], m1[2], m2[0], m2[2], MW, MH, p * (1.06 + lag) - .03, lag, .016, him); A.ctx.putImageData(a, 0, 0); return A;
 }
 const _flow = {};
 /** a painted sky moving along its own strokes, straight onto the page down to y1 */

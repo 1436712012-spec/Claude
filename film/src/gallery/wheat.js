@@ -25,4 +25,4 @@ function draw(c, t, cx) {
   if (choo > .05) for (let i = 5; i >= 0; i--) { const born = (Math.floor(t * 4) - i) / 4, age = t - born, n = Math.round(born * 4); if (born < 14.6 || age > 1.5) continue; K.put(c, cloud(n % 5), h.x + 6 - age * 150, h.y - 402 - age * 88, { ay: .6, k: .12 + .2 * Math.sqrt(age), r: n + age, a: choo * (1 - smooth(.8, 1.5, age)) }); }
   const f2 = fore(1392, 8); K.strip(c, f2, X0 - 140 - cx * 1.12, Y0 + 1392 - 14);
 }
-module.exports = { draw, card: ['1889 年 · 铁路时代', '场景取自 梵高《麦田里的丝柏树》，机车取自同时代版画'], brush: { swirl: 2.2 } };
+module.exports = { draw, card: ['1889 年 · 铁路时代', '场景取自 梵高《麦田里的丝柏树》，机车取自 1859 年版画《特快列车》'], brush: { swirl: 2.2 } };

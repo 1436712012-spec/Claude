@@ -1,5 +1,5 @@
 # Vincent van Gogh, Wheat Field with Cypresses, 1889. The Met 1993.132, public domain. storage.googleapis.com/gcs-public-data--met/436535/0.jpg
-# and the locomotive: Charles Parsons, The Express Train, Currier & Ives, 1870 state. The Met 63.550.107, public domain. .../358903/0.jpg
+# and the locomotive: Charles Parsons, The Express Train, Currier & Ives, 1859 (imprint). The Met, object 358903, public domain. .../358903/0.jpg
 import sys, os, time; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import cut, numpy as np
 from PIL import Image
 from scipy import ndimage as nd

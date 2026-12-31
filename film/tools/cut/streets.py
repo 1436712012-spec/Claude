@@ -1,6 +1,9 @@
 # Two streets of our own time, painted in oils from photographs (both CC BY 2.0, changed here: people taken out, extended, resigned, repainted).
 # lane:  "French Concession, Shanghai, China" by Fabio Achilli, flickr.com/photos/travelourplanet/9740731696
 # night: "Nanjing Donglu" by roevin | Urban Capture, flickr.com/photos/roevin/305323251
+# SRC is the 1024 px copy in Open Images; V holds views for checking and, for the night, the signs:
+#   node tools/cut/signs.js V/signs.png 1.95 && python3 tools/cut/streets.py night SRC.jpg assets/gallery/night V
+#   python3 tools/cut/streets.py lane SRC.jpg assets/gallery/lane V
 import sys, os, time, subprocess; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import cut, numpy as np
 from oil import oil
 from PIL import Image
