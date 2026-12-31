@@ -4,7 +4,7 @@ const pause = ms => new Promise(r => setTimeout(r, ms));
 
 // ---------------------------------------------------------------- the picture
 export class Stream {
-  constructor(video, base) { this.video = video; this.base = base; this.ahead = 9; this.bells = new Set(); this.plain = false; for (const e of ['timeupdate', 'seeking', 'playing']) video.addEventListener(e, () => this.ring()); video.addEventListener('seeking', () => this.jump()); }
+  constructor(video, base) { this.video = video; this.base = base; this.ahead = 9; this.span = 42; this.bells = new Set(); this.kept = new Map(); this.plain = false; for (const e of ['timeupdate', 'seeking', 'playing']) video.addEventListener(e, () => this.ring()); video.addEventListener('seeking', () => this.jump()); }
   ring() { for (const f of this.bells) f(); this.bells.clear(); }
   wait(ms = 400) { return new Promise(r => { const t = setTimeout(r, ms); this.bells.add(() => { clearTimeout(t); r(); }); }); }
   async open() {
@@ -19,33 +19,56 @@ export class Stream {
     } catch (e) { this.fallback(e); }
   }
   fallback(e) {                                               // one small file for browsers without media sources, or if a piece cannot be had
-    if (this.plain) return; this.plain = true; console.info('single file:', String(e && e.message || e)); const v = this.video, t = v.currentTime, going = !v.paused; v.src = this.base + 'small.mp4';
+    if (this.plain) return; this.plain = true; this.kept.clear(); console.info('single file:', String(e && e.message || e)); const v = this.video, t = v.currentTime, going = !v.paused; v.src = this.base + 'small.mp4';
     v.addEventListener('loadedmetadata', () => { if (t > .1) v.currentTime = t; if (going) v.play().catch(() => {}); }, { once: true }); v.load();
   }
   start(i) { return this.tiers.h.segments[i][0]; }
   end(i) { const s = this.tiers.h.segments; return i + 1 < s.length ? s[i + 1][0] : this.duration; }
   index(t) { const s = this.tiers.h.segments; let i = 0; while (i + 1 < s.length && s[i + 1][0] <= t + .01) i++; return i; }
   has(i) { const b = this.sb.buffered, a = this.start(i) + .15, z = this.end(i) - .15; for (let k = 0; k < b.length; k++) if (b.start(k) <= a && b.end(k) >= z) return true; return false; }
-  next() { const t = this.video.currentTime, n = this.tiers.h.segments.length; for (let i = this.index(t); i < n && this.start(i) < t + this.ahead; i++) if (!this.has(i)) return i; return -1; }
-  pick() { const wide = this.video.clientWidth * (devicePixelRatio || 1) > 1400; if (navigator.connection && navigator.connection.saveData) return 'm'; return wide && (!this.rate || this.rate > this.tiers.h.rate * 1.5) ? 'h' : 'm'; }
-  jump() { if (this.job && this.sb && this.job.i !== this.index(this.video.currentTime) && !this.has(this.index(this.video.currentTime))) this.job.stop.abort(); }
-  get ready() { const b = this.video.buffered; return this.plain ? 1 : b.length ? clamp(b.end(b.length - 1) / 6) : this.job ? .9 * clamp(this.job.got / this.job.size) : 0; }
+  next() { const t = this.video.currentTime, n = this.tiers.h.segments.length; for (let i = this.index(t); i < n && this.start(i) < t + this.ahead; i++) if (!this.here(i)) return i; return -1; }
+  here(i) { return this.kept.has(i) || this.has(i); }
+  get all() { const b = this.video.buffered; return b.length > 0 && b.end(b.length - 1) > (this.duration || this.video.duration) - .3; }
+  get running() { const b = this.video.buffered, t = this.video.currentTime; for (let k = 0; k < b.length; k++) if (b.start(k) <= t + .1 && b.end(k) > t + .5) return true; return false; }
+  get speed() { const j = this.job, dt = j ? (performance.now() - j.t0) / 1000 : 0, now = j && j.got > 15e4 && dt > .3 ? j.got * 8 / dt : 0; return this.rate && now ? (this.rate + now) / 2 : this.rate || now; }
+  pick(i) {                                                   // the finer picture, if it can be here before it is needed
+    const c = navigator.connection, h = this.tiers.h, v = this.speed; if (this.video.clientWidth * (devicePixelRatio || 1) <= 1400 || (c && c.saveData)) return 'm'; if (!v) return 'h';
+    return v > h.rate * 1.2 && h.segments[i][1] * 8 / v < (this.video.paused ? 30 : this.running ? (this.start(i) - this.video.currentTime) * .7 : 1.5) ? 'h' : 'm';
+  }
+  jump() { if (!this.tiers) return; const t = this.video.currentTime, i = this.index(t); this.span = t < 1 ? 42 : 8; if (this.job && this.sb && this.job.i !== i && !this.here(i)) this.job.stop.abort(); }
+  get ready() {                                               // how much is here of what the film needs before it can run on without a stop, at the speed measured so far
+    if (this.plain) return 1; const v = this.speed * .9; if (!this.sb || !v) return 0; const t = this.video.currentTime, s = this.tiers.m.segments, j = this.job; let all = 0, got = 0, need = 1;
+    for (let i = this.index(t); i < s.length && this.start(i) < t + Math.min(this.ahead, this.span); i++) { const own = j && j.i === i, size = own ? j.size : s[i][1]; all += size; got += this.here(i) ? size : own ? j.got : 0; need = Math.max(need, all - Math.max(0, this.start(i) - t) * v / 8); }
+    return clamp(got / need);
+  }
   done() { return new Promise((ok, no) => { this.sb.addEventListener('updateend', ok, { once: true }); this.sb.addEventListener('error', () => no(Error('append')), { once: true }); }); }
-  async pump() {
-    let miss = 0;
-    while (!this.plain) {
-      const i = this.next();
-      if (i < 0) { if (this.has(this.tiers.h.segments.length - 1) && this.ms.readyState === 'open' && !this.sb.updating) this.ms.endOfStream(); await this.wait(); continue; }
-      const q = this.pick(), tier = this.tiers[q], stop = new AbortController(), t0 = performance.now(); this.job = { i, stop, got: 0, size: tier.segments[i][1] };
-      let data;
-      try {
-        const r = await fetch(`${this.base}${q}${String(i).padStart(2, '0')}.mp4`, { signal: stop.signal }); if (!r.ok) throw Error('piece ' + i + ' ' + r.status);
-        const reader = r.body.getReader(), parts = []; for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); this.job.got += value.length; if (this.tick) this.tick(); }
-        data = new Uint8Array(this.job.got); let o = 0; for (const p of parts) { data.set(p, o); o += p.length; } const dt = (performance.now() - t0) / 1000; if (data.length > 2e5 && dt > .02) this.rate = this.rate ? this.rate * .6 + .4 * data.length * 8 / dt : data.length * 8 / dt; miss = 0;
-      } catch (e) { this.job = null; if (e.name === 'AbortError') continue; if (++miss > 4) throw e; await pause(500 * miss); continue; }
-      if (this.now !== tier.codec && this.sb.changeType) { this.sb.changeType(this.type(tier.codec)); this.now = tier.codec; }
+  async flush() {
+    for (const i of [...this.kept.keys()].sort((a, b) => a - b)) {
+      const [data, codec] = this.kept.get(i); if (this.now !== codec && this.sb.changeType) { this.sb.changeType(this.type(codec)); this.now = codec; }
       const t = this.video.currentTime, b = this.sb.buffered; if (b.length && b.start(0) < t - 45) { const d = this.done(); this.sb.remove(0, t - 20); await d; }
       for (let k = 0; ; k++) try { const d = this.done(); this.sb.appendBuffer(data); await d; break; } catch (e) { if (e.name !== 'QuotaExceededError' || k > 3) throw e; const d = this.done(); this.sb.remove(0, Math.max(.1, this.video.currentTime - 4)); await d; this.ahead = Math.max(12, this.ahead * .7); }
+      this.kept.delete(i);
+    }
+    if (this.tick) this.tick();
+  }
+  async pump() {                                              // while the picture stands still, pieces are kept back until the rest can arrive in time
+    let miss = 0; const show = () => this.kept.size && (this.running || this.ready >= 1) ? this.flush() : null;
+    while (!this.plain) {
+      await show(); const i = this.next();
+      if (i < 0) { if (this.has(this.tiers.h.segments.length - 1) && this.ms.readyState === 'open' && !this.sb.updating) this.ms.endOfStream(); await this.wait(); continue; }
+      const q = this.pick(i), tier = this.tiers[q], stop = new AbortController(), t0 = performance.now(), job = this.job = { i, stop, t0, got: 0, size: tier.segments[i][1] }; let mark = [t0, 0], lately = 0;
+      try {
+        const r = await fetch(`${this.base}${q}${String(i).padStart(2, '0')}.mp4`, { signal: stop.signal }); if (!r.ok) throw Error('piece ' + i + ' ' + r.status);
+        const reader = r.body.getReader(), parts = [];
+        for (;;) {
+          const { done, value } = await reader.read(); if (done) break; parts.push(value); job.got += value.length; if (this.tick) this.tick(); await show();
+          const now = performance.now(), v = this.speed; if (now - mark[0] > 2500) { lately = (job.got - mark[1]) * 8000 / (now - mark[0]); mark = [now, job.got]; }
+          const left = this.running ? this.start(i) - this.video.currentTime : 0, rest = job.size - job.got;
+          if (q === 'h' && v && rest * 8 / v > left + .5 && rest > this.tiers.m.segments[i][1] && this.pick(i) === 'm') { this.rate = v; stop.abort(); }
+          if (q === 'm' && !left && !this.video.paused && lately && lately < this.tiers.m.rate * .85) { stop.abort(); this.job = null; return this.fallback(Error('slow network')); }
+        }
+        const data = new Uint8Array(job.got); let o = 0; for (const p of parts) { data.set(p, o); o += p.length; } const v = data.length * 8 / Math.max(.02, (performance.now() - t0) / 1000); this.rate = this.rate ? this.rate * .6 + .4 * v : v; miss = 0; this.kept.set(i, [data, tier.codec]);
+      } catch (e) { this.job = null; if (e.name === 'AbortError') continue; if (++miss > 4) throw e; await pause(500 * miss); continue; }
       this.job = null; if (this.tick) this.tick();
     }
   }

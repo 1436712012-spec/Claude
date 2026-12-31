@@ -21,7 +21,7 @@ note.onpress = num => keep.set('0.000127', num);
 const stream = new Stream(video, 'film/');
 
 // ---- states
-function set(s) { state = s; cinema.className = [s, ...['awake', 'waiting', 'shift'].filter(c => cinema.classList.contains(c))].join(' '); const on = s === 'playing' || s === 'starting'; $('play').setAttribute('aria-label', on ? '暂停' : '播放'); $('playicon').setAttribute('d', on ? 'M7 4.5v15M17 4.5v15' : 'M7 4.5v15l12-7.5z'); $('playicon').style.strokeWidth = on ? 4 : ''; }
+function set(s) { state = s; cinema.className = [s, ...['awake', 'waiting', 'stuck', 'shift'].filter(c => cinema.classList.contains(c))].join(' '); const on = s === 'playing' || s === 'starting'; $('play').setAttribute('aria-label', on ? '暂停' : '播放'); $('playicon').setAttribute('d', on ? 'M7 4.5v15M17 4.5v15' : 'M7 4.5v15l12-7.5z'); $('playicon').style.strokeWidth = on ? 4 : ''; }
 function begin(t = 0) {                                         // from the ring, or from a given moment
   note.wake(); if (note.state !== 'closed') note.close(); stream.ahead = 42; if (Math.abs(video.currentTime - t) > .05) video.currentTime = t; set(t ? 'playing' : 'starting'); sky.show(0, t ? 3 : 1.15); awake(); cinema.classList.toggle('waiting', stream.ready < 1 && !t);
   const p = video.play(); if (p) p.catch(e => { if (e.name === 'NotAllowedError') set('idle'), sky.show(1); }); follow();
@@ -36,12 +36,12 @@ function shift() { const low = $('frame').getBoundingClientRect().bottom > cinem
 let running = false; function follow() { if (!running) { running = true; requestAnimationFrame(frame); } }
 function frame() {
   const t = video.currentTime; running = false; if (state === 'starting' && t >= RING && sky.fade === 0) set('playing');
-  if (words) words.at(t); if (grain && (state === 'playing' || state === 'paused')) grain.at(t); if (!drag) place(t); if (t > D * .62) note.load(); if (state === 'playing' || state === 'starting') follow();
+  if (words) words.at(t); if (grain && (state === 'playing' || state === 'paused')) grain.at(t); if (!drag) place(t); if (t > D * .62 && (stream.all || t > D * .9)) note.load(); if (state === 'playing' || state === 'starting') follow();
 }
 function place(t) { const p = 100 * clamp(t / D); $('done').style.width = p.toFixed(3) + '%'; const s = `${clock(t)} / ${clock(D)}`; if ($('time').textContent !== s) { $('time').textContent = s; $('seek').setAttribute('aria-valuenow', Math.round(t)); $('seek').setAttribute('aria-valuetext', clock(t)); const b = video.buffered; let e = 0; for (let i = 0; i < b.length; i++) if (b.start(i) <= t + .5) e = b.end(i); $('buffer').style.width = 100 * clamp(e / D) + '%'; film && film.chapters.forEach((c, i) => $('marks').children[i].classList.toggle('past', t >= c[1] - .01)); } }
 stream.tick = () => { const r = stream.ready; $('load').style.strokeDashoffset = 1 - r; if (r >= 1) cinema.classList.remove('waiting'); };
 for (const e of ['seeked', 'timeupdate']) video.addEventListener(e, () => { if (state !== 'idle') follow(); });
-video.addEventListener('waiting', () => { if (state === 'starting') cinema.classList.add('waiting'); }); video.addEventListener('playing', () => cinema.classList.remove('waiting')); video.addEventListener('ended', finish);
+video.addEventListener('waiting', () => { if (state === 'starting') cinema.classList.add('waiting'); else if (state === 'playing') cinema.classList.add('stuck'); }); video.addEventListener('playing', () => cinema.classList.remove('waiting', 'stuck')); video.addEventListener('ended', finish);
 
 // ---- hands
 $('ring').addEventListener('click', () => begin()); $('play').addEventListener('click', toggle); $('replay').addEventListener('click', () => begin(0)); let touch = false;
