@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.cache/
+render/
+*.mkv
+*.wav
+page/film/

@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>假如丧尸爆发</title>
+<meta name="claude:search" content="一部教人求生的短片和它的放映页，中文。上面看 5 分 41 秒的电影，六道题每题三秒；下面用七个真实场景补考，再查七件事各自该怎么办（每件三步，能存成一张速查卡），在一台画出来的电热水器上练习取水，再填一张贴在冰箱上的家庭应急清单并存成图片。黑色影院开场，结尾是白色冰箱门。也可以叫：丧尸求生指南、应急科普短片、家庭防灾计划。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@900&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<section id="film">
+  <header>
+    <svg class="san" viewBox="0 0 150 84" aria-hidden="true"><path d="M14 4l120 1.4M36 43h82M0 81l149 2"/></svg>
+    <nav class="scroll" aria-label="本页内容"><a href="#film">看片</a><a href="#retest">补考</a><a href="#ways">怎么办</a><a href="#water">取水</a><a href="#home">写清单</a><a href="#sources">出处</a></nav>
+  </header>
+  <div class="head">
+    <h1><span>假如丧尸爆发，</span><span>你能活多久？</span></h1>
+    <p>一部教人求生的短片，5 分 41 秒。六道题，每题三秒：先答，再看怎么活。<a href="#ways">遇到急事，直接查该怎么办</a></p>
+  </div>
+  <div id="screen">
+    <video id="v" playsinline preload="none" poster="img/poster.jpg" aria-label="短片《三》"></video>
+    <button id="go" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15L20 12z"/></svg>关灯，放映</button>
+    <p id="after" hidden>放完了。<a href="#retest">去补考</a></p>
+  </div>
+  <p id="note" role="status"></p>
+  <p id="draft" hidden>现在放的是样片：画面还在一格一格地算，动作会一顿一顿。题目、步骤和声音已经定了。</p>
+  <ol id="reel" aria-label="按章节跳转"></ol>
+</section>
+
+<section id="retest">
+  <div class="head">
+    <h2><span>补考：</span><span>这次没有丧尸</span></h2>
+    <p>换成真事，你还答得出来吗？看清题目再开始，三秒一过就算没答。</p>
+    <div class="opts"><label><input type="checkbox" id="slow">慢慢答，不计时</label><label><input type="checkbox" id="knock" checked>敲门声</label></div>
+  </div>
+  <div id="stage"></div>
+</section>
+
+<section id="ways">
+  <div class="head">
+    <h2><span>遇到事，</span><span>该怎么办？</span></h2>
+    <p>七件事，每件三步。点一件，看怎么做。</p>
+  </div>
+  <div id="look"></div>
+  <div class="acts"><button id="keep" type="button">存一张七件事速查卡</button><span id="kept" role="status">真出事的时候，多半没有网。先存进手机相册。</span></div>
+  <figure id="card" hidden><img alt="七件事速查卡：每件事三步，加一条别做，最后是报警、火警、急救电话"><figcaption>长按或右键图片，也能保存。</figcaption></figure>
+</section>
+
+<section id="water">
+  <div class="head">
+    <h2><span>停水了，</span><span>六十升水就挂在墙上</span></h2>
+    <p>家里的电热水器是一只装满的水箱。四个开关，按对顺序，水才出得来。</p>
+  </div>
+  <div class="bench">
+    <svg id="tank" viewBox="0 0 760 640" role="img" aria-label="一台横挂的电热水器，下面左边是热水龙头，右边是泄水阀和进水阀，旁边是插座，地上放着一只桶"></svg>
+    <div class="side">
+      <p id="step" role="status"></p>
+      <div id="valves"></div>
+      <button id="refill" type="button" class="plain" hidden>重新练一遍</button>
+    </div>
+  </div>
+</section>
+
+<section id="home">
+  <div class="head">
+    <h2>贴在冰箱上的一页</h2>
+    <p>会答题还不算准备好，写下来才算。填完存成图片，发到家里的群里。填的内容只留在你这台设备上。</p>
+  </div>
+  <form id="sheet" autocomplete="off">
+    <svg class="magnet" viewBox="0 0 150 122" aria-hidden="true"><path d="M14 4l120 1.4"/><path d="M36 42h82"/><path d="M0 79l149 2"/><path d="M8 118h134"/></svg>
+    <h3>我家的答案</h3>
+    <div class="row"><b>三秒</b><strong>斜着走</strong><p>人群里别跟着跑，也别逆着挤，双手护在胸前。走散了，就在<input id="f-meet" aria-label="走散后的集合点" placeholder="集合点">碰头。</p></div>
+    <div class="row"><b>三分钟</b><strong>走楼梯</strong><p>停电、着火都不坐电梯。地震先躲到桌下，护住头，停了再走楼梯。离家门最近的楼梯在<input id="f-stairs" aria-label="最近的楼梯位置" placeholder="位置"></p></div>
+    <div class="row"><b>三小时</b><strong>关灯</strong><p>反锁，顶门，遮窗，手机静音。手电、充电宝、哨子放在<input id="f-kit" aria-label="手电、充电宝、哨子放在哪里" placeholder="哪个抽屉"></p></div>
+    <div class="row"><b>三天</b><strong>存水</strong><div>
+      <p class="sum"><span class="num"><button type="button" data-n="people" data-d="-1" aria-label="少一个人">−</button><output id="people">3</output><button type="button" data-n="people" data-d="1" aria-label="多一个人">+</button></span>个人 × <span class="num"><button type="button" data-n="days" data-d="-1" aria-label="少一天">−</button><output id="days">3</output><button type="button" data-n="days" data-d="1" aria-label="多一天">+</button></span>天 × 4 升 <span class="eq">= <em id="litres">36 升</em></span></p>
+      <p id="pails" aria-live="polite"></p>
+      <p>热水器的进水阀在<input id="f-valve" aria-label="热水器进水阀的位置" placeholder="位置"></p></div></div>
+    <div class="row"><b>附加题</b><strong>冲水</strong><p>被咬、被抓：肥皂加流动的水冲 15 分钟，别包扎，马上打疫苗。最近的犬伤门诊是<input id="f-clinic" aria-label="最近的犬伤门诊" placeholder="医院"></p></div>
+    <div class="row"><b>三周</b><strong>别出门</strong><p>停电后，冷藏 4 小时内吃完，冷冻满箱约 48 小时，罐头最后。每天要吃的药，备够<input id="f-pills" class="short" aria-label="常用药备够多少天" placeholder="几天"></p></div>
+    <div class="row"><b>三个月</b><strong>找到人</strong><p>互相联系不上，就都发短信给外地的<input id="f-who" class="short" aria-label="外地联系人" placeholder="名字">，号码<input id="f-tel" inputmode="tel" aria-label="外地联系人的电话" placeholder="电话">。被困时，敲三下，停一分钟，再敲三下。</p></div>
+    <p class="calls"><span>报警 <b>110</b></span><span>火警 <b>119</b></span><span>急救 <b>120</b></span><span>不方便说话，发短信到 <b>12110</b> 加区号后三位</span></p>
+  </form>
+  <div class="acts"><button id="save" type="button">存成图片</button><button id="copy" type="button" class="plain">复制文字</button><button id="wipe" type="button" class="plain">清空</button><span id="done" role="status"></span></div>
+  <figure id="shot" hidden><img alt="填好的家庭清单"><figcaption>长按或右键图片，也能保存。</figcaption></figure>
+</section>
+
+<section id="sources">
+  <div class="head"><h2><span>丧尸是编的，</span><span>方法是真的</span></h2><p>片子和这一页里的每条做法，都能在下面找到出处。</p></div>
+  <ul id="refs"></ul>
+  <p class="credits">短片《三》全片由程序逐帧计算：场景、灯光、配乐和音效都是代码，没有用现成影像。人物来自 MakeHuman（CC0），旁白由 Kokoro 合成。动作数据来自 mocap.cs.cmu.edu，由 NSF EIA-0196217 资助建立。</p>
+</section>
+<script src="player.js"></script>
+<script src="page.js"></script>
+</body>
+</html>
