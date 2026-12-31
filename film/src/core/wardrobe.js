@@ -1,0 +1,54 @@
+'use strict';
+// Sixty million years of clothes. Every garment hangs off the solved skeleton: skirts drape over the leading knee,
+// wide sleeves drag behind the wrist, trousers follow the bones. Garments are sets of drawActor hooks; compose() stacks them.
+const { TAU, DEG, clamp, lerp, smooth, noise1, darken, mix, rgba } = require('./util');
+const G = require('./gfx'), A = require('./actor');
+const { poly, spline, blob, limb, ell, stroke, curve } = G, { mass } = A;
+
+const compose = (...ws) => { const o = {}; for (const w of ws) if (w) for (const k in w) { const f = w[k], g = o[k]; o[k] = typeof f === 'function' && typeof g === 'function' ? (...a) => { g(...a); return f(...a); } : f; } return o; };
+const xAt = (l, y) => { const { hip: h, kn: k, an: a } = l; if (y <= h[1]) return h[0]; if (y <= k[1]) return lerp(h[0], k[0], (y - h[1]) / (k[1] - h[1] || 1)); if (y <= a[1]) return lerp(k[0], a[0], (y - k[1]) / (a[1] - k[1] || 1)); return a[0]; };
+
+// Outline of cloth hanging from the waist over both legs. Returns {pts, F, K} with front and back edges for trim.
+function drape(p, len, { flare = 1.15, up = 26, wind = 0, w = 1, hem = 0 } = {}) {
+  const B = p.B, h = p.hip, y0 = h[1] - up, y1 = Math.min(h[1] + len, -4), n = 7, F = [], K = []; let f = -1e9, b = 1e9;
+  for (let i = 0; i <= n; i++) {
+    const u = i / n, y = lerp(y0, y1, u), xs = [xAt(p.legs.R, y), xAt(p.legs.L, y)], a = lerp(B.wHip * 1.08, B.wThigh * 1.2 * flare, smooth(0, .8, u)) * w, sway = -(p.bobv || 0) * .9 * u * u;
+    f = Math.max(Math.max(...xs) + a, f - 5); b = Math.min(Math.min(...xs) - a, b + 5); F.push([f + sway * .5 - wind * u * 10, y]); K.push([b + sway - wind * u * u * 46, y + wind * u * -10]);
+  }
+  const lo = [F[n][0], F[n][1]], hi = [K[n][0], K[n][1]], mid = []; for (let i = 1; i < 6; i++) { const u = i / 6; mid.push([lerp(lo[0], hi[0], u), lerp(lo[1], hi[1], u) + Math.sin(u * Math.PI) * 9 + hem * Math.sin(u * 14 + p.phi * 3)]); }
+  return { pts: spline([...F, ...mid, ...K.slice().reverse()], true, 5), F, K, hem: [lo, ...mid, hi] };
+}
+const folds = (c, st, D, n = 3, a = .6) => { if (!st.ink) return; c.strokeStyle = rgba(st.ink, a); c.lineWidth = st.fine * .75; c.beginPath(); const m = D.F.length - 1; for (let i = 1; i <= n; i++) { const u = i / (n + 1), q = j => [lerp(D.F[j][0], D.K[j][0], u), D.F[j][1]]; const s = q(m - 3 + (i % 2)), e = q(m); c.moveTo(s[0], s[1]); c.quadraticCurveTo(lerp(s[0], e[0], .3) - 4, lerp(s[1], e[1], .6), e[0], e[1] + 3); } c.stroke(); };
+
+const skirt = (col, len, o = {}) => ({ torso(c, p, st) { const D = drape(p, len, o); mass(c, st, [[poly(D.pts), col]]); c.save(); c.clip(poly(D.pts)); if (o.shade) { c.fillStyle = o.shade; const K = D.K; c.fill(poly(spline([...K.map(([x, y], i) => [x + 14 + i * 3, y]), ...K.slice().reverse().map(([x, y]) => [x - 40, y])], true, 4))); } if (o.deco) o.deco(c, D, p, st); c.restore(); if (o.folds !== 0) folds(c, st, D, o.folds || 3); } });
+const torsoPath = (p, k = 1.1) => poly(A.torsoShape(p, p.B, k, { cap0: .32 }));
+const top = (col, o = {}) => ({
+  torso(c, p, st) { const T = torsoPath(p, o.k || 1.1); mass(c, st, [[T, col]]); if (o.deco) { c.save(); c.clip(T); o.deco(c, p, st); c.restore(); } if (o.over) o.over(c, p, st); },
+  arm(c, p, k, st, sh) { if (o.sleeve === 'none') return; const a = p.arms[k], B = p.B, cc = sh(o.sleeveCol || col);
+    if (o.sleeve === 'wide') { // hanging sleeve: the cloth lags the wrist
+      const n = v => { const l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l]; }, d1 = n([a.el[0] - a.sh[0], a.el[1] - a.sh[1]]), d2 = n([a.ha[0] - a.el[0], a.ha[1] - a.el[1]]), drop = o.drop || 88, lag = -(p.bobv || 0) * 1.5 + (o.wind || 0) * -26, hx = a.ha[0], hy = a.ha[1], fl = d2[1] > .8 ? .45 : 1;
+      const s = blob([[a.sh[0] - B.wSh * 1.1, a.sh[1] - B.wSh * .6], [a.sh[0] + B.wSh * .8, a.sh[1] - B.wSh * .95], [a.el[0] + d1[1] * B.wElb * 1.5, a.el[1] - d1[0] * B.wElb * 1.5], [hx + d2[1] * 14, hy - d2[0] * 14], [hx + d2[0] * 6 - d2[1] * 4 + lag * .3, hy + 24 * fl], [hx - 12 + lag, hy + drop * fl], [lerp(a.el[0], hx, .25) - 12 + lag, lerp(a.el[1], hy, .3) + drop * .82 * fl], [a.el[0] - d1[1] * 20 - 8, a.el[1] + 18], [a.sh[0] - B.wSh * 1.0, a.sh[1] + 26]], 6, .46);
+      mass(c, st, [[s, cc]]); if (o.sleeveDeco) { c.save(); c.clip(s); o.sleeveDeco(c, a, p, k, sh); c.restore(); } if (st.ink) { c.strokeStyle = rgba(st.ink, .55); c.lineWidth = st.fine * .7; c.beginPath(); c.moveTo(a.el[0], a.el[1] + 4); c.quadraticCurveTo(lerp(a.el[0], hx, .4), lerp(a.el[1], hy, .5) + 26, hx - 8 + lag, hy + drop * .66 * fl); c.stroke(); } if (o.cuff) { const q = stroke([[hx + d2[1] * 13, hy - d2[0] * 13], [hx + 2 + lag * .2, hy + 30 * fl], [hx - 10 + lag, hy + drop * .96 * fl]], 6, { prof: () => 1 }); c.fillStyle = sh(o.cuff); c.fill(q); }
+      return;
+    }
+    const u = o.sleeve === 'short' ? 1 : 0, w = o.sw || 1.22, s = u ? limb(a.sh, [lerp(a.sh[0], a.el[0], .5), lerp(a.sh[1], a.el[1], .5)], [lerp(a.sh[0], a.el[0], o.sl || .92), lerp(a.sh[1], a.el[1], o.sl || .92)], [B.wSh * 1.04, B.wSh * 1.16, B.wSh * 1.12], .38, 0, { cap1: .25 }) : limb(a.sh, a.el, [lerp(a.el[0], a.ha[0], .93), lerp(a.el[1], a.ha[1], .93)], [B.wSh * 1.06, B.wSh * 1.14 * w * .9, B.wElb * 1.12 * w, B.wFore * 1.12 * w, B.wWr * 1.3 * w], .3);
+    if (k === 'R') A.armMass(c, st, poly(s), cc, p, a.sh, B.wSh); else mass(c, st, [[poly(s), cc]]);
+    if (o.cuff && !u) { const h = a.ha, e = a.el, q = [lerp(e[0], h[0], .86), lerp(e[1], h[1], .86)], r = [lerp(e[0], h[0], .98), lerp(e[1], h[1], .98)]; mass(c, st, [[poly(G.tube([q, [(q[0] + r[0]) / 2, (q[1] + r[1]) / 2], r], [B.wWr * 1.42 * w, B.wWr * 1.46 * w], { cap0: .2, cap1: .2 })), sh(o.cuff)]], st.lw * .7); }
+    if (o.elbow !== 0 && !u && st.ink) { c.strokeStyle = rgba(st.ink, .5); c.lineWidth = st.fine * .7; c.beginPath(); c.moveTo(a.el[0] - 8, a.el[1] - 5); c.quadraticCurveTo(a.el[0] + 1, a.el[1] + 1, a.el[0] + 10, a.el[1] - 6); c.stroke(); }
+    if (o.sleeveDeco) o.sleeveDeco(c, a, p, k, sh);
+  },
+});
+// Trousers: wide 1 = tights, 1.3 = jeans, 1.6 = baggy; len 1 = to the ankle, .55 = shorts
+const trousers = (col, { wide = 1.22, len = 1, flare = 1, deco, cuff } = {}) => ({ leg(c, p, k, st, sh) { const l = p.legs[k], B = p.B, u = clamp(len), an = len < 1 ? (len > .5 ? [lerp(l.kn[0], l.an[0], (len - .5) * 2), lerp(l.kn[1], l.an[1], (len - .5) * 2)] : [lerp(l.hip[0], l.kn[0], len * 2), lerp(l.hip[1], l.kn[1], len * 2)]) : [l.an[0] + 1, l.an[1] + 6], kn = len <= .5 ? [(l.hip[0] + an[0]) / 2, (l.hip[1] + an[1]) / 2] : l.kn; const s = poly(limb(l.hip, kn, an, [B.wThigh * 1.12 * (len < .6 ? 1.1 : 1), B.wThigh * wide * .92, B.wKnee * wide * 1.06, B.wCalf * wide * lerp(1, flare, .5), B.wAnk * 1.35 * wide * flare], .34, 0, { cap1: .25 })); mass(c, st, [[s, sh(col)]]); if (deco) { c.save(); c.clip(s); deco(c, l, p, k, sh); c.restore(); } if (st.ink && u > .6) { c.strokeStyle = rgba(st.ink, .5); c.lineWidth = st.fine * .7; c.beginPath(); c.moveTo(l.kn[0] - 12, l.kn[1] + 5); c.quadraticCurveTo(l.kn[0], l.kn[1] + 10, l.kn[0] + 12, l.kn[1] + 1); c.moveTo(an[0] - 9, an[1] - 10); c.quadraticCurveTo(an[0], an[1] - 5, an[0] + 9, an[1] - 11); c.stroke(); } if (cuff) mass(c, st, [[poly(G.tube([[lerp(l.kn[0], an[0], .9), lerp(l.kn[1], an[1], .9)], [lerp(l.kn[0], an[0], .95), lerp(l.kn[1], an[1], .95)], an], [B.wAnk * 1.5 * wide * flare, B.wAnk * 1.5 * wide * flare])), sh(cuff)]], st.lw * .7); } });
+// Shoes: boot, sneaker, slipper, geta, sandal. The toe bends as the heel lifts.
+const shoes = (col, { type = 'shoe', sole = '#2a1c14', trim = null, k: K = 1 } = {}) => ({ shoe(c, p, k, st, sh) {
+  const l = p.legs[k], B = p.B, F = B.foot * 1.12 * K, fh = B.fh, a = l.a * DEG, [x, y] = l.an, r = (px, py) => { if (px > .42 * F && l.a > 0 && type !== 'geta') { const dx = px - .42 * F, dy = py - fh, q = -a * .8; px = .42 * F + dx * Math.cos(q) - dy * Math.sin(q); py = fh + dx * Math.sin(q) + dy * Math.cos(q); } return [x + px * Math.cos(a) - py * Math.sin(a), y + px * Math.sin(a) + py * Math.cos(a)]; }, P = pts => blob(pts.map(([u, v]) => r(u * F, v * fh)), 5);
+  if (type === 'geta' || type === 'sandal') { A.foot(c, st, l, B, sh(st.skin), false); const so = poly([[-.34, 1.0], [.86, 1.0], [.86, 1.32], [-.34, 1.32]].map(([u, v]) => r(u * F, v * fh))); const parts = [[so, sh(col)]]; if (type === 'geta') for (const q of [-.12, .48]) parts.push([poly([[q, 1.3], [q + .16, 1.3], [q + .16, 2.0], [q, 2.0]].map(([u, v]) => r(u * F, v * fh * .92))), sh(col)]); mass(c, st, parts, st.lw * .8); c.strokeStyle = sh(trim || sole); c.lineWidth = 4; c.beginPath(); c.moveTo(...r(.6 * F, .75 * fh)); c.quadraticCurveTo(...r(.36 * F, -.1 * fh), ...r(.02 * F, .7 * fh)); c.stroke(); return; }
+  const up = type === 'boot' ? -2.6 : type === 'slipper' ? -.1 : -.7, body = P([[-.2, up], [-.33, .2], [-.31, 1.02], [.1, 1.0], [.46, 1.04], [.84, 1.02], [.95, type === 'curl' ? -.5 : .5], [.7, .08], [.36, -.25], [.17, up]]), so = poly([[-.34, .82], [-.33, 1.2], [.1, 1.2], [.44, 1.2], [.92, 1.2], [.95, .8], [.44, .92], [.1, .9]].map(([u, v]) => r(u * F, v * fh)));
+  mass(c, st, [[so, sh(sole)], [body, sh(col)]], st.lw * .85); if (trim) { c.strokeStyle = sh(trim); c.lineWidth = st.fine; c.beginPath(); for (const q of [.26, .4, .53]) { c.moveTo(...r(q * F, -.12 * fh + (q - .26) * fh * 1.2)); c.lineTo(...r((q + .07) * F, .34 * fh + (q - .26) * fh * .8)); } c.stroke(); }
+} });
+const belt = (col, w = 13, dy = -20, o = {}) => ({ torso(c, p, st) { const h = p.hip, B = p.B, a = p.lean || 0, L = [h[0] - B.wHip * 1.3, h[1] + dy - 2], R = [h[0] + B.wHip * 1.28 + Math.sin(a) * 20, h[1] + dy + 3], s = poly(G.tube([L, [(L[0] + R[0]) / 2, h[1] + dy + 6], R], [w / 2, w / 2, w / 2])); mass(c, st, [[s, col]], st.lw * .75); if (o.knot) { const x = R[0] - B.wHip * .7, y = R[1] + 3, q = (p.bobv || 0) * -1.2; mass(c, st, [[stroke([[x, y], [x + 6 + q, y + 28], [x + 2 + q * 1.8, y + 60]], 6, { prof: t => .8 + .4 * t }), o.knot], [stroke([[x, y], [x + 16 + q, y + 24], [x + 18 + q * 1.8, y + 48]], 6, { prof: t => .8 + .4 * t }), o.knot], [ell(x, y, 8.5, 7), o.knot]], st.lw * .6); } if (o.buckle) mass(c, st, [[poly([[R[0] - 24, R[1] - 9], [R[0] - 7, R[1] - 9], [R[0] - 7, R[1] + 9], [R[0] - 24, R[1] + 9]]), o.buckle]], st.lw * .6); } });
+// Crossed collar of a hanfu or kimono
+const collar = (col, w = 7, o = {}) => ({ torso(c, p, st) { const n = p.neckTop, s = p.spine, B = p.B, m = s[1], q = stroke([[n[0] - B.wNeck * .8, n[1] + 14], [n[0] + B.wNeck * .2, n[1] + 34], [s[2][0] + B.wChest * .52, s[2][1] + 12], [m[0] + B.wBelly * .92, m[1] + 6]], w, { prof: () => 1 }), q2 = stroke([[n[0] + B.wNeck * 1.0, n[1] + 12], [n[0] + B.wNeck * .72, n[1] + 34], [s[2][0] + B.wChest * .3, s[2][1] + 4]], w, { prof: () => 1 }); mass(c, st, [[q2, col]], st.lw * .6); mass(c, st, [[q, col]], st.lw * .6); } });
+
+module.exports = { compose, drape, folds, skirt, top, torsoPath, trousers, shoes, belt, collar, xAt };
