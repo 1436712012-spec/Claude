@@ -10,7 +10,7 @@ get() { [ -s "$2" ] || { mkdir -p "$(dirname "$2")"; curl -fsSL --retry 4 -o "$2
 
 echo "python packages"
 [ -x "$W/venv/bin/python" ] || python3 -m venv "$W/venv"
-"$W/venv/bin/pip" install -q numpy scipy numba pillow moderngl soundfile sherpa-onnx praat-parselmouth
+"$W/venv/bin/pip" install -q numpy scipy numba pillow moderngl fast-simplification soundfile sherpa-onnx praat-parselmouth
 
 echo "bodies: MakeHuman base mesh and shapes, CC0"
 if [ ! -d "$W/mpfb2/src/mpfb/data" ]; then
