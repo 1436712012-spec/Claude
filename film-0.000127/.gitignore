@@ -1,0 +1,6 @@
+*.o
+*.part.mkv
+*.ppm
+__pycache__/
+build/
+web/film/
