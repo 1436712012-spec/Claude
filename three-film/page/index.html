@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>假如丧尸爆发</title>
-<meta name="claude:search" content="一部教人求生的短片和它的放映页，中文。上面看 5 分 41 秒的电影，六道题每题三秒；下面用七个真实场景补考，再查七件事各自该怎么办（每件三步），在一台画出来的电热水器上练习取水，再填一张贴在冰箱上的家庭应急清单并存成图片。黑色影院开场，结尾是白色冰箱门。也可以叫：丧尸求生指南、应急科普短片、家庭防灾计划。">
+<meta name="claude:search" content="一部教人求生的短片和它的放映页，中文。上面看 5 分 41 秒的电影，六道题每题三秒；下面用七个真实场景补考，再查七件事各自该怎么办（每件三步，能存成一张速查卡），在一台画出来的电热水器上练习取水，再填一张贴在冰箱上的家庭应急清单并存成图片。黑色影院开场，结尾是白色冰箱门。也可以叫：丧尸求生指南、应急科普短片、家庭防灾计划。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@900&display=swap">
@@ -46,6 +46,8 @@
     <p>七件事，每件三步。点一件，看怎么做。</p>
   </div>
   <div id="look"></div>
+  <div class="acts"><button id="keep" type="button">存一张七件事速查卡</button><span id="kept" role="status">真出事的时候，多半没有网。先存进手机相册。</span></div>
+  <figure id="card" hidden><img alt="七件事速查卡：每件事三步，加一条别做，最后是报警、火警、急救电话"><figcaption>长按或右键图片，也能保存。</figcaption></figure>
 </section>
 
 <section id="water">

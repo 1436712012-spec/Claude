@@ -43,7 +43,7 @@ const Q = [
   { u: '三小时', t: 102.04, say: '有人拿着刀闯进了楼里。你躲进一间屋，门已经反锁。', ask: '接下来呢？', opt: ['大声呼救', '关灯，手机静音', '贴着门听动静'], yes: 1, key: '关灯',
     sit: '有人拿刀闯进来', at: 93.71, act: '躲好', lead: '跑得掉，先跑。跑不掉，就躲进一间能反锁的屋子：', way: [['先反锁，再顶住', '把柜子推过去，抵在门后'], ['关灯，手机静音', '离开门和窗，别出声'], ['打 110', '不方便说话，就发短信到 12110，末尾加上区号后三位，写清楚地点']], no: '别大声呼救，也别贴着门听。' },
   { u: '三天', t: 128.12, say: '通知说，今晚起停水三天。家里三口人。', ask: '至少存多少水？', opt: ['12 升', '24 升', '36 升'], yes: 2, key: '存 36 升',
-    sit: '要停水了', at: 128.12, act: '先存水', way: [['每人每天，算 4 升', '喝的、做饭的、刷牙的，都在里面'], ['至少存够三天', '3 个人 × 3 天 × 4 升 = 36 升，装满八个 5 升的桶'], ['水已经停了？放热水器里的水', '一台就有六十升，<a href="#water">在下面练一遍</a>']], no: '别只存喝的。天热，或者家里有病人、孕妇，还要再多存。' },
+    sit: '要停水了', at: 128.12, act: '先存水', way: [['每人每天，算 4 升', '喝的、做饭的、刷牙的，都在里面'], ['至少存够三天', '3 个人 × 3 天 × 4 升 = 36 升，装满八个 5 升的桶'], ['水已经停了？放热水器里的水', '一台就有六十升，<a href="#water">在下面练一遍</a>', '断电，关进水阀，开热水龙头，再开泄水阀']], no: '别只存喝的。天热，或者家里有病人、孕妇，还要再多存。' },
   { u: '附加题', t: 163.88, say: '小区里的流浪猫抓了你一下，破了点皮。', ask: '先做什么？', opt: ['贴创可贴', '肥皂水冲洗', '没流血，不管'], yes: 1, key: '冲水',
     sit: '被猫狗咬了、抓了', at: 163.88, way: [['肥皂加流动的水，冲 15 分钟', '看着表，冲满'], ['别包扎', '让伤口敞着'], ['马上去打狂犬疫苗', '狂犬病一旦发病，几乎百分之百致命；冲洗加疫苗，能防住它']], no: '破一点皮也算。没流血，也要冲，也要打针。' },
   { u: '三周', t: 184.21, say: '停电六小时了。冰箱冷藏室里，有昨晚的剩菜。', ask: '还能吃吗？', opt: ['闻着没坏就吃', '热透了再吃', '扔掉'], yes: 2, key: '扔掉',
@@ -174,9 +174,18 @@ const CALLS = '报警 110　火警 119　急救 120　短信报警 12110 加区�
 $('#copy').onclick = async () => { const t = ['我家的答案', ...lines().map(l => `【${l[0]}】${l[1]}：${l[2]}`), CALLS].join('\n'); try { await navigator.clipboard.writeText(t); done('复制好了，去群里粘贴。'); } catch { done('这里不让复制，用「存成图片」。'); } };
 let gone = null;
 $('#wipe').onclick = e => { const b = e.currentTarget; if (gone) { load(gone); gone = null; b.textContent = '清空'; done('都回来了。'); } else { gone = { ...N, ...Object.fromEntries(F.map(f => [f.id, f.value])) }; load({ people: 3, days: 3 }); b.textContent = '撤销'; done('清空了。'); } store(); };
+const serif = '"Noto Serif SC","Songti SC",STSong,serif', sans = '"Noto Sans SC","PingFang SC",sans-serif';
+const faces = all => Promise.race([Promise.all([['900', 'Serif'], ['500', 'Sans'], ['700', 'Sans']].map(([w, f]) => document.fonts.load(`${w} 40px "Noto ${f} SC"`, all))), new Promise(k => setTimeout(k, 4000))]).catch(() => {});
+async function give(b, make, filename, box, tell, thanks) {
+  b.disabled = true; tell('正在画……');
+  try {
+    const f = await make(), i = $('img', box); if (i.src) URL.revokeObjectURL(i.src); i.src = URL.createObjectURL(f); box.hidden = false; const d = await saver; if (!d) { tell('画好了，在下面。长按就能保存。'); return; }
+    await d.save({ filename, data: f }); tell(thanks);
+  } catch (x) { tell(x?.code === 'declined' ? '没有存。图片还在下面。' : '画好了，在下面。长按就能保存。'); } finally { b.disabled = false; }
+}
 async function poster() {
-  const W = 1654, H = 2339, c = document.createElement('canvas'), g = c.getContext('2d'), serif = '"Noto Serif SC","Songti SC",STSong,serif', sans = '"Noto Sans SC","PingFang SC",sans-serif', L = lines(); c.width = W; c.height = H; const all = L.flat().join('') + CALLS + '我家的答案';
-  try { await Promise.race([Promise.all([document.fonts.load(`900 60px "Noto Serif SC"`, all), document.fonts.load(`500 40px "Noto Sans SC"`, all)]), new Promise(k => setTimeout(k, 4000))]); } catch {}
+  const W = 1654, H = 2339, c = document.createElement('canvas'), g = c.getContext('2d'), L = lines(); c.width = W; c.height = H; const all = L.flat().join('') + CALLS + '我家的答案';
+  await faces(all);
   g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.lineCap = 'round'; g.lineWidth = 15; [['M14 4l120 1.4', '#101417'], ['M36 42h82', '#101417'], ['M0 79l149 2', '#101417'], ['M8 118h134', '#e02a1c']].forEach(([d, s]) => { g.save(); g.translate(136, 112); g.scale(1.4, 1.4); g.lineWidth = 9; g.strokeStyle = s; g.stroke(new Path2D(d)); g.restore(); });
   g.fillStyle = '#101417'; g.textBaseline = 'alphabetic'; g.font = `900 112px ${serif}`; g.fillText('我家的答案', 420, 262); let y = 356;
   const wrap = (s, x, w, lh) => { let l = '', n = 0; for (const t of s.match(/[\d.+()\-]+|[a-zA-Z]+|＿+|[^]/gu) || []) { if (g.measureText(l + t).width > w && !/[，。：、」）]/.test(t)) { g.fillText(l, x, y + n++ * lh); l = t.trimStart(); } else l += t; } g.fillText(l, x, y + n * lh); return n + 1; };
@@ -185,14 +194,33 @@ async function poster() {
   g.fillStyle = '#101417'; g.fillRect(130, y, W - 260, 8); g.font = `700 42px ${sans}`; g.fillText(CALLS, 130, y + 84, W - 260); g.font = `400 34px ${sans}`; g.fillStyle = '#465058'; g.fillText('冰箱上贴一张，手机里存一张。每半年看一次：水换新，药没过期，电池有电。', 130, y + 150, W - 260);
   return new Promise(k => c.toBlob(k, 'image/png'));
 }
-$('#save').onclick = async e => {
-  const b = e.currentTarget; b.disabled = true; done('正在画……');
-  try {
-    const f = await poster(), i = $('#shot img'); if (i.src) URL.revokeObjectURL(i.src); i.src = URL.createObjectURL(f); $('#shot').hidden = false; const d = await saver; if (!d) { done('画好了，在下面。长按就能保存。'); return; }
-    await d.save({ filename: '我家的答案.png', data: f }); done('存好了，发到家里的群里吧。');
-  } catch (x) { done(x?.code === 'declined' ? '没有存。图片还在下面。' : '画好了，在下面。长按就能保存。'); } finally { b.disabled = false; }
-};
+$('#save').onclick = e => give(e.currentTarget, poster, '我家的答案.png', $('#shot'), done, '存好了，发到家里的群里吧。');
 const saver = Promise.race([Promise.resolve(self.claude?.use?.('downloads')).catch(() => null), new Promise(k => setTimeout(k, 20000, null))]);
+
+/* ---------------------------------------------------------------- the seven on one long picture, for the day there is no network */
+async function card() {
+  const W = 1080, X = 60, R = W - X, c = document.createElement('canvas'), g = c.getContext('2d'), ops = [], plain = t => t.replace(/<[^>]+>/g, ''); let y = 300;
+  await faces(JSON.stringify(Q) + CALLS + '遇到事，该怎么办？出自短片《三》');
+  const put = (t, x, yy, font, col, align = 'left') => ops.push(() => { g.font = font; g.fillStyle = col; g.textAlign = align; g.fillText(t, x, yy); });
+  const text = (t, x, font, col, lh) => { g.font = font; let l = ''; for (const w of t.match(/[\d.+()\-]+|[a-zA-Z]+|[^]/gu)) { if (l && g.measureText(l + w).width > R - x && !/[，。：、；」）？]/.test(w)) { const m = l.match(/^(.*[，。：；])([^，。：；]*)$/), cut = m && m[1].length > l.length * .4; put(cut ? m[1] : l, x, y, font, col); y += lh; l = ((cut ? m[2] : '') + w).trimStart(); } else l += w; } put(l, x, y, font, col); return g.measureText(l).width; };
+  const F = { sit: `900 58px ${serif}`, step: `700 40px ${sans}`, more: `500 31px ${sans}`, no: `500 34px ${sans}` };
+  for (const q of Q) {
+    const top = y; ops.push(() => { g.fillStyle = '#39434a'; g.fillRect(X, top - 74, R - X, 2); }); y += 14;
+    put(q.sit, X, y, F.sit, '#f4f6f8'); put(q.act || q.key, R, y, F.sit, '#ffb454', 'right'); y += 66;
+    if (q.lead) { text(q.lead, X, F.more, '#aab4ba', 44); y += 58; }
+    q.way.forEach(([a, b, k], i) => {
+      const cy = y - 14; ops.push(() => { g.fillStyle = '#ffb454'; g.beginPath(); g.arc(X + 24, cy, 24, 0, 7); g.fill(); g.font = `700 32px ${sans}`; g.fillStyle = '#12181b'; g.textAlign = 'center'; g.fillText(i + 1, X + 24, cy + 12); });
+      const n = plain(k || b), w = text(a, X + 72, F.step, '#f4f6f8', 54); g.font = F.more; if (X + 72 + w + 24 + g.measureText(n).width <= R) put(n, X + 96 + w, y, F.more, '#aab4ba'); else { y += 46; text(n, X + 72, F.more, '#aab4ba', 42); } y += 64;
+    });
+    const cy = y - 12; ops.push(() => { g.strokeStyle = '#ff5a45'; g.lineWidth = 7; g.lineCap = 'round'; g.stroke(new Path2D(`M${X + 12} ${cy - 12}l24 24M${X + 36} ${cy - 12}l-24 24`)); }); text(q.no, X + 72, F.no, '#f4f6f8', 48); y += 146;
+  }
+  const end = y; c.width = W; c.height = end + 150; g.fillStyle = '#12181b'; g.fillRect(0, 0, W, c.height); g.textBaseline = 'alphabetic';
+  g.strokeStyle = '#f4f6f8'; g.lineWidth = 9; g.lineCap = 'round'; for (const m of ['M14 4l120 1.4', 'M36 42h82', 'M0 79l149 2']) { g.save(); g.translate(X, 104); g.stroke(new Path2D(m)); g.restore(); }
+  g.font = `900 84px ${serif}`; g.fillStyle = '#f4f6f8'; g.fillText('遇到事，该怎么办？', 262, 178); ops.forEach(f => f());
+  g.textAlign = 'left'; g.fillStyle = '#ffb454'; g.fillRect(0, end - 84, W, 234); g.fillStyle = '#12181b'; g.font = `900 62px ${sans}`; g.fillText('报警 110　火警 119　急救 120', X, end + 6, R - X); g.font = `700 36px ${sans}`; g.fillText('不方便说话，发短信到 12110，末尾加上区号后三位', X, end + 74, R - X); g.font = `500 28px ${sans}`; g.fillText('出自短片《三》', X, end + 122);
+  return new Promise(k => c.toBlob(k, 'image/png'));
+}
+$('#keep').onclick = e => give(e.currentTarget, card, '遇到事该怎么办.png', $('#card'), t => { $('#kept').textContent = t; }, '存好了，在手机相册里也放一份。');
 
 /* ---------------------------------------------------------------- where it comes from */
 $('#refs').innerHTML = [

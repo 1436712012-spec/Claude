@@ -135,7 +135,8 @@ input[type=checkbox]{width:20px;height:20px;margin:0;accent-color:var(--ink)}
 .calls{display:flex;flex-wrap:wrap;gap:4px 26px;margin:0;padding-top:16px;border-top:3px solid #101417}.calls b{font-size:19px}
 #home .acts{max-width:900px;margin:0 auto}#home .acts button:not(.plain){background:#101417;color:#fff}
 #done{min-height:1.7em}
-#shot{max-width:900px;margin:26px auto 0}#shot img{display:block;width:min(100%,420px);box-shadow:0 4px 18px rgba(20,30,36,.3)}figcaption{margin-top:10px;color:#465058}
+#ways .acts{margin-top:28px}#kept{color:var(--dim)}#card{margin:26px 0 0}#card figcaption{color:var(--dim)}
+#shot{max-width:900px;margin:26px auto 0}#shot img,#card img{display:block;width:min(100%,420px);box-shadow:0 4px 18px rgba(20,30,36,.3)}figcaption{margin-top:10px;color:#465058}
 @media(max-width:680px){.row{grid-template-columns:4.4em 1fr}.row>:nth-child(3){grid-column:1/-1}#sheet input{margin-left:4px}}
 
 /* where it comes from */
