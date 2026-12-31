@@ -34,10 +34,11 @@
 | 位置 | 内容 |
 |---|---|
 | `src/render` | 渲染器：HDR 粒子、景深光栅、光线追踪、胶片显影，以及全部 31 个镜头（C++，只用标准库，画面交给 ffmpeg 编码） |
+| `src/blender` | 咖啡与红烧肉两个场景的光线追踪（Blender 脚本） |
 | `src/audio` | 配乐、音效、旁白与混音 |
 | `src/wind` `src/sim` | 风场追踪与台球模拟 |
-| `src/edit` | 时间线、可续跑的渲染队列、字幕与颗粒、母版、网页分段 |
-| `web` | 互动放映页，播放需要先用 `src/edit/segment.py` 生成 `web/film/` |
+| `src/edit` | 时间线、可续跑的渲染队列、字幕与颗粒、逐帧质检、母版与各档压制、网页分段 |
+| `web` | 互动放映页，播放需要先用 `src/edit/encode.sh` 与 `segment.py` 生成 `web/film/` |
 
 重建步骤见 [`TASK_STATE.md`](TASK_STATE.md)。
 

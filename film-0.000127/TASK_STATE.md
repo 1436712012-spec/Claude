@@ -11,18 +11,18 @@
 - 片尾八个音的管弦乐应答（`src/audio/answers.py`）
 - 字幕、角标、颗粒层（`src/edit/titles.py`、`finish.cpp`），母版拼接（`master.py`），网页分段（`segment.py`）
 - 互动放映页（`web/`）：星空、分段播放、双语字幕、八个琴键与实时计算的洛伦兹轨迹、留念图、十二条关联的出处
-- 每个镜头逐一看过；渲染完成后重做并替换过：虹膜的卷缩轮、豆子的降噪、洛伦兹双翼的散开、匹配剪辑里的"一朵云"
+- 每个镜头逐一看过；渲染完成后重做并替换过：虹膜的卷缩轮、豆子的降噪、洛伦兹双翼的散开、匹配剪辑里的"一朵云"、猫箱消融的墙壁、台球的近景轨迹
+- 母版（1920×804，约 491 MB）、入库版（1280×536，47 MB）、放映页两档分段与单文件回退：`src/edit/encode.sh`
+- `check.py` 逐帧扫过母版与入库版全长；放映页用真片在桌面、手机竖屏与横屏上走过
 
-## 进行中
-- 台球镜头（第 27 镜）渲染：`src/edit/render_all.py`，每 24 帧存一段，可随时中断续跑
-
-## 待完成
-- 母版（带字幕与颗粒）、入库版、网页用的两档分段
-- 放映页发布与检查
+## 可以继续做的
+- 英文旁白版：英文字幕已定稿；换语音后要用 `timeline.py` 重新对齐提示点，再重渲受影响的镜头
+- 竖屏版（9:16）：渲染程序按任意宽高取景，圆形母题适合重新构图
 
 ## 重建
 1. python 环境：uv venv，numpy scipy pillow numcodecs h5py soundfile onnxruntime opencv-python-headless sherpa-onnx mpmath fonttools brotli；Blender 用 bpy==5.3.1
 2. `src/assets_*.py`、`src/data_prep/sky.py`、`src/blender/*.py` 生成地球、云图、飓风、星表、咖啡与红烧肉素材；`src/wind/*.py` 依赖 ERA5 0.7° 分块数据
 3. `make -C src/render` 编译；`src/edit/timeline.py` 生成剪辑表；`src/edit/render_all.py <程序> <剪辑表> <输出目录>` 渲染
 4. `src/audio/make_vo.py`、`orch.py`、`sound.py`、`mix.py`、`answers.py` 生成声音
-5. `src/edit/titles.py`、`finish.cpp`、`master.py` 合成；`segment.py`、`webdata.py`、`fonts.py` 生成放映页所需文件
+5. `src/edit/titles.py` 生成字幕层，`finish.cpp` 编译为 `bin/finish`；`FILM_WORK=<工作目录> src/edit/encode.sh <步骤>` 压制母版、入库版与放映页各档
+6. `segment.py` 按 `pieces.json` 的时刻切分放映页的影片，`webdata.py`、`fonts.py` 生成其余数据；一个页面版本的总量上限是 256 MiB
