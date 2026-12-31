@@ -106,7 +106,7 @@ class Kino:
         s.lit = T(4); s.flit = c.framebuffer([s.lit]); s.vol = T(4, ww=w // 2, hh=h // 2); s.fvol = c.framebuffer([s.vol])
         s.cmp_ = T(4); s.fcmp = c.framebuffer([s.cmp_], s.zb); s.refl = T(4); s.frefl = c.framebuffer([s.refl])
         s.acc = T(4, 'f4'); s.facc = c.framebuffer([s.acc]); s.sm, s.smf = {}, {}
-        s.noise = c.texture((512, 512), 4, glsl.noise2d().tobytes()); s.noise.build_mipmaps(); s.noise.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR); s.noise.repeat_x = s.noise.repeat_y = True; s.noise.anisotropy = 4.
+        s.noise = c.texture((512, 512), 4, glsl.noise2d().tobytes()); s.noise.build_mipmaps(); s.noise.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR); s.noise.repeat_x = s.noise.repeat_y = True; s.noise.anisotropy = 1.
         s.noise3 = c.texture3d((64, 64, 64), 1, glsl.noise3d().tobytes()); s.noise3.filter = (moderngl.LINEAR, moderngl.LINEAR); s.noise3.repeat_x = s.noise3.repeat_y = s.noise3.repeat_z = True
         from .props import atlas
         im = atlas(); s.decal = c.texture(im.size, 4, im.transpose(1).tobytes()); s.decal.build_mipmaps(); s.decal.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR); s.decal.anisotropy = 8.

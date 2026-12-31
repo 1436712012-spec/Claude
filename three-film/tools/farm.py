@@ -34,8 +34,10 @@ def worker():
         if not j: time.sleep(3); continue
         _, shot, r = os.path.basename(j).split('__'); a, b, K = r.split('_'); t = time.time()
         with open(f'{j}.log', 'w') as lg: rc = subprocess.call(['nice', '-n', '15', sys.executable, '-m', 'kino.shot', 'neg', shot, str(int(a)), str(int(b)), K], cwd=f'{R}/snap/{shot}', stdout=lg, stderr=subprocess.STDOUT, env={**os.environ, 'LP_NUM_THREADS': '1', 'OMP_NUM_THREADS': '1', 'OPENBLAS_NUM_THREADS': '1'})
-        if os.path.exists(f'{j}.run'): os.rename(f'{j}.run', f'{j}.' + ('done' if rc == 0 else 'fail'))
+        crash = rc < 0 and time.time() - t < 30                                             # killed at once: the machine is at fault, not the shot
+        if os.path.exists(f'{j}.run'): os.rename(f'{j}.run', f'{j}.' + ('done' if rc == 0 else 'job' if crash else 'fail'))
         print(f'{shot} {int(a)}-{int(b)} rc={rc} {time.time() - t:.0f}s', flush=True)
+        if crash: print('this worker stops: see', f'{j}.log', flush=True); return
 
 
 def status():

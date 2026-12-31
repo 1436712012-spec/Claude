@@ -177,7 +177,7 @@ VOL_FS = LIGHTS + '''
 in vec2 uv;out vec4 o;
 float hg(float c,float g){return (1.-g*g)/(12.566*pow(1.+g*g-2.*g*c,1.5));}
 void main(){
-  float d=texture(td,uv).r;bool sk=d<=0.;vec3 rd=ray(uv);float ln=length(rd);vec3 r=rd/ln;float D=sk?1e5:d*ln;float M=min(D,fogn.z);const int N=20;float j=rnd(gl_FragCoord.xy,1.);float T=1.;vec3 S=vec3(0);
+  float d=texture(td,uv).r;bool sk=d<=0.;vec3 rd=ray(uv);float ln=length(rd);vec3 r=rd/ln;float D=sk?1e5:d*ln;float M=min(D,fogn.z);const int N=14;float j=rnd(gl_FragCoord.xy,1.);float T=1.;vec3 S=vec3(0);
   for(int i=0;i<N;i++){float a=float(i)/float(N),b=float(i+1)/float(N);a=M*a*sqrt(a);b=M*b*sqrt(b);float t=mix(a,b,j),dt=b-a;vec3 p=eye+r*t;
     float ds=fogd.x*exp(-max(p.y-fogd.w,0.)/fogd.z);if(fogn.x>0.){vec3 q=(p-wind)*fogn.y;float n=texture(nz3,q).r*.65+texture(nz3,q*2.6+wind*.13).r*.35;ds*=max(0.,1.+fogn.x*(n-.5)*4.);}
     vec3 L=fogc.rgb;
