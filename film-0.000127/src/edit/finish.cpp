@@ -1,4 +1,5 @@
 // finish.cpp - last pass over the picture: titles, film grain, dither.
+// The outermost ring of pixels is taken from the next one: there the renderer's lens fringe samples beyond the frame and loses its red.
 // ffmpeg (yuv444p10le) | finish <layers.bin> <first frame> <W> <H> <grain x> <8|10> | ffmpeg (yuv420p / yuv420p10le)
 #include <algorithm>
 #include <cmath>
@@ -17,6 +18,7 @@ int main(int c, char** v) {
   for (;; fr++) {
     if (std::fread(in.data(), 2, in.size(), stdin) != in.size()) break; const uint16_t *y = in.data(), *u = y + N, *w = u + N; float t = fr / 24.f;
     for (size_t i = 0; i < N; i++) { float Y = (y[i] - 64.f) / 876.f, Cb = (u[i] - 512.f) / 896.f, Cr = (w[i] - 512.f) / 896.f; R[i] = c01(Y + 1.5748f * Cr); Gg[i] = c01(Y - .187324f * Cb - .468124f * Cr); B[i] = c01(Y + 1.8556f * Cb); }
+    for (auto* q : {&R, &Gg, &B}) { float* z = q->data(); for (int j = 0; j < H; j++) { z[size_t(j) * W] = z[size_t(j) * W + 1]; z[size_t(j) * W + W - 1] = z[size_t(j) * W + W - 2]; } std::copy(z + W, z + 2 * W, z); std::copy(z + size_t(H - 2) * W, z + size_t(H - 1) * W, z + size_t(H - 1) * W); }
     for (auto& l : L) { if (t < l.t0 || t >= l.t1) continue; float a = l.a * (l.settle + (1 - l.settle) * std::exp(-(t - l.t0) / l.tau)) * (l.fi > 0 ? ss((t - l.t0 + .02f) / l.fi) : 1) * (l.fo > 0 ? ss((l.t1 - t) / l.fo) : 1); if (a <= .002f) continue;
       for (int j = 0; j < l.h; j++) { int yy = l.y + j; if (yy < 0 || yy >= H) continue; for (int i = 0; i < l.w; i++) { int xx = l.x + i; if (xx < 0 || xx >= W) continue; size_t k = size_t(j) * l.w + i; if (!l.al[k] && !l.sh[k]) continue; size_t p = size_t(yy) * W + xx; float s = 1 - l.shadow * a * l.sh[k] / 255.f, q = a * l.al[k] / 255.f; R[p] = R[p] * s * (1 - q) + l.r * q; Gg[p] = Gg[p] * s * (1 - q) + l.g * q; B[p] = B[p] * s * (1 - q) + l.b * q; } } }
     float gr = gs * (fr < int(G.size()) ? G[fr] : .03f); // silver grain: correlated over a cross of five, strongest in the mid-tones
