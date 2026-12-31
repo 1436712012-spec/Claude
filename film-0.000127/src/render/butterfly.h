@@ -31,7 +31,7 @@ struct Butterfly {
           float x = ax.x * a + ay.x * b + r.n() * st * 0.13f, y = ax.y * a + ay.y * b + r.n() * st * 0.13f; if (x < x0 || x > x1 || y < y0 || y > y1 || !inside(O, x, y)) continue;
           Scale s; s.u = x; s.v = y; s.wing = w; s.rnd = uint16_t(r.next() >> 20); s.edge = dist(O, x, y);
           // veins: fan from the discal cell to the margin
-          float vx = x - (w == 0 ? .30f : .22f), vy = y - (w == 0 ? .17f : -.06f), rad = std::hypot(vx, vy), an = std::atan2(vy, vx); float vv = 1;
+          float vx = x - (w == 0 ? .30f : .22f), vy = y - (w == 0 ? .17f : -.06f), rad = hyp(vx, vy), an = std::atan2(vy, vx); float vv = 1;
           static const float VF[9] = {.98f, .80f, .64f, .47f, .29f, .09f, -.14f, -.36f, -.62f}, VH[8] = {.52f, .12f, -.28f, -.62f, -.93f, -1.24f, -1.58f, -1.95f}; int nv = w == 0 ? 9 : 8; const float* VV = w == 0 ? VF : VH;
           for (int k = 0; k < nv; k++) { float d = std::fabs(an - VV[k] - 0.03f * std::sin(rad * 9 + k)) * rad; vv = std::min(vv, d); } if (rad < 0.02f) vv = 0.02f; s.vein = vv;
           float al, d = dist(w == 0 ? bandF : bandH, x, y, &al, false); float wd = w == 0 ? mix(.016f, .066f, sstep(0.f, .95f, al)) : mix(.074f, .060f, al) * (1 - .45f * sstep(.8f, 1.f, al));

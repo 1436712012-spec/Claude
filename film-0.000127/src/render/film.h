@@ -25,6 +25,7 @@ constexpr float PI = 3.14159265358979f, TAU = 6.28318530717959f;
 inline float clamp01(float x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
 inline float clampf(float x, float a, float b) { return x < a ? a : x > b ? b : x; }
 inline float mix(float a, float b, float t) { return a + (b - a) * t; }
+template <class A, class B> inline auto hyp(A x, B y) { return std::sqrt(x * x + y * y); }   // std::hypot guards against overflow with a slow call; nothing here is that large
 inline float sstep(float a, float b, float x) { float t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); }
 inline float smoother(float a, float b, float x) { float t = clamp01((x - a) / (b - a)); return t * t * t * (t * (t * 6 - 15) + 10); }
 inline float linstep(float a, float b, float x) { return clamp01((x - a) / (b - a)); }
@@ -213,7 +214,7 @@ struct Splatter {
     }
   }
   inline void line(float x0, float y0, float x1, float y1, float r, const V3& c, int maxn = 48) { // motion streak
-    float d = std::hypot(x1 - x0, y1 - y0), st = std::max(r, 0.85f) * 0.8f; int n = std::min(maxn, 1 + int(d / st)); if (n <= 1) { dot((x0 + x1) * .5f, (y0 + y1) * .5f, r, c); return; }
+    float d = hyp(x1 - x0, y1 - y0), st = std::max(r, 0.85f) * 0.8f; int n = std::min(maxn, 1 + int(d / st)); if (n <= 1) { dot((x0 + x1) * .5f, (y0 + y1) * .5f, r, c); return; }
     V3 e = c / float(n); float rr = std::max(r, d / n * 0.7f); for (int i = 0; i < n; i++) { float t = (i + 0.5f) / n; dot(mix(x0, x1, t), mix(y0, y1, t), rr, e); }
   }
   void resolve(Frame& out, float gain = 1) { // collapse pyramid into out
