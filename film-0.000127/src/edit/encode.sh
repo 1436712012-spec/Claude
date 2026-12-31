@@ -10,6 +10,8 @@
 # FILM_WORK is the work folder: cuts/ (rendered pieces), edit/cuts_v1.txt, audio/mix.wav, out/layers.bin, out/blank.bin, bin/finish;
 # for the upright film cuts_v/ and out/layers_v.bin. Results go to fin/.
 # Then, for each tier: segment.py fin/h.mp4 <film dir> h src/edit/pieces.json (so with m, u and v), and page.py puts the page together
+# After a change to single shots: render the pieces again, look with check.py (whole pictures) and pops.py (tiles of the picture), delete the results
+# above that hold those pieces and run their steps; the page's own pieces are renewed one by one with repiece.py
 S=${FILM_WORK:?set FILM_WORK to the work folder}; F=$(cd "$(dirname "$0")" && pwd); cd "$S"; mkdir -p fin
 C=$S/edit/cuts_v1.txt; A=$S/audio/mix.wav; L=$S/out/layers.bin; B=$S/out/blank.bin; V=$S/out/layers_v.bin; N="nice -n 5"; log() { echo "$(date +%H:%M:%S) $*" >> fin/log.txt; }
 AQ="aq-mode=3:aq-strength=0.8:deblock=-1,-1:psy-rd=1.0,0.15:qcomp=0.65:bframes=5:ref=4"; CL="aq-mode=3:aq-strength=0.9:psy-rd=0.9,0.08:qcomp=0.65:bframes=6:ref=4"
