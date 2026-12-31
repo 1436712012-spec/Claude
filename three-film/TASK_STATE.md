@@ -18,23 +18,21 @@
 - 标签跟随机位的缓存会过期重算（`kino/finish.py` 的 `camera()`）
 - 知识点核实（见下）；`README.md`；素材下载脚本 `tools/fetch.sh` 已在空目录里实跑：能画出画面、念出台词
 
+- 全片 8185 格底片渲染完毕并逐卷审过；最后一题里楼面亮线忽明忽暗，查明是一盏无阴影的逆光照到了窗台，限制照射范围后重渲（`s11_you`）
+- 成片 `film/假如丧尸爆发.mp4`：1920×1080，24 格/秒，5:41，97 MB，8185 格一格不缺，-16.0 LUFS，峰值 -1.3 dBFS；36 个切口逐一看过
+- 放映页换上成片，示范短片和剧照都从终版重出：https://claude.ai/artifact/WQaqqGEQ6GpvyBJ9nGCrBt
+
 ## 进行中
-- 渲染底片：`python tools/farm.py status` 看进度。容器重启后渲染会停，用下面的命令接着跑（没渲完的段会自动重排）：
-  ```sh
-  cd /home/user/Claude/three-film; S=/tmp/claude-0/s/328614251981/scratchpad; . $S/venv/bin/activate
-  export RENDER=$S/render LP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1; rm -f $RENDER/queue/STOP
-  setsid nohup python tools/farm.py run 4 > $RENDER/farm.log 2>&1 < /dev/null &
-  ```
-- 放映页已上线，暂时挂的是样片：https://claude.ai/artifact/WQaqqGEQ6GpvyBJ9nGCrBt ，成片出来后替换
+无
 
 ## 待完成
-1. 每卷底片渲完即审片，只重渲有问题的卷
-2. 全片冲印、编码（网页版 < 100 MB）、时长与响度校验
-3. 从成片重剪七段示范、重出剧照，更新放映页，提交最终文件
+无
 
-## 下一步
-底片渲完后依次运行：
-`master.py print` → `master.py encode h a` → `master.py check` 两个文件 → `stills.py` → `master.py split` 与 `clips` → 更新放映页
+## 接着做时
+- 改了某一镜：`python tools/farm.py add <镜头>`，再 `bash tools/finish.sh`，它会从断的地方一直做到放映页要用的文件
+- 只改字幕、题卡：直接 `bash tools/finish.sh`；改了声音：先运行 `audio/mix.py` 重新混音，再运行它
+- 放映页的影片分段在 `$RENDER/out/film/`，示范短片在 `$RENDER/out/clip/`，复制到 `page/` 下面后再更新网页
+- 可以继续拓展的方向：每题单独剪成一条竖屏短视频；英文版字幕与旁白
 
 ## 知识点出处
 | 内容 | 依据 |

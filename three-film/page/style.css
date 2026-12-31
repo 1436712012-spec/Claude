@@ -17,8 +17,9 @@ button:hover{background:#fff}button.plain{color:inherit;background:none;box-shad
 
 /* the theatre */
 #film{padding-top:18px;transition:background-color 1.2s}
-#film header{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:clamp(20px,3vw,34px)}
-#film nav{display:flex;gap:clamp(14px,2.4vw,28px)}
+#film header{display:flex;align-items:center;justify-content:space-between;gap:clamp(12px,4vw,20px);margin-bottom:clamp(20px,3vw,34px)}
+#film header .san{width:clamp(44px,12vw,54px)}
+#film nav{display:flex;gap:clamp(9px,2.4vw,28px)}
 #film nav a{flex:none;padding:10px 0;text-decoration:none;color:var(--dim)}#film nav a:hover{color:var(--ink)}
 #film .head{margin-bottom:clamp(18px,2.4vw,28px);transition:opacity 1.2s}
 #film .head a{display:inline-block;color:#f4f6f8;line-height:1.45}
