@@ -6,7 +6,7 @@
   audio=mix.wav   crf=17  or  kbps=1700 (two passes)   preset=slow   grain=1   bits=8   jobs=4   cuts=1,3   work=<dir>   x264=<extra params>   gop=48   abr=256   size=1280x536
 Stretches are finished one by one in the work directory and are not made twice."""
 import os, sys, subprocess, threading, queue, time, hashlib
-pieces, cutfile, layers, finish, out = sys.argv[1:6]; opt = dict(a.split('=', 1) for a in sys.argv[6:]); O = lambda k, d: type(d)(opt.get(k, d))
+pieces, cutfile, layers, finish, out = sys.argv[1:6]; pieces = os.path.abspath(pieces); opt = dict(a.split('=', 1) for a in sys.argv[6:]); O = lambda k, d: type(d)(opt.get(k, d))
 W, H, FPS = 1920, 804, 24
 only = [int(x) for x in opt['cuts'].split(',')] if 'cuts' in opt else None
 # ---- the pieces, in order, without a hole
