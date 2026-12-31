@@ -11,16 +11,21 @@
 - 配音 67 句（逐句听写校验）、街上人群 57 个声音、全部音效与配乐；混音定稿 341.04 秒，-16.00 LUFS，峰值 -1.60 dBFS
 - 合成台与全部字幕：答题卡、倒计时、步骤标注、章节印章、六格复习、答案卡
 - 成片脚本 `tools/master.py`：样片、冲印、编码、检查、分段、示范短片
-- 放映页 `page/`：看片 → 补考（七个真实场景）→ 该怎么办（七件事 × 三步 + 示范）→ 取水练习 → 家庭清单
+- 放映页 `page/`：看片 → 补考（七个真实场景）→ 该怎么办（七件事 × 三步 + 示范 + 可存的速查卡）→ 取水练习 → 家庭清单
 - 整片样片（每秒八格）已通看：教学链条完整；据此重拍两镜
   - `s05d_push`：改侧面机位，人、柜子、门成一条线，看得懂往哪使劲
   - `s09b_answer`：改左手举灯，光柱连续，闪三下看得清
 - 标签跟随机位的缓存会过期重算（`kino/finish.py` 的 `camera()`）
-- 知识点核实（见下）；`README.md`、素材下载脚本 `tools/fetch.sh`
+- 知识点核实（见下）；`README.md`；素材下载脚本 `tools/fetch.sh` 已在空目录里实跑：能画出画面、念出台词
 
 ## 进行中
-- 渲染底片：`python tools/farm.py status`；容器重启后先跑 `python tools/farm.py run 4`
-- 放映页先挂样片给主人看，成片出来后替换
+- 渲染底片：`python tools/farm.py status` 看进度。容器重启后渲染会停，用下面的命令接着跑（没渲完的段会自动重排）：
+  ```sh
+  cd /home/user/Claude/three-film; S=/tmp/claude-0/s/328614251981/scratchpad; . $S/venv/bin/activate
+  export RENDER=$S/render LP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1; rm -f $RENDER/queue/STOP
+  setsid nohup python tools/farm.py run 4 > $RENDER/farm.log 2>&1 < /dev/null &
+  ```
+- 放映页已上线，暂时挂的是样片：https://claude.ai/artifact/WQaqqGEQ6GpvyBJ9nGCrBt ，成片出来后替换
 
 ## 待完成
 1. 每卷底片渲完即审片，只重渲有问题的卷
