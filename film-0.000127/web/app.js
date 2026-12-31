@@ -48,6 +48,7 @@ function frame() {
   if (words) words.at(t); if (grain && (state === 'playing' || state === 'paused')) grain.at(t); if (!drag) place(t); if (t > D * .62 && (stream.all || t > D * .9)) note.load(); if (state === 'playing' || state === 'starting') follow();
 }
 function place(t) { const p = 100 * clamp(t / D); $('done').style.width = p.toFixed(3) + '%'; const s = `${clock(t)} / ${clock(D)}`; if ($('time').textContent !== s) { $('time').textContent = s; $('seek').setAttribute('aria-valuenow', Math.round(t)); $('seek').setAttribute('aria-valuetext', clock(t)); const b = video.buffered; let e = 0; for (let i = 0; i < b.length; i++) if (b.start(i) <= t + .5) e = b.end(i); $('buffer').style.width = 100 * clamp(e / D) + '%'; film && film.chapters.forEach((c, i) => $('marks').children[i].classList.toggle('past', t >= c[1] - .01)); } }
+stream.lost = () => { $('face').hidden = $('turn').hidden = true; shape(); rest(); };
 stream.tick = () => { const r = stream.ready; $('ring').style.setProperty('--here', r.toFixed(3)); if (r >= 1) cinema.classList.remove('waiting'); };
 for (const e of ['seeked', 'timeupdate']) video.addEventListener(e, () => { if (state !== 'idle') follow(); });
 video.addEventListener('waiting', () => { if (state === 'starting') cinema.classList.add('waiting'); else if (state === 'playing') cinema.classList.add('stuck'); }); video.addEventListener('playing', () => cinema.classList.remove('waiting', 'stuck')); video.addEventListener('ended', finish);

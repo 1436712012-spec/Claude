@@ -18,9 +18,9 @@
 ## 竖屏版（1080×1920）
 - 已完成：渲染器接受任意画幅（`WxH`），31 个镜头各有竖屏取景（`tall(F)` 分支）；咖啡桌面、红烧肉、窗帘另有竖构图素材；`titles.py ... 1080x1920` 生成竖屏字幕层，`title_v.py` 生成片尾竖排三句话
 - 已验证：横屏每镜三处抽帧与交付版比较，差别只有编译器舍入（不超过 0.09% 的像素、个别色阶）；横屏字幕层逐字节相同
-- 已完成：竖版封面（`cover-9x16.jpg`，`src/poster/poster.py`）；手机放映页的代码（竖屏一档、随手机转动换构图），已用替代片段在 10 种状态下转动测过
+- 已完成：竖版封面（`cover-9x16.jpg`，`src/poster/poster.py`）；放映页带上竖屏构图（精细、轻两档，随手机转动换构图；取不到时退回宽银幕），已用替代片段在 13 种状态下测过
 - 进行中：全片 9,468 帧渲染（`render_all.py` 最后一个参数前写 `1080x1920`，可中断续跑）
-- 接下来：`encode.sh` 的 um、ut、ur、uz、v、mp、sv 各步压制，`check.py` 扫全长，`page.py ... m v` 装配手机版放映页并在真实阅览器里走一遍，入库
+- 接下来：`encode.sh` 的 um、uf、u、uz、v、sv、ut、ur 各步压制，`check.py` 扫全长；竖屏分段上传为页面素材，`page.py ... h m u v ids=<素材表>` 装配放映页，在真实阅览器里走一遍，入库
 
 ## 可以继续做的
 - 英文旁白版：英文字幕已定稿；换语音后要用 `timeline.py` 重新对齐提示点，再重渲受影响的镜头
@@ -31,4 +31,4 @@
 3. `make -C src/render` 编译；`src/edit/timeline.py` 生成剪辑表；`src/edit/render_all.py <程序> <剪辑表> <输出目录>` 渲染
 4. `src/audio/make_vo.py`、`orch.py`、`sound.py`、`mix.py`、`answers.py` 生成声音
 5. `src/edit/titles.py` 生成字幕层，`finish.cpp` 编译为 `bin/finish`；`FILM_WORK=<工作目录> src/edit/encode.sh <步骤>` 压制母版、入库版与放映页各档
-6. `segment.py` 按 `pieces.json` 的时刻切分放映页的影片，`webdata.py`、`fonts.py` 生成其余数据，`page.py` 装成大屏版（`h m`）或手机版（`m v`）；一个页面版本的总量上限是 256 MiB
+6. `segment.py` 按 `pieces.json` 的时刻切分放映页的影片，`webdata.py`、`fonts.py` 生成其余数据，`page.py` 装成一页。页面自己的文件上限是 256 MiB，宽银幕两档刚好放满，竖屏两档放在页面的素材空间里，用 `ids=` 给出素材编号

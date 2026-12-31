@@ -1,6 +1,6 @@
 // The projector: the picture arrives in pieces of six seconds, the words and the film grain are laid over it here.
-// The film exists in two framings, both cut at the same moments: tiers h and m are wide, tier v is upright. When a phone is turned, the pieces from this second on are fetched
-// in the other framing and laid over those already here. Sound and time run on; the frame changes its shape with the first picture that has the new one.
+// The film exists in two framings, both cut at the same moments, each in a fine and a light tier: h and m are wide, u and v upright. When a phone is turned, the pieces from this
+// second on are fetched in the other framing and laid over those already here. Sound and time run on; the frame changes its shape with the first picture that has the new one.
 export const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), ease = x => { x = clamp(x); return x * x * (3 - 2 * x); };
 const pause = ms => new Promise(r => setTimeout(r, ms));
 
@@ -8,13 +8,14 @@ const pause = ms => new Promise(r => setTimeout(r, ms));
 export class Stream {
   constructor(video, base) { this.video = video; this.base = base; this.ahead = 9; this.span = 42; this.names = video.dataset.tiers.split(' '); this.both = this.names.includes('v'); this.up = false; this.shape = []; this.bells = new Set(); this.kept = new Map(); this.plain = false; for (const e of ['timeupdate', 'seeking', 'playing']) video.addEventListener(e, () => this.ring()); video.addEventListener('seeking', () => this.jump()); }
   ring() { for (const f of this.bells) f(); this.bells.clear(); }
+  where(q, i) { const t = this.tiers && this.tiers[q], id = t && (i < 0 ? t.single : t.at && t.at[i]); return id ? '/_blob/' + id : this.base + (i < 0 ? 'small_v' : q + String(i).padStart(2, '0')) + '.mp4'; }   // a file beside the page, or one of its assets
   wait(ms = 400) { return new Promise(r => { const t = setTimeout(r, ms); this.bells.add(() => { clearTimeout(t); r(); }); }); }
   async open() {
     const MS = self.ManagedMediaSource || self.MediaSource, table = n => fetch(this.base + n + '.json').then(r => { if (!r.ok) throw Error(n + ' ' + r.status); return r.json(); });
     try {
+      const all = await Promise.all(this.names.map(table)); this.tiers = Object.fromEntries(this.names.map((n, i) => [n, all[i]])); for (const t of all) t.rate = t.segments.reduce((s, x) => s + x[1], 0) * 8 / t.duration; this.cuts = this.tiers.m.segments;
       if (!MS) throw Error('no media source'); if (this.up && navigator.connection && navigator.connection.saveData) throw Error('data saver');
-      const all = await Promise.all(this.names.map(table)); this.tiers = Object.fromEntries(this.names.map((n, i) => [n, all[i]])); for (const t of all) t.rate = t.segments.reduce((s, x) => s + x[1], 0) * 8 / t.duration;
-      this.cuts = this.tiers.m.segments; this.type = c => `video/mp4; codecs="${c}, mp4a.40.2"`; const first = this.up ? 'v' : this.names[0]; for (const t of all) if (!MS.isTypeSupported(this.type(t.codec))) throw Error('codec');
+      this.type = c => `video/mp4; codecs="${c}, mp4a.40.2"`; const first = this.pick(0); for (const t of all) if (!MS.isTypeSupported(this.type(t.codec))) throw Error('codec');
       this.duration = this.tiers.m.duration; const ms = this.ms = new MS(); this.video.disableRemotePlayback = true; const url = URL.createObjectURL(ms); this.video.src = url;
       await new Promise((ok, no) => { ms.addEventListener('sourceopen', ok, { once: true }); setTimeout(() => no(Error('source did not open')), 8000); }); URL.revokeObjectURL(url);
       this.now = this.tiers[first].codec; this.sb = ms.addSourceBuffer(this.type(this.now)); ms.duration = this.duration; this.pump().catch(e => this.fallback(e));
@@ -24,9 +25,10 @@ export class Stream {
     if (this.plain) return; this.plain = true; this.kept.clear(); console.info('single file:', String(e && e.message || e)); this.single();
   }
   single() {
-    const v = this.video, t = v.currentTime, going = !v.paused; v.src = this.base + (this.up ? 'small_v.mp4' : 'small.mp4');
-    v.addEventListener('loadedmetadata', () => { if (t > .1) v.currentTime = t; if (going) v.play().catch(() => {}); }, { once: true }); v.load();
+    const v = this.video, t = v.currentTime, going = !v.paused, up = this.up; v.src = up ? this.where('v', -1) : this.base + 'small.mp4';
+    v.addEventListener('loadedmetadata', () => { if (t > .1) v.currentTime = t; if (going) v.play().catch(() => {}); }, { once: true }); v.onerror = () => { if (up && this.up) this.lose(); }; v.load();
   }
+  lose() { console.info('no upright pictures here'); this.both = false; this.face(false); if (this.lost) this.lost(); }   // the upright framing cannot be had: the film goes on, wide
   face(up) {                                                  // which framing is wanted from now on; what is already here in the other one stays until its replacement has arrived
     up = this.both && !!up; if (up === this.up) return; this.up = up; if (this.plain) return this.single(); if (!this.tiers) return;
     if (this.job) this.job.stop.abort(); for (const [i, k] of this.kept) if (k[2] !== up) this.kept.delete(i); this.ring();
@@ -44,10 +46,10 @@ export class Stream {
   get running() { const b = this.video.buffered, t = this.video.currentTime; for (let k = 0; k < b.length; k++) if (b.start(k) <= t + .1 && b.end(k) > t + .5) return true; return false; }
   get speed() { const j = this.job, dt = j ? (performance.now() - j.t0) / 1000 : 0, now = j && j.got > 15e4 && dt > .3 ? j.got * 8 / dt : 0; return this.rate && now ? (this.rate + now) / 2 : this.rate || now; }
   pick(i) {                                                   // the finer picture, if it can be here before it is needed
-    if (this.up) return 'v'; const c = navigator.connection, h = this.tiers.h, v = this.speed; if (!h || this.video.clientWidth * (devicePixelRatio || 1) <= 1400 || (c && c.saveData)) return 'm'; if (!v) return 'h';
-    return v > h.rate * 1.2 && h.segments[i][1] * 8 / v < (this.video.paused ? 30 : this.running ? (this.start(i) - this.video.currentTime) * .7 : 1.5) ? 'h' : 'm';
+    const [f, l, w] = this.up ? ['u', 'v', 800] : ['h', 'm', 1400], fine = this.tiers[f], c = navigator.connection, v = this.speed; if (!fine || this.video.clientWidth * (devicePixelRatio || 1) <= w || (c && c.saveData)) return l; if (!v) return f;
+    return v > fine.rate * 1.2 && fine.segments[i][1] * 8 / v < (this.video.paused ? 30 : this.running ? (this.start(i) - this.video.currentTime) * .7 : 1.5) ? f : l;
   }
-  jump() { if (!this.tiers) return; const t = this.video.currentTime, i = this.index(t); this.span = t < 1 ? 42 : 8; if (this.job && this.sb && this.job.i !== i && !this.here(i)) this.job.stop.abort(); }
+  jump() { if (!this.tiers || this.plain) return; const t = this.video.currentTime, i = this.index(t); this.span = t < 1 ? 42 : 8; if (this.job && this.sb && this.job.i !== i && !this.here(i)) this.job.stop.abort(); }
   get ready() {                                               // how much is here of what the film needs before it can run on without a stop, at the speed measured so far
     if (this.plain) return 1; const v = this.speed * .9; if (!this.sb || !v) return 0; const t = this.video.currentTime, s = (this.up ? this.tiers.v : this.tiers.m).segments, j = this.job; let all = 0, got = 0, need = 1;
     for (let i = this.index(t); i < s.length && this.start(i) < t + Math.min(this.ahead, this.span); i++) { const own = j && j.i === i, size = own ? j.size : s[i][1]; all += size; got += this.here(i) ? size : own ? j.got : 0; need = Math.max(need, all - Math.max(0, this.start(i) - t) * v / 8); }
@@ -68,19 +70,19 @@ export class Stream {
     while (!this.plain) {
       await show(); const i = this.next();
       if (i < 0) { if (this.has(this.cuts.length - 1) && this.ms.readyState === 'open' && !this.sb.updating) this.ms.endOfStream(); await this.wait(); continue; }
-      const q = this.pick(i), up = this.up, tier = this.tiers[q], stop = new AbortController(), t0 = performance.now(), job = this.job = { i, stop, t0, got: 0, size: tier.segments[i][1] }; let mark = [t0, 0], lately = 0;
+      const q = this.pick(i), light = { h: 'm', u: 'v' }[q], up = this.up, tier = this.tiers[q], stop = new AbortController(), t0 = performance.now(), job = this.job = { i, stop, t0, got: 0, size: tier.segments[i][1] }; let mark = [t0, 0], lately = 0;
       try {
-        const r = await fetch(`${this.base}${q}${String(i).padStart(2, '0')}.mp4`, { signal: stop.signal }); if (!r.ok) throw Error('piece ' + i + ' ' + r.status);
+        const r = await fetch(this.where(q, i), { signal: stop.signal }); if (!r.ok) throw Object.assign(Error('piece ' + q + i + ' ' + r.status), { gone: up });
         const reader = r.body.getReader(), parts = [];
         for (;;) {
           const { done, value } = await reader.read(); if (done) break; parts.push(value); job.got += value.length; if (this.tick) this.tick(); await show();
           const now = performance.now(), v = this.speed; if (now - mark[0] > 2500) { lately = (job.got - mark[1]) * 8000 / (now - mark[0]); mark = [now, job.got]; }
           const left = this.running ? this.start(i) - this.video.currentTime : 0, rest = job.size - job.got;
-          if (q === 'h' && v && rest * 8 / v > left + .5 && rest > this.tiers.m.segments[i][1] && this.pick(i) === 'm') { this.rate = v; stop.abort(); }
-          if (q !== 'h' && !left && !this.video.paused && lately && lately < tier.rate * .85) { stop.abort(); this.job = null; return this.fallback(Error('slow network')); }
+          if (light && v && rest * 8 / v > left + .5 && rest > this.tiers[light].segments[i][1] && this.pick(i) === light) { this.rate = v; stop.abort(); }
+          if (!light && !left && !this.video.paused && lately && lately < tier.rate * .85) { stop.abort(); this.job = null; return this.fallback(Error('slow network')); }
         }
         const data = new Uint8Array(job.got); let o = 0; for (const p of parts) { data.set(p, o); o += p.length; } const v = data.length * 8 / Math.max(.02, (performance.now() - t0) / 1000); this.rate = this.rate ? this.rate * .6 + .4 * v : v; miss = 0; if (up === this.up) this.kept.set(i, [data, tier.codec, up]);
-      } catch (e) { this.job = null; if (e.name === 'AbortError') continue; if (++miss > 4) throw e; await pause(500 * miss); continue; }
+      } catch (e) { this.job = null; if (e.name === 'AbortError') continue; miss++; if (e.gone && miss > 1 && this.up) { miss = 0; this.lose(); continue; } if (miss > 4) throw e; await pause(500 * miss); continue; }
       this.job = null; if (this.tick) this.tick();
     }
   }
