@@ -5,23 +5,33 @@ import { Note, NAMES } from './note.js';
 import { THREADS } from './threads.js';
 
 const $ = id => document.getElementById(id), cinema = $('cinema'), video = $('film');
-const RING = 1.30;                                             // from here on the film's own ring is identical to the picture of it on the page
+// Two films in one place: the one of ninety seconds, and the full one. ring: from this second on the film's own ring is identical to the picture of it on the page; veil: how long the sky takes to go
+const FILMS = { short: { base: 'short/', data: 'data/short.json', ring: .60, veil: .9 }, full: { base: 'film/', data: 'data/film.json', ring: 1.30, veil: 1.15 } };
 const clock = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 const keep = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* only a convenience */ } } };
-let lang = 'zh', state = 'idle', up = false, chosen = null, film = null, words = null, grain = null, D = 394.5, drag = null, hideT = 0;
+let which = 'short', lang = 'zh', state = 'idle', up = false, chosen = null, film = null, words = null, grain = null, D = 90, drag = null, hideT = 0; const said = {};
 
 // ---- the threads
-$('list').innerHTML = THREADS.map(q => `<article><button class="still" data-t="${q.t}" aria-label="回到 ${clock(q.t)}：${q.title}"><img src="img/${q.img}.webp" width="1152" height="482" alt="${q.alt}" loading="lazy"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>${clock(q.t)}</span></button><div class="say"><h3>${q.title}</h3><p class="sure">${q.sure}</p>${q.text.map(p => `<p>${p}</p>`).join('')}${q.src.length ? `<p class="src">${q.src.map(([n, u]) => u ? `<a href="${u}">${n}</a>` : n).join('　')}</p>` : ''}</div></article>`).join('');
-$('list').addEventListener('click', e => { const b = e.target.closest('.still'); if (b) go(+b.dataset.t); });
+$('list').innerHTML = THREADS.map(q => `<article><button class="still"><img src="img/${q.img}.webp" width="1152" height="482" alt="${q.alt}" loading="lazy"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg><b></b></span></button><div class="say"><h3>${q.title}</h3><p class="sure">${q.sure}</p>${q.text.map(p => `<p>${p}</p>`).join('')}${q.src.length ? `<p class="src">${q.src.map(([n, u]) => u ? `<a href="${u}">${n}</a>` : n).join('　')}</p>` : ''}</div></article>`).join('');
+$('list').addEventListener('click', e => { const b = e.target.closest('.still'); if (b) go(...b.at); });
+function stamp() { [...$('list').children].forEach((a, i) => { const q = THREADS[i], b = a.firstElementChild, here = which === 'full' || q.s !== undefined; b.at = here && which === 'short' ? [q.s, 'short'] : [q.t, 'full']; const s = (here ? '' : '完整版 ') + clock(b.at[0]); b.querySelector('b').textContent = s; b.setAttribute('aria-label', `回到 ${s}：${q.title}`); }); }   // the moment in the film that is on; what only the full one tells leads there
 
 // ---- the last note
 $('keys').innerHTML = NAMES.map((n, i) => `<button data-n="${i}" aria-label="${i ? '弹 ' + n : '休止，不出声'}"><b>${i}</b><i>${n}</i></button>`).join('');
 const sky = new Sky($('sky')), note = new Note({ root: $('note'), wing: $('wing'), line: $('line'), num: $('base'), mine: $('mine'), keys: [...$('keys').children], again: $('again') }, sky, () => lang);
 note.onpress = num => keep.set('0.000127', num);
-const stream = new Stream(video, 'film/');
+const stream = new Stream(video, { short: FILMS.short.base, full: FILMS.full.base });
+
+// ---- which film
+function use(name, t = 0) { which = name; stream.open(name, t); dress(); }
+function dress() {                                              // everything on the page that belongs to one film: its words, its length, the marks on the bar
+  const f = said[which]; cinema.classList.toggle('short', which === 'short'); for (const b of $('cuts').children) b.setAttribute('aria-pressed', b.dataset.cut === which); $('other').textContent = which === 'short' ? '看完整版，6 分 34 秒' : '看 90 秒版'; stamp(); if (!f) return;
+  film = f; D = f.duration; $('seek').setAttribute('aria-valuemax', Math.round(D)); $('marks').innerHTML = f.chapters.map(([n, t], i) => `<span style="left:${100 * t / D}%">${f.digits[i][0]}<i>${n}</i></span>`).join('');
+  words = new Words(f, { sub: $('sub'), cap: [$('cap0'), $('cap1')], digits: $('digits'), last: $('last'), credits: $('credits'), colophon: $('colophon') }); words.lang = lang; words.face(up); if (grain) { grain.table = f.grain; grain.f = -1; } else grain = new Grain($('grain'), f.grain);
+}
 
 // ---- states
-function set(s) { state = s; cinema.className = [s, ...['awake', 'waiting', 'stuck', 'shift', 'up'].filter(c => cinema.classList.contains(c))].join(' '); const on = s === 'playing' || s === 'starting'; $('play').setAttribute('aria-label', on ? '暂停' : '播放'); $('playicon').setAttribute('d', on ? 'M7 4.5v15M17 4.5v15' : 'M7 4.5v15l12-7.5z'); $('playicon').style.strokeWidth = on ? 4 : ''; shape(); }
+function set(s) { state = s; cinema.className = [s, ...['awake', 'waiting', 'stuck', 'shift', 'up', 'short'].filter(c => cinema.classList.contains(c))].join(' '); const on = s === 'playing' || s === 'starting'; $('play').setAttribute('aria-label', on ? '暂停' : '播放'); $('playicon').setAttribute('d', on ? 'M7 4.5v15M17 4.5v15' : 'M7 4.5v15l12-7.5z'); $('playicon').style.strokeWidth = on ? 4 : ''; shape(); }
 // The page has the shape of the picture that is really on the screen, not that of the window: after a turn the old picture stays, small, until the new one is here.
 function shape() {
   const is = state === 'idle' || state === 'after' || !video.videoWidth ? stream.up : video.videoHeight > video.videoWidth; $('face').setAttribute('aria-label', stream.up ? '换成宽银幕' : '换成竖屏构图'); $('face').classList.toggle('tall', stream.up); if (is === up) return;
@@ -32,11 +42,11 @@ function rest() {                                              // upright, befor
   const H = cinema.clientHeight, r0 = $('frame').clientWidth * .391, room = $('bill').offsetTop - 22, r = Math.min(r0, room / 2 - 8), y = Math.min(H / 2, room - r); $('ring').style.setProperty('--rest', `translateY(${(y - H / 2).toFixed(1)}px) scale(${(r / r0).toFixed(3)})`);
 }
 function begin(t = 0) {                                         // from the ring, or from a given moment
-  note.wake(); if (note.state !== 'closed') note.close(); stream.ahead = 42; if (Math.abs(video.currentTime - t) > .05) video.currentTime = t; set(t ? 'playing' : 'starting'); sky.show(0, t ? 3 : 1.15); awake(); cinema.classList.toggle('waiting', stream.ready < 1 && !t);
+  note.wake(); if (note.state !== 'closed') note.close(); stream.ahead = 42; if (stream.from === null && Math.abs(video.currentTime - t) > .05) video.currentTime = t; set(t ? 'playing' : 'starting'); sky.show(0, t ? 3 : FILMS[which].veil); awake(); cinema.classList.toggle('waiting', stream.ready < 1 && !t);
   const p = video.play(); if (p) p.catch(e => { if (e.name === 'NotAllowedError') set('idle'), sky.show(1); }); follow();
 }
 function toggle() { if (state === 'idle') begin(); else if (state === 'starting') { video.pause(); set('paused'); } else if (state === 'playing') { video.pause(); set('paused'); } else if (state === 'paused') { note.wake(); video.play().catch(() => {}); set('playing'); follow(); } awake(); }
-function go(t) { cinema.scrollIntoView({ block: 'start' }); if (state === 'idle' || state === 'after') begin(t); else { video.currentTime = t; if (state === 'paused' || state === 'starting') { video.play().catch(() => {}); set('playing'); } follow(); } awake(); }
+function go(t, name = which) { cinema.scrollIntoView({ block: 'start' }); if (name !== which) { use(name, t); begin(t); } else if (state === 'idle' || state === 'after') begin(t); else { video.currentTime = t; if (state === 'paused' || state === 'starting') { video.play().catch(() => {}); set('playing'); } follow(); } awake(); }
 function finish() { if (state === 'after') return; set('after'); awake(); note.open(); }
 function awake() { cinema.classList.add('awake'); shift(); clearTimeout(hideT); hideT = setTimeout(() => { if (state === 'playing' && !drag) { cinema.classList.remove('awake'); shift(); } }, 2600); }
 function shift() { const low = $('frame').getBoundingClientRect().bottom > cinema.getBoundingClientRect().bottom - 96; cinema.classList.toggle('shift', low && (state === 'paused' || (state === 'playing' && cinema.classList.contains('awake')))); }
@@ -44,7 +54,7 @@ function shift() { const low = $('frame').getBoundingClientRect().bottom > cinem
 // ---- every picture
 let running = false; function follow() { if (!running) { running = true; requestAnimationFrame(frame); } }
 function frame() {
-  const t = video.currentTime; running = false; if (state === 'starting' && t >= RING && sky.fade === 0) set('playing');
+  const t = video.currentTime; running = false; if (state === 'starting' && t >= FILMS[which].ring && sky.fade === 0) set('playing');
   if (words) words.at(t); if (grain && (state === 'playing' || state === 'paused')) grain.at(t); if (!drag) place(t); if (t > D * .62 && (stream.all || t > D * .9)) note.load(); if (state === 'playing' || state === 'starting') follow();
 }
 function place(t) { const p = 100 * clamp(t / D); $('done').style.width = p.toFixed(3) + '%'; const s = `${clock(t)} / ${clock(D)}`; if ($('time').textContent !== s) { $('time').textContent = s; $('seek').setAttribute('aria-valuenow', Math.round(t)); $('seek').setAttribute('aria-valuetext', clock(t)); const b = video.buffered; let e = 0; for (let i = 0; i < b.length; i++) if (b.start(i) <= t + .5) e = b.end(i); $('buffer').style.width = 100 * clamp(e / D) + '%'; film && film.chapters.forEach((c, i) => $('marks').children[i].classList.toggle('past', t >= c[1] - .01)); } }
@@ -52,10 +62,12 @@ stream.lost = () => { $('face').hidden = $('turn').hidden = true; shape(); rest(
 stream.tick = () => { const r = stream.ready; $('ring').style.setProperty('--here', r.toFixed(3)); if (r >= 1) cinema.classList.remove('waiting'); };
 for (const e of ['seeked', 'timeupdate']) video.addEventListener(e, () => { if (state !== 'idle') follow(); });
 video.addEventListener('waiting', () => { if (state === 'starting') cinema.classList.add('waiting'); else if (state === 'playing') cinema.classList.add('stuck'); }); video.addEventListener('playing', () => cinema.classList.remove('waiting', 'stuck')); video.addEventListener('ended', finish);
-video.addEventListener('pause', () => { if (state === 'playing' && !video.ended && !stream.moving) { set('paused'); awake(); } }); video.addEventListener('play', () => { if (state === 'paused') { set('playing'); follow(); awake(); } });   // a call, the lock screen, the key on the headphones
+video.addEventListener('loadedmetadata', () => { if ((state === 'playing' || state === 'starting') && video.paused) video.play().catch(() => {}); });   // another film was put on
+video.addEventListener('pause', () => { if (state === 'playing' && !video.ended && !stream.moving && stream.from === null) { set('paused'); awake(); } }); video.addEventListener('play', () => { if (state === 'paused') { set('playing'); follow(); awake(); } });   // a call, the lock screen, the key on the headphones
 
 // ---- hands
-$('ring').addEventListener('click', () => begin()); $('play').addEventListener('click', toggle); $('replay').addEventListener('click', () => begin(0)); let touch = false;
+$('ring').addEventListener('click', () => begin()); $('play').addEventListener('click', toggle); $('replay').addEventListener('click', () => begin(0)); $('other').addEventListener('click', () => { use(which === 'short' ? 'full' : 'short'); begin(0); }); let touch = false;
+$('cuts').addEventListener('click', e => { const b = e.target.closest('button'); if (b && b.dataset.cut !== which) use(b.dataset.cut); });
 $('frame').addEventListener('pointerdown', e => { touch = e.pointerType === 'touch' && !cinema.classList.contains('awake'); }); $('frame').addEventListener('click', e => { if (e.target.closest('#ring')) return; if (touch) awake(); else if (state === 'playing' || state === 'paused') toggle(); });
 cinema.addEventListener('pointermove', e => { if (e.pointerType !== 'touch') awake(); }); $('bar').addEventListener('pointerdown', awake);
 const at = e => { const r = $('seek').getBoundingClientRect(), x = clamp((e.clientX - r.left) / r.width); let t = x * D; if (film) for (const c of film.chapters) if (Math.abs(c[1] / D - x) * r.width < 9 && e.clientY < r.top + 26) t = c[1]; return Math.min(t, D - .3); };
@@ -81,6 +93,6 @@ $('keep').addEventListener('click', async () => { sheet = await note.picture(); 
 $('save').addEventListener('click', async () => { try { await (await dl).save({ filename: `${$('base').textContent}${$('mine').textContent}.png`, data: sheet }); $('cardtip').textContent = '存好了。'; } catch (e) { $('cardtip').textContent = '没有存成。长按或用右键，也能存下这张图。'; } }); $('shut').addEventListener('click', () => $('card').close());
 
 // ---- light
-sky.show(1, .7); sky.load().catch(e => console.info('sky:', String(e))); if (stream.both) { $('face').hidden = false; $('turn').hidden = !matchMedia('(pointer: coarse)').matches; turn(); } stream.open();
+sky.show(1, .7); sky.load().catch(e => console.info('sky:', String(e))); if (stream.both) { $('face').hidden = false; $('turn').hidden = !matchMedia('(pointer: coarse)').matches; turn(); } use('short');
 const old = keep.get('0.000127'); if (old && /^0\.000127\d+$/.test(old)) $('before').textContent = `上一次，你写到 ${old.length > 22 ? old.slice(0, 21) + '……' : old}`; const l = keep.get('lang'); if (l === 'en' || l === 'off') speak(l);
-fetch('data/film.json').then(r => r.json()).then(f => { film = f; D = f.duration; $('marks').innerHTML = f.chapters.map(([n, t], i) => `<span style="left:${100 * t / D}%">${f.digits[i][0]}<i>${n}</i></span>`).join(''); words = new Words(f, { sub: $('sub'), cap: [$('cap0'), $('cap1')], digits: $('digits'), last: $('last'), credits: $('credits'), colophon: $('colophon') }); words.lang = lang; words.face(up); grain = new Grain($('grain'), f.grain); });
+for (const [name, f] of Object.entries(FILMS)) { fetch(f.data).then(r => r.json()).then(d => { said[name] = d; if (name === which) dress(); }); stream.table(name).catch(() => {}); }   // the other film's table comes along early, so that a tap can change the film at once

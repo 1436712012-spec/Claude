@@ -6,10 +6,11 @@
   film cuts.txt at 30 33.5  4600 sky.ppm        the sky over 35N 105E, 2022-12-18 17:44 UTC
   still title 2160x3840 title_v.ppm 18 37 b0=1 b1=1.5 b2=2 b3=3 b4=4 n1=5 n2=9 n7=13 up=40      the upright title with all three sentences
   film cuts.txt at 30 33.5 2160x3840 sky_v.ppm
-  poster.py <dir with the frames> <fonts dir> <out dir>      each picture is made when its frames are there"""
+  poster.py <dir with the frames> <fonts dir> <out dir> [line]      each picture is made when its frames are there; line: the sentence under the title
+For the ninety-second film the two title frames are made with plate=1 (the fourth sign is the dish) and the line is 再小的零头，都算数。"""
 import os, sys, cv2, numpy as np
 from PIL import Image, ImageDraw, ImageFont
-D, FD, OUT = sys.argv[1:4]; Image.MAX_IMAGE_PIXELS = None
+D, FD, OUT = sys.argv[1:4]; LINE = sys.argv[4] if len(sys.argv) > 4 else '未来，是从被舍掉的那一位，开始不同的。'; Image.MAX_IMAGE_PIXELS = None
 lin = lambda n: (np.asarray(Image.open(f'{D}/{n}.ppm').convert('RGB'), np.float32) / 255) ** 2.2
 def font(size, w=400): f = ImageFont.truetype(f'{FD}/NotoSerifSC%5Bwght%5D.ttf', size); f.set_variation_by_axes([w]); return f
 def text(A, s, cx, y, size, w=400, track=.12, a=.9, rgb=(.97, .94, .88)):
@@ -43,11 +44,11 @@ if os.path.exists(f'{D}/title.ppm'):
     W, H = 2400, 3600; A = base(W, H); put(A, K, W / 2, 0, 1960, 0, .75, ([0, 1250, 2050], [1, .8, 0])); put(A, G, W / 2, 1165, 2452, 957, 1.5)
     put(A, scale(T, .89), W / 2, 2120, 1302 * .89, 0, 1.15, ([2120, 2820, 3080], [1, 1, 0]))
     thread(A, [(1072, 1872), (1030, 2200), (600, 2230), (552, 2636)])
-    text(A, '一部关于微弱关联的短片', W / 2, 190, 40, 400, .55, .62); text(A, '未来，是从被舍掉的那一位，开始不同的。', W / 2, 3318, 70, 500, .20, .95); text(A, '《0.000127》', W / 2, 3442, 38, 450, .16, .72)
+    text(A, '一部关于微弱关联的短片', W / 2, 190, 40, 400, .55, .62); text(A, LINE, W / 2, 3318, 70, 500, .20, .95); text(A, '《0.000127》', W / 2, 3442, 38, 450, .16, .72)
     finish(A, 'poster')
     # ---- landscape, sixteen by nine
     W, H = 2560, 1440; A = base(W, H); put(A, K, W / 2, 0, 2300, 250, .7, ([0, 700, 1000], [1, .6, 0])); put(A, scale(G, .50), W / 2, 400, 1226, 478, 1.5); put(A, scale(T, .92), W / 2, 545, 1302 * .92, 0, 1.15, ([545, 1200, 1335], [1, 1, 0]))
-    thread(A, [(1217, 752), (1150, 930), (610, 640), (607, 1082)], .7); text(A, '未来，是从被舍掉的那一位，开始不同的。', W / 2, 1380, 38, 450, .22, .85)
+    thread(A, [(1217, 752), (1150, 930), (610, 640), (607, 1082)], .7); text(A, LINE, W / 2, 1380, 38, 450, .22, .85)
     finish(A, 'cover')
 # ---- upright, nine by sixteen: the title of the upright film. The empty place beside the point asks, the water answers
 if os.path.exists(f'{D}/title_v.ppm'):

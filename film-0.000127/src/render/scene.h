@@ -2,7 +2,7 @@
 #pragma once
 #include "film.h"
 namespace film {
-struct Ctx { double t = 0, dur = 1; int frame = 0; std::map<std::string, double> cue; // cue points in shot time (seconds), exported from the narration timeline
+struct Ctx { double t = 0, dur = 1, rate = 1; int frame = 0; /* rate: seconds of the shot per second of film; whatever smears a moving thing over the shutter has to use it */ std::map<std::string, double> cue; // cue points in shot time (seconds), exported from the narration timeline
   double c(const std::string& k, double def) const { auto it = cue.find(k); return it == cue.end() ? def : it->second; } };
 using ShotFn = std::function<void(Frame&, Look&, const Ctx&)>;
 inline std::map<std::string, ShotFn>& shots() { static std::map<std::string, ShotFn> S; return S; }
