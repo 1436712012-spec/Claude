@@ -164,7 +164,7 @@ $('#sheet').oninput = store; $('#sheet').onsubmit = e => e.preventDefault();
 const val = id => $('#' + id).value.trim() || '＿＿＿＿＿＿', done = s => { $('#done').textContent = s; };
 const lines = () => [
   ['三秒', '斜着走', `人群里别跟着跑，也别逆着挤，双手护在胸前。走散了，就在 ${val('f-meet')} 碰头。`],
-  ['三分钟', '走楼梯', `着火、地震、停电都不坐电梯。离家门最近的楼梯在 ${val('f-stairs')} 。`],
+  ['三分钟', '走楼梯', `停电、着火都不坐电梯。地震先躲到桌下，护住头，停了再走楼梯。离家门最近的楼梯在 ${val('f-stairs')} 。`],
   ['三小时', '关灯', `反锁，顶门，遮窗，手机静音。手电、充电宝、哨子放在 ${val('f-kit')} 。`],
   ['三天', '存水', `${N.people} 个人 × ${N.days} 天 × 4 升 = ${N.people * N.days * 4} 升。热水器取水：断电，关进水阀，开热水龙头和泄水阀，烧开 1 分钟。进水阀在 ${val('f-valve')} 。`],
   ['附加题', '冲水', `被咬、被抓：肥皂加流动的水冲 15 分钟，别包扎，马上打疫苗。最近的犬伤门诊是 ${val('f-clinic')} 。`],
@@ -228,6 +228,7 @@ $('#refs').innerHTML = [
   ['人群里：保住呼吸的空间', 'CGTN，人群挤压专家访谈', 'https://newsus.cgtn.com/news/2022-11-17/How-to-survive-a-crowd-crush-1f1abNkOhCU/index.html'],
   ['高楼着火：别往上跑，楼道有烟就退回去', '中国日报网转载央视新闻', 'https://cn.chinadaily.com.cn/a/202511/28/WS69290c5fa310942cc4993d2a.html'],
   ['地震、火灾、停电不坐电梯', '中国政府网', 'https://www.gov.cn/gzdt/att/att/site1/20121114/782bcb8888aa120d312f01.pdf'],
+  ['地震：晃的时候就近躲，护住头，停了再疏散', '新华网', 'https://www.news.cn/yjfw/20261030/525c6f6562344d4d80347c85927a1dbd/c.html'],
   ['躲避：锁门，顶门，关灯，静音', '宾夕法尼亚州政府 Ready PA', 'https://www.pa.gov/agencies/ready/hazards/attacks'],
   ['12110 短信报警', '澎湃新闻', 'https://m.thepaper.cn/baijiahao_15119271'],
   ['黑夜里，约 2.6 公里外能看见烛光', 'arXiv:1507.06270', 'https://arxiv.org/abs/1507.06270'],
