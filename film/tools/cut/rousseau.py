@@ -1,0 +1,33 @@
+# Henri Rousseau, The Repast of the Lion, c. 1907. The Met 51.112.5, public domain. storage.googleapis.com/gcs-public-data--met/438822/0.jpg
+import sys, os, time; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import cut, numpy as np
+from scipy import ndimage as nd
+SRC, OUT, V = sys.argv[1:4]; t = time.time(); os.makedirs(OUT, exist_ok=True)
+I = cut.load(SRC, (30, 34, 3782, 2656), 2700); k = 3811 / 1500 * 2700 / 3752; ox, oy = 30 * 2700 / 3752, 34 * 2700 / 3752; q = lambda x, y: (x * k - ox, y * k - oy); sh = I.shape[:2]; print(I.shape)
+P = lambda *ps, blur=0: cut.poly(sh, *[[q(*v) for v in p] for p in ps], blur=blur); bx = lambda a, b, c, d: (*q(a, b), *q(c, d))
+L = cut.lab(I); hue = np.degrees(np.arctan2(L[..., 2] - 128, L[..., 1] - 128)); ch = np.hypot(L[..., 1] - 128, L[..., 2] - 128); X = (np.arange(sh[1]) + ox) / k; Y = ((np.arange(sh[0]) + oy) / k)[:, None]
+sm = lambda a, b, v: (lambda u: u * u * (3 - 2 * u))(np.clip((v - a) / (b - a), 0, 1))
+sky = ((L[..., 0] > 112) & (hue < -20) & (hue > -140)) | ((L[..., 0] > 150) & (ch < 14)); sky &= (P([(0, 0), (1500, 0), (1500, 420), (420, 420), (230, 300), (0, 300)]) > .5); sky = cut.refine(I, cut.blobs(sky.astype(np.float32), 40), 3, 1e-4)
+el = lambda x, y, a, b, n=26: [(x + a * np.cos(2 * np.pi * i / n), y + b * np.sin(2 * np.pi * i / n)) for i in range(n)]
+B = {'ban1': (380, 272, 56, 56), 'ban2': (312, 343, 52, 66), 'ban3': (346, 482, 70, 82), 'ban4': (1110, 342, 50, 52), 'ban5': (1203, 364, 54, 56), 'ban6': (1100, 437, 54, 56), 'ban7': (1119, 624, 80, 66), 'ban8': (1356, 613, 80, 74)}
+bans = {n: cut.refine(I, cut.blobs(cut.grab(I, sure=P(el(x, y + 4, a * .55, b * .6)), maybe=P(el(x, y, a, b)), box=bx(x - a * 1.6, y - b * 1.6, x + a * 1.6, y + b * 1.6), k=.8), 1500), 4) for n, (x, y, a, b) in B.items()}
+lion = cut.refine(I, cut.blobs(cut.grab(I, sure=P([(700, 790), (745, 780), (770, 840), (735, 855), (690, 850), (650, 880), (640, 930), (690, 960), (720, 900)]), maybe=P([(645, 855), (668, 795), (715, 765), (765, 780), (785, 840), (775, 880), (812, 960), (800, 995), (755, 965), (735, 925), (700, 995), (640, 975), (618, 920)]), box=bx(590, 740, 840, 1010), k=.8), 3000), 4); print('cut', time.time() - t)
+# the lion keeps his seat but not his dinner: a bunch of the same painter's bananas goes in his arms
+blade = P([(672, 868), (690, 866), (758, 945), (800, 985), (770, 990), (700, 925)]) * ((hue > 110) | (hue < -60)); lionrgb = I.copy(); red = ((L[..., 1] > 152) & (L[..., 0] < 125) & (P([(620, 830), (800, 830), (800, 1000), (620, 1000)]) > .5)); red = nd.binary_dilation(red, iterations=5); prey = P([(727, 862), (762, 858), (785, 880), (815, 965), (800, 1000), (755, 975), (738, 925), (724, 895)])
+hole = np.maximum(red, prey > .5).astype(np.float32); body = cut.fill(I, hole * (lion > .3), ok=(lion > .9) & (hole < .5) & (blade < .5), scale=1, seed=5)
+y0, x0 = [int(v) for v in np.argwhere(lion > .05).min(0)]; y1, x1 = [int(v) for v in np.argwhere(lion > .05).max(0)]; lc, la = body[y0:y1, x0:x1].copy(), lion[y0:y1, x0:x1].copy()
+b = bans['ban3']; by0, bx0 = [int(v) for v in np.argwhere(b > .05).min(0)]; by1, bx1 = [int(v) for v in np.argwhere(b > .05).max(0)]
+from PIL import Image
+bi = Image.fromarray(np.dstack([I[by0:by1, bx0:bx1], (b[by0:by1, bx0:bx1] * 255).astype(np.uint8)])).rotate(-24, Image.BICUBIC, expand=True); bi = bi.resize((int(bi.width * .8), int(bi.height * .8)), Image.LANCZOS)
+cx, cy = q(752, 915); pad = 60; can = Image.new('RGBA', (x1 - x0 + 2 * pad, y1 - y0 + 2 * pad)); can.paste(Image.fromarray(np.dstack([lc, (la * 255).astype(np.uint8)])), (pad, pad)); can.alpha_composite(bi, (int(cx - x0 + pad - bi.width / 2), int(cy - y0 + pad - bi.height / 2)))
+paw = P(el(716, 908, 34, 15), el(744, 900, 13, 11))[y0:y1, x0:x1] * la * (hole[y0:y1, x0:x1] < .5); pw = Image.fromarray(np.dstack([lc, (np.clip(paw, 0, 1) * 255).astype(np.uint8)])); can.alpha_composite(pw, (pad, pad))
+A = np.asarray(can).copy(); cut.save(OUT + '/lion.webp', A[..., :3], A[..., 3].astype(np.float32) / 255); print('lion at', x0 - pad, y0 - pad, can.size)
+# the wood behind him, with the bunches that will swing taken down
+hang = np.maximum.reduce([bans['ban3'], bans['ban7'], bans['ban8']]); full = cut.fill(I, np.maximum(cut.grow(lion, 7), cut.grow(hang, 7)), ok=(sky < .02) & (np.maximum.reduce(list(bans.values())) < .02) & (P([(20, 325), (380, 325), (380, 780), (20, 780)]) < .5), seed=2); cut.save(OUT + '/wood.webp', full, 1 - sky)
+for n in ('ban3', 'ban7', 'ban8'): m = bans[n]; a0, b0 = [int(v) for v in np.argwhere(m > .05).min(0)]; a1, b1 = [int(v) for v in np.argwhere(m > .05).max(0)]; cut.save(OUT + f'/{n}.webp', I[a0:a1, b0:b1], m[a0:a1, b0:b1]); print(n, b0, a0, b1 - b0, a1 - a0)
+# sky without its trees, the hills kept, the moon taken away (ours is hung later)
+H = int(q(0, 470)[1]); s = I[:H].copy(); keep = (sky[:H] > .97) & (P(el(706, 318, 78, 62))[:H] < .5); f = cut.fill(s, ~keep, ok=keep, seed=3); f = np.where(keep[..., None], s, f); g = nd.gaussian_filter(f.astype(np.float32), (14, 26, 0)); w = nd.gaussian_filter((~keep).astype(np.float32), 6)[..., None]; cut.save(OUT + '/sky.webp', np.clip(f * (1 - w) + (g + (f - nd.gaussian_filter(f.astype(np.float32), (5, 5, 0))) * .8) * w, 0, 255).astype(np.uint8))
+# what brushes past in front: bright blades low in the picture, solid at the bottom edge, and the great agave
+lum = nd.gaussian_filter(L[..., 0], 1.2) - nd.gaussian_filter(L[..., 0], 26); gr = (hue > 95) & (hue < 185); bl = sm(1.5, 9, lum) * gr * sm(820, 930, Y) + sm(962, 1020, Y + lum * 2.2); bl = np.clip(nd.gaussian_filter(np.clip(bl, 0, 1), .8), 0, 1) * (1 - lion * .0) * sm(430, 520, X)
+ag = cut.grab(I, sure=P([(60, 850), (240, 830), (420, 880), (480, 1040), (20, 1040)], [(175, 640), (225, 790), (200, 800)], [(296, 625), (262, 790), (240, 800)], [(368, 635), (300, 780), (280, 800)]), maybe=P([(8, 1050), (15, 860), (90, 800), (45, 680), (110, 730), (112, 645), (165, 745), (172, 628), (238, 770), (298, 615), (300, 740), (372, 632), (340, 740), (420, 715), (505, 718), (380, 775), (300, 820), (440, 860), (500, 930), (505, 1050)]), never=P(el(200, 540, 90, 90)), box=bx(0, 600, 560, 1050)); ag = cut.refine(I, cut.blobs(ag, 20000), 4)
+cut.save(OUT + '/front.webp', I, np.maximum(bl, ag)); print('done', time.time() - t)
+cut.view(V + '/a.jpg', full, 1 - sky, 900); cut.view(V + '/b.jpg', I, np.maximum(bl, ag), 900); cut.view(V + '/d.jpg', I, np.maximum.reduce(list(bans.values())), 900); Image.open(OUT + '/sky.webp').convert('RGB').resize((900, 300)).save(V + '/c.jpg'); bg = Image.new('RGBA', can.size, (255, 0, 200, 255)); bg.alpha_composite(can); bg.convert('RGB').save(V + '/e.jpg')
