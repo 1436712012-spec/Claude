@@ -177,5 +177,6 @@ h3 { font-size: clamp(22px, 2.2vw, 29px); font-weight: 600; line-height: 1.35; t
   #keys i { font-size: 13px; }
   #after { gap: 0 18px; }
 }
-@media (max-height: 460px) { #desk { gap: 4px; padding-bottom: 6px; } #keys b { width: min(44px, 100% - 6px); } #after p { display: none; } #bill { bottom: 62px; } #down { bottom: 62px; } #bill h1 { font-size: 30px; } }
+@media (max-height: 460px) { #cinema { min-height: 320px; } #desk { gap: 4px; padding-bottom: 6px; } #keys b { width: min(44px, 100% - 6px); } #after p { display: none; } #bill { bottom: 62px; } #down { bottom: 62px; } #bill h1 { font-size: 30px; } }
+@media (max-height: 350px) { #bill { bottom: 50px; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation: none !important; transition-duration: .01s !important; } }

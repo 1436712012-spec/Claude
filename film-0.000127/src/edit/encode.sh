@@ -11,17 +11,17 @@ C=$S/edit/cuts_v1.txt; A=$S/audio/mix.wav; L=$S/out/layers.bin; B=$S/out/blank.b
 AQ="aq-mode=3:aq-strength=0.8:deblock=-1,-1:psy-rd=1.0,0.15:qcomp=0.65:bframes=5:ref=4"; CL="aq-mode=3:aq-strength=0.9:psy-rd=0.9,0.08:qcomp=0.65:bframes=6:ref=4"
 CM="-pix_fmt yuv420p -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 -video_track_timescale 24000 -movflags +faststart"
 times() { python3 -c "import json; print(','.join('%.4f' % max(0, (round(x[0] * 24) - .4) / 24) for x in json.load(open('$F/pieces.json'))['segments']))"; }
-two() { # two <in> <kbps> <max> <out> <preset> [key frame times] : two passes over the whole film
+two() { # two <in> <kbps> <max> <out> <preset> [key frame times] [more for x264] : two passes over the whole film
   local K=(); [ -n "$6" ] && K=(-force_key_frames "$6")
-  $N ffmpeg -v error -y -i $1 -an -c:v libx264 -preset $5 -b:v ${2}k -maxrate ${3}k -bufsize $((2*$3))k -g 48 -keyint_min 24 "${K[@]}" -flags +cgop -x264-params "$CL" -pix_fmt yuv420p -pass 1 -passlogfile $4.log -f null - && $N ffmpeg -v error -y -i $1 -an -c:v libx264 -preset $5 -b:v ${2}k -maxrate ${3}k -bufsize $((2*$3))k -g 48 -keyint_min 24 "${K[@]}" -flags +cgop -x264-params "$CL" -pass 2 -passlogfile $4.log $CM $4.part.mp4 && mv $4.part.mp4 $4; }
+  $N ffmpeg -v error -y -i $1 -an -c:v libx264 -preset $5 -b:v ${2}k -maxrate ${3}k -bufsize $((2*$3))k -g 48 -keyint_min 24 "${K[@]}" -flags +cgop -x264-params "$CL$7" -pix_fmt yuv420p -pass 1 -passlogfile $4.log -f null - && $N ffmpeg -v error -y -i $1 -an -c:v libx264 -preset $5 -b:v ${2}k -maxrate ${3}k -bufsize $((2*$3))k -g 48 -keyint_min 24 "${K[@]}" -flags +cgop -x264-params "$CL$7" -pass 2 -passlogfile $4.log $CM $4.part.mp4 && mv $4.part.mp4 $4; }
 [ -f fin/web_a.m4a ] || { ffmpeg -v error -y -i $A -af "atrim=start_sample=1024,asetpts=PTS-STARTPTS" -c:a aac -b:a 192k fin/web_a.m4a; ffmpeg -v error -y -i $A -af "atrim=start_sample=1024,asetpts=PTS-STARTPTS" -c:a aac -b:a 112k fin/web_s.m4a; }
 case $1 in
  hz) [ -f fin/hz.mp4 ] || $N python3 $F/master.py $S/cuts $C $B bin/finish fin/hz.mp4 crf=9 grain=0 preset=veryfast work=fin/w_hz jobs=${2:-4} && log hz $(stat -c %s fin/hz.mp4);;
- h) [ -f fin/h_v.mp4 ] || two fin/hz.mp4 2900 7000 fin/h_v.mp4 slow "$(times)"; ffmpeg -v error -y -i fin/h_v.mp4 -i fin/web_a.m4a -map 0:v -map 1:a -c copy -video_track_timescale 24000 -movflags +faststart fin/h.mp4 && log h $(stat -c %s fin/h.mp4);;
+ h) [ -f fin/h_v.mp4 ] || two fin/hz.mp4 2950 14000 fin/h_v.mp4 slow "$(times)" ":zones=2544,2904,b=1.25"; ffmpeg -v error -y -i fin/h_v.mp4 -i fin/web_a.m4a -map 0:v -map 1:a -c copy -video_track_timescale 24000 -movflags +faststart fin/h.mp4 && log h $(stat -c %s fin/h.mp4);;
  mz) [ -f fin/mz.mp4 ] || $N python3 $F/master.py $S/cuts $C $B bin/finish fin/mz.mp4 crf=9 grain=0 preset=veryfast size=1280x536 work=fin/w_mz jobs=${2:-4} && log mz $(stat -c %s fin/mz.mp4);;
  mt) [ -f fin/mt.mp4 ] || $N python3 $F/master.py $S/cuts $C $L bin/finish fin/mt.mp4 crf=9 grain=0 preset=veryfast size=1280x536 work=fin/w_mt jobs=${2:-4} && log mt $(stat -c %s fin/mt.mp4);;
  m) [ -f fin/m_v.mp4 ] || two fin/mz.mp4 1400 3600 fin/m_v.mp4 slow "$(times)"; ffmpeg -v error -y -i fin/m_v.mp4 -i fin/web_a.m4a -map 0:v -map 1:a -c copy -video_track_timescale 24000 -movflags +faststart fin/m.mp4 && log m $(stat -c %s fin/m.mp4);;
  s) [ -f fin/s_v.mp4 ] || two fin/mz.mp4 480 1600 fin/s_v.mp4 slow; ffmpeg -v error -y -i fin/s_v.mp4 -i fin/web_s.m4a -map 0:v -map 1:a -c copy -video_track_timescale 24000 -movflags +faststart fin/small.mp4 && log small $(stat -c %s fin/small.mp4);;
  r) [ -f fin/r_v.mp4 ] || two fin/mt.mp4 790 2600 fin/r_v.mp4 slow; ffmpeg -v error -y -i fin/r_v.mp4 -i $A -map 0:v -map 1:a -c:v copy -c:a aac -b:a 160k -video_track_timescale 24000 -movflags +faststart -metadata title=0.000127 fin/repo.mp4 && log repo $(stat -c %s fin/repo.mp4);;
- master) [ -f fin/master.mp4 ] || $N python3 $F/master.py $S/cuts $C $L bin/finish fin/master.mp4 audio=$A crf=22 grain=.7 preset=medium x264="$AQ" abr=320 work=fin/w_ma jobs=${2:-4} && log master $(stat -c %s fin/master.mp4);;
+ master) [ -f fin/master.mp4 ] || $N python3 $F/master.py $S/cuts $C $L bin/finish fin/master.mp4 audio=$A crf=24 grain=.7 preset=medium x264="$AQ" abr=320 work=fin/w_ma jobs=${2:-4} && log master $(stat -c %s fin/master.mp4);;
 esac
