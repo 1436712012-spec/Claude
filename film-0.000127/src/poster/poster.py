@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""The poster and the landscape cover, put together from three frames of the film itself.
+"""The poster and the covers, put together from frames of the film itself.
 
   film cuts.txt at 30 14.55 2640 title.ppm      the eight objects on the water
   film cuts.txt at 29 14.2  4600 wings.ppm      two histories, 0.000127 apart
   film cuts.txt at 30 33.5  4600 sky.ppm        the sky over 35N 105E, 2022-12-18 17:44 UTC
-  poster.py <dir with the three frames> <fonts dir> <out dir>"""
-import sys, cv2, numpy as np
+  still title 2160x3840 title_v.ppm 18 37 b0=1 b1=1.5 b2=2 b3=3 b4=4 n1=5 n2=9 n7=13 up=40      the upright title with all three sentences
+  film cuts.txt at 30 33.5 2160x3840 sky_v.ppm
+  poster.py <dir with the frames> <fonts dir> <out dir>      each picture is made when its frames are there"""
+import os, sys, cv2, numpy as np
 from PIL import Image, ImageDraw, ImageFont
 D, FD, OUT = sys.argv[1:4]; Image.MAX_IMAGE_PIXELS = None
 lin = lambda n: (np.asarray(Image.open(f'{D}/{n}.ppm').convert('RGB'), np.float32) / 255) ** 2.2
-T, G, K = lin('title'), lin('wings'), lin('sky')
 def font(size, w=400): f = ImageFont.truetype(f'{FD}/NotoSerifSC%5Bwght%5D.ttf', size); f.set_variation_by_axes([w]); return f
 def text(A, s, cx, y, size, w=400, track=.12, a=.9, rgb=(.97, .94, .88)):
     f = font(size, w); L = [f.getlength(c) for c in s]; tr = track * size; squeeze = {'，': .55, '。': .5, '、': .55, '·': .6}
@@ -36,13 +37,21 @@ def finish(A, name, seed=506):
     A = 1 - np.exp(-A * 1.06 * (1 + .25 * A)); B = A.clip(0, 1) ** (1 / 2.2); r = np.random.default_rng(seed); g = r.normal(0, 1, (H, W)).astype(np.float32); g = cv2.GaussianBlur(g, (0, 0), .7) * 1.9
     B += (g * .010 * (.5 + 1.6 * B.mean(2) * (1 - B.mean(2))))[..., None] + r.uniform(-.5, .5, B.shape).astype(np.float32) / 255; im = Image.fromarray((B.clip(0, 1) * 255 + .5).astype(np.uint8)); im.save(f'{OUT}/{name}.png'); im.save(f'{OUT}/{name}.jpg', quality=93, subsampling=0); print(name, im.size)
 base = lambda W, H: (np.array([.0011, .0013, .0022], np.float32) * np.interp(np.arange(H), [0, H * .5, H], [1.5, .8, .5])[:, None, None] * np.ones((1, W, 1), np.float32)).astype(np.float32)
-# ---- upright, two by three
-W, H = 2400, 3600; A = base(W, H); put(A, K, W / 2, 0, 1960, 0, .75, ([0, 1250, 2050], [1, .8, 0])); put(A, G, W / 2, 1165, 2452, 957, 1.5)
-put(A, scale(T, .89), W / 2, 2120, 1302 * .89, 0, 1.15, ([2120, 2820, 3080], [1, 1, 0]))
-thread(A, [(1072, 1872), (1030, 2200), (600, 2230), (552, 2636)])
-text(A, '一部关于微弱关联的短片', W / 2, 190, 40, 400, .55, .62); text(A, '未来，是从被舍掉的那一位，开始不同的。', W / 2, 3318, 70, 500, .20, .95); text(A, '《0.000127》', W / 2, 3442, 38, 450, .16, .72)
-finish(A, 'poster')
-# ---- landscape, sixteen by nine
-W, H = 2560, 1440; A = base(W, H); put(A, K, W / 2, 0, 2300, 250, .7, ([0, 700, 1000], [1, .6, 0])); put(A, scale(G, .50), W / 2, 400, 1226, 478, 1.5); put(A, scale(T, .92), W / 2, 545, 1302 * .92, 0, 1.15, ([545, 1200, 1335], [1, 1, 0]))
-thread(A, [(1217, 752), (1150, 930), (610, 640), (607, 1082)], .7); text(A, '未来，是从被舍掉的那一位，开始不同的。', W / 2, 1380, 38, 450, .22, .85)
-finish(A, 'cover')
+if os.path.exists(f'{D}/title.ppm'):
+    T, G, K = lin('title'), lin('wings'), lin('sky')
+    # ---- upright, two by three
+    W, H = 2400, 3600; A = base(W, H); put(A, K, W / 2, 0, 1960, 0, .75, ([0, 1250, 2050], [1, .8, 0])); put(A, G, W / 2, 1165, 2452, 957, 1.5)
+    put(A, scale(T, .89), W / 2, 2120, 1302 * .89, 0, 1.15, ([2120, 2820, 3080], [1, 1, 0]))
+    thread(A, [(1072, 1872), (1030, 2200), (600, 2230), (552, 2636)])
+    text(A, '一部关于微弱关联的短片', W / 2, 190, 40, 400, .55, .62); text(A, '未来，是从被舍掉的那一位，开始不同的。', W / 2, 3318, 70, 500, .20, .95); text(A, '《0.000127》', W / 2, 3442, 38, 450, .16, .72)
+    finish(A, 'poster')
+    # ---- landscape, sixteen by nine
+    W, H = 2560, 1440; A = base(W, H); put(A, K, W / 2, 0, 2300, 250, .7, ([0, 700, 1000], [1, .6, 0])); put(A, scale(G, .50), W / 2, 400, 1226, 478, 1.5); put(A, scale(T, .92), W / 2, 545, 1302 * .92, 0, 1.15, ([545, 1200, 1335], [1, 1, 0]))
+    thread(A, [(1217, 752), (1150, 930), (610, 640), (607, 1082)], .7); text(A, '未来，是从被舍掉的那一位，开始不同的。', W / 2, 1380, 38, 450, .22, .85)
+    finish(A, 'cover')
+# ---- upright, nine by sixteen: the title of the upright film. The empty place beside the point asks, the water answers
+if os.path.exists(f'{D}/title_v.ppm'):
+    A, K = lin('title_v'), lin('sky_v'); H, W = A.shape[:2]; k = W / 1080; dark = np.clip(1 - cv2.GaussianBlur(A.max(2), (0, 0), 3 * k) * 60, 0, 1); y, x = np.mgrid[0:H, 0:W].astype(np.float32) / k; f = np.clip((820 - y) / 700, 0, 1); f = f * f * (3 - 2 * f) * (1 - np.exp(-((x - 540) ** 2 + (y - 480) ** 2) / 4000)); A = A + K * (dark * f)[..., None]   # without the star that the butterfly becomes: here it is still a butterfly
+    for c, (col, x) in enumerate((('所有的事', 872), ('都有关联吗', 760))):
+        for j, ch in enumerate(col): text(A, ch, x * k, (288 + j * 53) * k, round(44 * k), 540, 0, .95)   # a profile grid cuts 240 px off the top
+    finish(A, 'cover_v')

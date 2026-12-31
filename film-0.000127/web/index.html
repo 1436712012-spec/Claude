@@ -11,11 +11,11 @@
 <main id="cinema" class="idle">
   <canvas id="sky" aria-hidden="true"></canvas>
   <div id="frame">
-    <video id="film" playsinline preload="auto" aria-label="短片 0.000127"></video>
+    <video id="film" playsinline preload="auto" data-tiers="h m" aria-label="短片 0.000127"></video>
     <canvas id="grain" aria-hidden="true"></canvas>
-    <div id="burn" aria-hidden="true"><p id="cap0"></p><p id="cap1"></p><p id="digits"></p><p id="last"></p><dl id="credits"></dl><p id="colophon"></p></div>
+    <div id="burn" aria-hidden="true"><p id="cap0"><span></span><i></i></p><p id="cap1"><span></span><i></i></p><p id="digits"></p><p id="last"></p><dl id="credits"></dl><p id="colophon"></p></div>
     <p id="sub"></p>
-    <button id="ring" aria-label="播放短片"><img src="img/ring.webp" alt="" width="1920" height="804"><svg viewBox="0 0 1920 804" aria-hidden="true"><circle id="load" cx="960" cy="402" r="203" pathLength="1"/></svg></button>
+    <button id="ring" aria-label="播放短片"><img class="wide" src="img/ring.webp" alt="" width="1920" height="804"><svg class="wide" viewBox="0 0 1920 804" aria-hidden="true"><circle cx="960" cy="402" r="203" pathLength="1"/></svg><img class="tall" src="img/ring_v.webp" alt="" width="1080" height="1920" loading="lazy"><svg class="tall" viewBox="0 0 1080 1920" aria-hidden="true"><circle cx="540" cy="960" r="422" pathLength="1"/></svg></button>
   </div>
   <section id="note" aria-label="下一个音" hidden>
     <canvas id="wing" role="img" aria-label="两条轨迹：没有你，和有你"></canvas>
@@ -29,6 +29,7 @@
   <header id="bill">
     <h1>0.000127</h1>
     <p>一部关于你的短片。6 分 34 秒，请戴上耳机。</p>
+    <p id="turn" hidden>手机可以横竖转动，同一刻会换一种构图。</p>
     <p id="before"></p>
   </header>
   <a id="down" href="#threads">这些关联，都是真的吗？</a>
@@ -38,6 +39,7 @@
     <span id="time">0:00</span>
     <div id="langs" role="group" aria-label="字幕"><button data-lang="zh" aria-pressed="true">中文</button><button data-lang="en" aria-pressed="false">English</button><button data-lang="off" aria-pressed="false">无字幕</button></div>
     <button id="mute" aria-label="静音" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path id="waves" d="M15 9a4.2 4.2 0 0 1 0 6M17.5 6.5a8 8 0 0 1 0 11"/></svg></button>
+    <button id="face" aria-label="换成竖屏构图" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="v" d="M4.5 3.5h7v13h-7z"/><path class="w" d="M7.5 13.5h13v7h-13z"/></svg></button>
     <button id="full" aria-label="全屏"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
   </div>
   <dialog id="card" aria-label="你的蝴蝶"><img id="cardimg" alt="你的蝴蝶和你的数字"><p id="cardtip"></p><div><button id="save" hidden>保存图片</button><button id="shut">回到星空</button></div></dialog>

@@ -11,6 +11,9 @@ film = dict(duration=T['frames'] / 24., cards=[[c[0], e, r(c[1]), r(c[2])] for c
             colophon=['没有摄影机，没有演员。每一帧、每一个音，都由代码计算。', 384.6, r(X['credits'][0][3])],
             chapters=[[n, r(t)] for n, t in zip(name, at)], grain=[[r(c['start'] / 24.), GR.get(c['shot'], .030)] for c in T['cuts']],
             running=dict(month=[r(start['ocean']), r(start['fish'])], wind=[r(T['captions'][2][3]), r(T['captions'][2][4])]))
+# the upright film: three sentences stand in the picture itself, one caption comes later, the credits are a column
+film['cards'] = [c + [1] if c[0] in ('过去，读懂它', '现在，做好它', '未来，抬头看') else c for c in film['cards']]; film['captions'] = [c + [r(next(e[0] for e in T['events'] if e[1] == 'up') + 2.9)] if '17:44 UTC' in c[0] else c for c in film['captions']]
+film['up'] = dict(credits=['ERA5 · ECMWF\nCopernicus Climate Change Service', 'NOAA GOES-16 · GridSat-B1\nNASA Blue Marble / Black Marble', 'HYG Database · M. V. Berry, 1978', 'Versilian Studios VSCO 2 CE\nUpright Piano KW · Kokoro', '你'], colophon='没有摄影机，没有演员。\n每一帧、每一个音，都由代码计算。')
 json.dump(film, open(f'{out}/film.json', 'w'), ensure_ascii=False, separators=(',', ':'))
 import base64
 R = np.fromfile(sys.argv[3], '<f4'); n = int(R[0]); S = R[1:1 + n * 5].reshape(n, 5); S = S[(S[:, 1] > -.12) & (S[:, 3] < 7.6)]; S = S[np.argsort(S[:, 3])]
