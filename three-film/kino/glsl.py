@@ -145,7 +145,7 @@ uniform vec4 fogd,fogc,fogn;uniform vec3 wind;uniform vec4 sky[6];
 float tap(int i,vec3 c){return i==0?texture(s0,c):i==1?texture(s1,c):i==2?texture(s2,c):texture(s3,c);}
 bool lproj(int i,vec3 p,out vec3 q){vec4 c=LM[i]*vec4(p,1.);if(c.w<=0.)return false;q=c.xyz/c.w*.5+.5;return all(greaterThan(q,vec3(0.)))&&all(lessThan(q,vec3(1.)));}
 // irradiance scale of light i at p (no cosine)
-float reach(int i,vec3 p,out vec3 L){if(lpos[i].w>.5){L=-ldir[i].xyz;return 1.;}vec3 d=lpos[i].xyz-p;float r2=dot(d,d);L=d*inversesqrt(r2);float c=dot(-L,ldir[i].xyz);float s=smoothstep(lpar[i].x,lpar[i].y,c);return s*pow(max(r2,.04),-.5*lcol[i].w);}
+float reach(int i,vec3 p,out vec3 L){if(lpos[i].w>.5){L=-ldir[i].xyz;return 1.;}vec3 d=lpos[i].xyz-p;float r2=dot(d,d);L=d*inversesqrt(r2);float c=dot(-L,ldir[i].xyz);float s=smoothstep(lpar[i].x,lpar[i].y,c);if(lpar[i].w<.5)s*=smoothstep(lpar[i].z,lpar[i].z+1.,p.z);return s*pow(max(r2,.04),-.5*lcol[i].w);}
 vec3 skyc(vec3 d){
   float y=d.y;vec3 c=mix(sky[1].rgb,sky[0].rgb,pow(clamp(y,0.,1.),sky[1].w));c+=sky[4].rgb*exp(-max(y,0.)*sky[4].w);
   if(sky[5].z>0.&&y>.005){vec2 q=d.xz/(y+.12)*sky[5].x+time*sky[5].y;float n=texture(nz,q).r*.62+texture(nz,q*2.7+.3).r*.26+texture(nz,q*7.1).g*.12;float cl=smoothstep(sky[5].z,sky[5].z+sky[5].w,n)*smoothstep(.0,.12,y);float th=smoothstep(sky[5].z,sky[5].z+sky[5].w*2.2,texture(nz,q+normalize(sky[2].xz+1e-4)*.012).r*.7+n*.3);

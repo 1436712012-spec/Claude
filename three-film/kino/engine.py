@@ -69,9 +69,9 @@ def orbit(cam, c, yaw=0., push=0., lift=0., aim=0.):
 class Light:
     """Shadow-casting key light. kind 'spot' or 'dir'. size = physical radius of the source (soft shadows)."""
 
-    def __init__(s, pos, at, color, power=1., angle=45., soft=.25, size=.05, near=.05, far=60., kind='spot', extent=20., vol=1., res=2048, shadow=True, group=None, bias=.0015, falloff=2.0):
+    def __init__(s, pos, at, color, power=1., angle=45., soft=.25, size=.05, near=.05, far=60., kind='spot', extent=20., vol=1., res=2048, shadow=True, group=None, bias=.0015, falloff=2.0, clip=-1e9):
         s.pos, s.at, s.color = np.asarray(pos, float), np.asarray(at, float), np.asarray(color, float) * power
-        s.angle, s.soft, s.size, s.near, s.far, s.kind, s.extent, s.vol, s.res, s.shadow, s.group, s.bias, s.falloff = np.radians(angle), soft, size, near, far, kind, extent, vol, res, shadow, group, bias, falloff
+        s.angle, s.soft, s.size, s.near, s.far, s.kind, s.extent, s.vol, s.res, s.shadow, s.group, s.bias, s.falloff, s.clip = np.radians(angle), soft, size, near, far, kind, extent, vol, res, shadow, group, bias, falloff, clip      # clip: without shadows, the light ends at this z
 
 
 class Fog:
@@ -202,7 +202,7 @@ class Kino:
                 if L.shadow:
                     tex, fb = s._smap(i, L.res); fb.use(); fb.clear(depth=1.); s._draw(shot, M, True); tex.use(8 + i)
                 else: s._smap(i, L.res)[0].use(8 + i)
-                pos[i] = [*p, 0 if L.kind == 'spot' else 1]; dirs[i] = [*d, L.vol]; cols[i] = [*(L.color * mul), L.falloff]; ca = np.cos(L.angle); par[i] = [ca, ca + (1 - ca) * L.soft + 1e-4, L.bias, 1. if L.shadow else 0.]; mats[i] = M.T
+                pos[i] = [*p, 0 if L.kind == 'spot' else 1]; dirs[i] = [*d, L.vol]; cols[i] = [*(L.color * mul), L.falloff]; ca = np.cos(L.angle); par[i] = [ca, ca + (1 - ca) * L.soft + 1e-4, L.bias if L.shadow else L.clip, 1. if L.shadow else 0.]; mats[i] = M.T
             for i in range(len(ls), 4):
                 s._smap(i, 2048 if (i, 2048) in s.sm else 64)[0].use(8 + i)
             pts = np.zeros((16, 4)); pcs = np.zeros((16, 4))
