@@ -163,6 +163,8 @@ h3 { font-size: clamp(22px, 2.2vw, 29px); font-weight: 600; line-height: 1.35; t
   #frame { top: 40%; }
   #sub, #sub.en { bottom: auto; top: calc(100% + 18px); }
   .shift #sub { bottom: auto; }
+  #cap0, #cap1 { top: auto; bottom: calc(100% + 12px); right: 3.65%; white-space: normal; letter-spacing: 0; word-spacing: .12em; }
+  #cap1 { text-align: right; }
   .idle #ring { transform: scale(1.6); }
   #credits { top: calc(100% + 8px); grid-template-columns: 5.2em minmax(0, 1fr); column-gap: 14px; padding: 0 16px; line-height: 1.6; row-gap: 6px; }
   #colophon { top: calc(100% + 250px); padding: 0 16px; }
