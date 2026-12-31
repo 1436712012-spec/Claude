@@ -195,9 +195,10 @@ def flow(p, c, f, v):
     """Seen from above: the two ways that kill, and the one that does not."""
     from shots.s04d_flow import me, FROM, TO, BANK
     g = lambda x, z, y=.1: v.see(f, (x, y, z)); h = me(c); H_ = g(h[0], h[1], 1.4); hot = smooth(6.15, 6.5, c)
-    if c > .9: k = np.hypot(*(h - FROM)) / np.hypot(*(TO - FROM)); A, B = g(*FROM), g(*TO); dashes(p, A, B, 0, max(k, out(6.2, 7.1, c)), 5, AMBER * (.55 + .8 * hot), .9)
-    pulse = (c * 1.1) % 1; p.ring(H_, 34, 3.2, AMBER * 1.2, smooth(.1, .4, c)); p.ring(H_, 34 + 40 * pulse, 2, AMBER, (1 - pulse) * .6 * smooth(.1, .4, c))
-    if 1.15 < c < 3.6: thread(p, H_ + [24, -24], (60, -70), c - 1.15, '你', a=1 - smooth(3.3, 3.55, c))
+    on = smooth(1.30, 1.50, c)                                             # you are marked once the answer card has gone
+    if on > 0: k = np.hypot(*(h - FROM)) / np.hypot(*(TO - FROM)); A, B = g(*FROM), g(*TO); dashes(p, A, B, 0, max(k, out(6.2, 7.1, c)), 5, AMBER * (.55 + .8 * hot), .9 * on)
+    pulse = (c * 1.1) % 1; p.ring(H_, 34, 3.2, AMBER * 1.2, on); p.ring(H_, 34 + 40 * pulse, 2, AMBER, (1 - pulse) * .6 * on)
+    if 1.42 < c < 3.6: thread(p, H_ + [24, -24], (60, -70), c - 1.42, '你', a=1 - smooth(3.3, 3.55, c))
     for a, b, x0, x1, one, two, m in ((1.50, 3.40, -5.4, 4.6, '跟着跑', '会被追上', 2.43), (3.62, 5.75, 5.0, -5.0, '逆着跑', '会被踩倒', 4.60)):
         if a <= c < b + .3:
             al = 1 - smooth(b, b + .25, c); A, B = g(x0, 2.35), g(x1, 2.35); arrow(p, A, B, out(a, a + .8, c), 7, WHITE * .9, al, c * (2.2 if x1 > x0 else 1.2)); left = min(A[0], B[0]); X = left + 60; A = [A[0], min(A[1], B[1]) - 14]; p.text(one, X, A[1] - 26, SANSB, 46, WHITE, al * smooth(a, a + .15, c), track=2, wipe=out(a, a + .35, c), shade=.8)
