@@ -27,10 +27,10 @@ if only is None:
     for s, m, fn in seq:
         if s != e: sys.exit(f'{fn}: starts at {s}, expected {e}')
         e += m
-# ---- stretches of about ten seconds, broken only between pieces that belong to different cuts or at least five seconds apart
-jobs, cur = [], []
+# ---- stretches of about ten seconds that never run across a cut: a cut made again later touches nothing but its own stretches
+jobs, cur = [], []; firsts = {c[2] for c in cuts}
 for p in seq:
-    if cur and (p[0] != cur[-1][0] + cur[-1][1] or sum(q[1] for q in cur) >= O('stretch', 240)): jobs.append(cur); cur = []
+    if cur and (p[0] in firsts or p[0] != cur[-1][0] + cur[-1][1] or sum(q[1] for q in cur) >= O('stretch', 240)): jobs.append(cur); cur = []
     cur.append(p)
 if cur: jobs.append(cur)
 bits, grain, preset, gop = O('bits', 8), O('grain', 1.), O('preset', 'slow'), O('gop', 48); kbps = O('kbps', 0); crf = O('crf', 17.)
@@ -38,7 +38,7 @@ xp = O('x264', 'aq-mode=3:aq-strength=0.8:deblock=-2,-2:psy-rd=1.0,0.15:qcomp=0.
 work = O('work', out + '.work'); os.makedirs(work, exist_ok=True); vf = 'yuv420p10le' if bits == 10 else 'yuv420p'
 Q = queue.Queue(); [Q.put((i, j)) for i, j in enumerate(jobs)]; bad = []; t0 = time.time(); done = [0]; total = sum(q[1] for q in seq); lock = threading.Lock()
 def one(i, j):
-    f0, n = j[0][0], sum(q[1] for q in j); base = f'{work}/{tag}_{f0:05d}_{n:04d}'; fn = base + '.mp4'
+    f0, n = j[0][0], sum(q[1] for q in j); key = hashlib.md5(' '.join(f'{q[2]}:{os.path.getmtime(pieces + "/" + q[2])}' for q in j).encode()).hexdigest()[:6]; base = f'{work}/{tag}_{f0:05d}_{n:04d}_{key}'; fn = base + '.mp4'
     if os.path.exists(fn): return fn
     with open(base + '.txt', 'w') as f: f.writelines(f"file '{pieces}/{q[2]}'\n" for q in j)
     def run(extra, dst):
