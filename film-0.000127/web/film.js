@@ -6,7 +6,7 @@ const pause = ms => new Promise(r => setTimeout(r, ms));
 
 // ---------------------------------------------------------------- the picture
 export class Stream {
-  constructor(video, base) { this.video = video; this.base = base; this.ahead = 9; this.span = 42; this.names = video.dataset.tiers.split(' '); this.both = this.names.includes('v'); this.up = false; this.shape = []; this.bells = new Set(); this.kept = new Map(); this.plain = false; for (const e of ['timeupdate', 'seeking', 'playing']) video.addEventListener(e, () => this.ring()); video.addEventListener('seeking', () => this.jump()); }
+  constructor(video, base) { this.video = video; this.base = base; this.ahead = 9; this.span = 42; this.names = video.dataset.tiers.split(' '); this.both = this.names.includes('v'); this.up = false; this.shape = []; this.bells = new Set(); this.kept = new Map(); this.plain = false; for (const e of ['timeupdate', 'seeking', 'playing']) video.addEventListener(e, () => this.ring()); video.addEventListener('seeking', () => this.jump()); this.patience = 3; setInterval(() => this.nudge(), 500); }
   ring() { for (const f of this.bells) f(); this.bells.clear(); }
   where(q, i) { const t = this.tiers && this.tiers[q], id = t && (i < 0 ? t.single : t.at && t.at[i]); return id ? '/_blob/' + id : this.base + (i < 0 ? 'small_v' : q + String(i).padStart(2, '0')) + '.mp4'; }   // a file beside the page, or one of its assets
   wait(ms = 400) { return new Promise(r => { const t = setTimeout(r, ms); this.bells.add(() => { clearTimeout(t); r(); }); }); }
@@ -25,8 +25,8 @@ export class Stream {
     if (this.plain) return; this.plain = true; this.kept.clear(); console.info('single file:', String(e && e.message || e)); this.single();
   }
   single() {
-    const v = this.video, t = v.currentTime, going = !v.paused, up = this.up; v.src = up ? this.where('v', -1) : this.base + 'small.mp4';
-    v.addEventListener('loadedmetadata', () => { if (t > .1) v.currentTime = t; if (going) v.play().catch(() => {}); }, { once: true }); v.onerror = () => { if (up && this.up) this.lose(); }; v.load();
+    const v = this.video, up = this.up; if (!this.moving) this.held = [v.currentTime, !v.paused]; const [t, going] = this.held; this.moving = true; v.src = up ? this.where('v', -1) : this.base + 'small.mp4';
+    v.onloadedmetadata = () => { if (t > .1) v.currentTime = t; if (going) v.play().catch(() => {}); this.moving = false; }; v.onerror = () => { if (up && this.up) this.lose(); }; v.load();
   }
   lose() { console.info('no upright pictures here'); this.both = false; this.face(false); if (this.lost) this.lost(); }   // the upright framing cannot be had: the film goes on, wide
   face(up) {                                                  // which framing is wanted from now on; what is already here in the other one stays until its replacement has arrived
@@ -48,6 +48,10 @@ export class Stream {
   pick(i) {                                                   // the finer picture, if it can be here before it is needed
     const [f, l, w] = this.up ? ['u', 'v', 800] : ['h', 'm', 1400], fine = this.tiers[f], c = navigator.connection, v = this.speed; if (!fine || this.video.clientWidth * (devicePixelRatio || 1) <= w || (c && c.saveData)) return l; if (!v) return f;
     return v > fine.rate * 1.2 && fine.segments[i][1] * 8 / v < (this.video.paused ? 30 : this.running ? (this.start(i) - this.video.currentTime) * .7 : 1.5) ? f : l;
+  }
+  nudge() {                                                   // the picture is here, nothing is paused, and still it stands: a decoder that lost its way, say after a turn, gets a small push
+    const v = this.video, t = v.currentTime, p = this.pushed || 0; if (t !== this.seen || this.plain || !this.sb || v.paused || v.seeking || !this.running) { if (t > p + .3 || t < p - 1) this.patience = 3; this.seen = t; this.still = 0; return; }
+    if (++this.still >= this.patience) { this.still = 0; this.patience *= 2; this.pushed = v.currentTime = t + .04; console.info('pushed on at', t.toFixed(2)); }
   }
   jump() { if (!this.tiers || this.plain) return; const t = this.video.currentTime, i = this.index(t); this.span = t < 1 ? 42 : 8; if (this.job && this.sb && this.job.i !== i && !this.here(i)) this.job.stop.abort(); }
   get ready() {                                               // how much is here of what the film needs before it can run on without a stop, at the speed measured so far
@@ -123,16 +127,17 @@ export class Words {
 }
 
 // ---------------------------------------------------------------- the grain: silver, correlated over a cross of five, new in every frame, stronger in some shots
+// Black and white specks whose opacity is the strength of the noise. Under soft light this equals grey noise; where a browser cannot blend over a video, it is still only grain, not a grey veil.
 export class Grain {
   constructor(canvas, table) {
-    this.c = canvas; this.table = table; this.g = canvas.getContext('2d', { alpha: false }); const N = 512, n = new Float32Array(N * N), tile = document.createElement('canvas'); tile.width = tile.height = N;
+    this.c = canvas; this.table = table; this.g = canvas.getContext('2d'); const N = 512, n = new Float32Array(N * N), tile = document.createElement('canvas'); tile.width = tile.height = N;
     for (let i = 0; i < n.length; i++) n[i] = Math.random() + Math.random() + Math.random() - 1.5;
-    const x = tile.getContext('2d'), im = x.createImageData(N, N); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const at = (a, b) => n[((b + N) % N) * N + (a + N) % N], v = (at(i, j) * 2 + at(i + 1, j) + at(i - 1, j) + at(i, j + 1) + at(i, j - 1)) * .3536; im.data.set([0, 1, 2].map(k => 127.5 + 255 * .0975 * v * (k === 2 ? 1.12 : 1)).concat(255), (j * N + i) * 4); }
+    const x = tile.getContext('2d'), im = x.createImageData(N, N); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const at = (a, b) => n[((b + N) % N) * N + (a + N) % N], v = (at(i, j) * 2 + at(i + 1, j) + at(i - 1, j) + at(i, j + 1) + at(i, j - 1)) * .3536; im.data.set(v > 0 ? [241, 241, 255, 55.7 * v] : [14, 14, 0, -55.7 * v], (j * N + i) * 4); }
     x.putImageData(im, 0, 0); this.fill = this.g.createPattern(tile, 'repeat'); this.off = matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
   at(t) {
     if (this.off) return; const f = Math.floor(t * 24); if (f === this.f) return; this.f = f; const c = this.c, w = c.clientWidth, h = c.clientHeight, k = Math.min(devicePixelRatio || 1, 2, 1920 / Math.max(w, h, 1)), W = Math.round(w * k), H = Math.round(h * k); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
     let a = .03; for (const [s, v] of this.table) if (t >= s) a = v; const o = (a / .045 * (W < 900 ? .75 : 1)).toFixed(2); if (o !== this.o) c.style.opacity = this.o = o;
-    const x = Math.random() * 512 | 0, y = Math.random() * 512 | 0; this.g.setTransform(1, 0, 0, 1, -x, -y); this.g.fillStyle = this.fill; this.g.fillRect(x, y, W, H);
+    const x = Math.random() * 512 | 0, y = Math.random() * 512 | 0; this.g.globalCompositeOperation = 'copy'; this.g.setTransform(1, 0, 0, 1, -x, -y); this.g.fillStyle = this.fill; this.g.fillRect(x, y, W, H);
   }
 }

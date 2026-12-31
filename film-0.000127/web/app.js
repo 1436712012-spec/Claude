@@ -52,6 +52,7 @@ stream.lost = () => { $('face').hidden = $('turn').hidden = true; shape(); rest(
 stream.tick = () => { const r = stream.ready; $('ring').style.setProperty('--here', r.toFixed(3)); if (r >= 1) cinema.classList.remove('waiting'); };
 for (const e of ['seeked', 'timeupdate']) video.addEventListener(e, () => { if (state !== 'idle') follow(); });
 video.addEventListener('waiting', () => { if (state === 'starting') cinema.classList.add('waiting'); else if (state === 'playing') cinema.classList.add('stuck'); }); video.addEventListener('playing', () => cinema.classList.remove('waiting', 'stuck')); video.addEventListener('ended', finish);
+video.addEventListener('pause', () => { if (state === 'playing' && !video.ended && !stream.moving) { set('paused'); awake(); } }); video.addEventListener('play', () => { if (state === 'paused') { set('playing'); follow(); awake(); } });   // a call, the lock screen, the key on the headphones
 
 // ---- hands
 $('ring').addEventListener('click', () => begin()); $('play').addEventListener('click', toggle); $('replay').addEventListener('click', () => begin(0)); let touch = false;
