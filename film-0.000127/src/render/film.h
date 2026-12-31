@@ -189,7 +189,7 @@ struct Frame { // scene-linear RGB, 4 floats per pixel
 // Energy-conserving point splats. Large circles of confusion are drawn into coarser
 // pyramid levels, so cost per particle is bounded whatever the blur.
 struct Splatter {
-  static constexpr int LV = 7; static constexpr float RMAX = 9.f;
+  static constexpr int LV = 7; float rmax = 9.f; // rmax: largest radius drawn on one level; few and large discs deserve finer ones
   int W, H; std::vector<Frame> L; std::vector<char> used; float rim = 0.0f; // rim: soap-bubble edge
   Splatter(int w, int h) : W(w), H(h), used(LV, 0) { for (int i = 0; i < LV; i++) L.emplace_back((w >> i) + 2, (h >> i) + 2); }
   void clear() { for (int i = 0; i < LV; i++) if (used[i]) { L[i].clear(); used[i] = 0; } }
@@ -198,7 +198,7 @@ struct Splatter {
   inline void dot(float x, float y, float r, const V3& c, bool smooth = false) {
     if (!(r < 4000)) return; if (r < 0.85f) r = 0.85f;
     if (x < -r || y < -r || x > W + r || y > H + r) return;
-    int k = 0; float R = r; while (R > RMAX && k < LV - 1) { R *= 0.5f; k++; }
+    int k = 0; float R = r; while (R > rmax && k < LV - 1) { R *= 0.5f; k++; }
     float s = 1.f / float(1 << k); float X = x * s - 0.5f, Y = y * s - 0.5f; Frame& f = L[k]; used[k] = 1;
     int x0 = std::max(0, int(std::ceil(X - R))), x1 = std::min(f.w - 1, int(std::floor(X + R))), y0 = std::max(0, int(std::ceil(Y - R))), y1 = std::min(f.h - 1, int(std::floor(Y + R)));
     float iR2 = 1.f / (R * R); bool disc = r > 3.0f && !smooth; float soft = disc ? clampf((r - 3.f) / 4.f, 0, 1) : 0;

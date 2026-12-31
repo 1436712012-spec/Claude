@@ -35,5 +35,5 @@ case $1 in
  uz) [ -f fin/up_z.mp4 ] || $N python3 $F/master.py $S/cuts_v $C $B bin/finish fin/up_z.mp4 frame=1080x1920 crf=9 grain=0 preset=veryfast size=720x1280 work=fin/w_uz jobs=${2:-4} && log uz $(stat -c %s fin/up_z.mp4);;
  v) [ -f fin/up_v.mp4 ] || GOP=24 two fin/up_z.mp4 1600 5000 fin/up_v.mp4 slow "$(times)"; ffmpeg -v error -y -i fin/up_v.mp4 -i fin/web_a.m4a -map 0:v -map 1:a -c copy -video_track_timescale 24000 -movflags +faststart fin/v.mp4 && log v $(stat -c %s fin/v.mp4);;
  sv) [ -f fin/up_s.mp4 ] || two fin/up_z.mp4 480 1600 fin/up_s.mp4 slow "" "" 576x1024; ffmpeg -v error -y -i fin/up_s.mp4 -i fin/web_s.m4a -map 0:v -map 1:a -c copy -video_track_timescale 24000 -movflags +faststart fin/small_v.mp4 && log small_v $(stat -c %s fin/small_v.mp4);;
- um) [ -f fin/up_master.mp4 ] || $N python3 $F/master.py $S/cuts_v $C $V bin/finish fin/up_master.mp4 frame=1080x1920 audio=$A crf=24 grain=.7 preset=medium x264="$AQ" abr=320 work=fin/w_um jobs=${2:-4} && log um $(stat -c %s fin/up_master.mp4);;
+ um) [ -f fin/up_master.mp4 ] || $N python3 $F/master.py $S/cuts_v $C $V bin/finish fin/up_master.mp4 frame=1080x1920 audio=$A crf=25 grain=.7 preset=medium x264="$AQ" abr=320 work=fin/w_um jobs=${2:-4} && log um $(stat -c %s fin/up_master.mp4);;
 esac
