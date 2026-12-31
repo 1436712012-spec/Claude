@@ -1,8 +1,8 @@
 'use strict';
 // White eyes on a black head. Everything else about these people is outline, so the eyes do the acting:
 // for sixty million years his are on the same thing in the sky.
-const U = require('../core/util'), G = require('../core/gfx'), P = require('../look/pen'), { T3 } = require('../look/face');
-const { DEG, TAU, clamp, lerp, smooth, hash } = U, WHITE = '#fffaf0', BLACK = '#0c0a14', KS = G.S;
+const U = require('../core/util'), G = require('../core/gfx'), P = require('../look/pen'), { T3 } = require('../look/face'), { headSpace } = require('../core/actor'), CAM = require('./cam');
+const { DEG, TAU, clamp, lerp, smooth, hash } = U, WHITE = '#fffaf0', BLACK = '#0c0a14';
 
 // open: 0 shut .. 1.5 wide. half: how far the lid has come down. lid: its tilt, + sad, - fierce. ps: pupil size.
 // glint: the crescent is reflected in the pupil. joy, shut, wince, squint, kohl: eyes that are drawn as lines.
@@ -29,12 +29,14 @@ function eye(c, x, y, hw, hh, m, lx, ly, bl, near, white) {
 }
 /** Goes into the space of a solved figure, exactly as the figure itself is drawn. */
 function mount(c, p, { x = 0, y = 0, k = 1, flip = 1 } = {}) { const q = p.squash == null ? 1 : p.squash; c.translate(x, y + (p.dy || 0)); c.scale(k * flip * (q > 1 ? 1 / Math.sqrt(q) : 1 + (1 - q) * .6), k * q); if (p.spin) { const m = p.spinAt || p.hip; c.translate(m[0], m[1]); c.rotate(p.spin); c.translate(-m[0], -m[1]); } }
-/** p: solved pose. at: where the figure stands. o: { mood, look: [x, y] on screen, blink, ape, a, white } */
+/** p: solved pose. at: where the figure stands. o: { mood, look: [x, y], blink, mouth, ape, dog, dot, a, white } */
 function eyes(c, p, at, o) {
   const hd = p.head, m = full(o.mood), A = (o.a == null ? 1 : o.a) * m.a; if (A < .02) return; const flip = (hd.yaw || 0) < 0 ? -1 : 1, yw = Math.min(90, Math.abs(hd.yaw || 0)), sn = Math.sin(yw * DEG), cs = Math.cos(yw * DEG), sl = (hd.pitch || 0) / 90 * cs, rot = (o.ape ? (hd.roll || 0) : (hd.roll || 0) + (hd.pitch || 0) * sn * .8) * DEG, white = o.white || WHITE, bl = o.blink || 0;
   c.save(); c.globalAlpha *= A; mount(c, p, at); c.translate(hd.c[0], hd.c[1]); c.scale(flip * hd.R, hd.R); c.rotate(rot);
-  let lx = .4, ly = 0; if (o.look) { const T = c.getTransform(), X = o.look[0] * KS - T.e, Y = o.look[1] * KS - T.f, d = T.a * T.d - T.b * T.c, u = (X * T.d - Y * T.c) / d, v = (Y * T.a - X * T.b) / d, l = Math.hypot(u, v) || 1, z = clamp(l / 2.4); lx = u / l * z; ly = v / l * z; }
-  if (o.ape) { const pt = (hd.pitch || 0) * DEG, cp = Math.cos(pt), sp = Math.sin(pt), Q = (f, u, s) => { const f2 = f * cp + u * sp, u2 = u * cp - f * sp; return [f2 * sn - s * cs, -u2, f2 * cs + s * sn]; }; for (const s of [-1, 1]) { const q = Q(.84, .1, s * .36), vis = clamp((q[2] + .02) / .7); if (vis > .02) eye(c, q[0], q[1], .235 * Math.sqrt(vis), .25, m, lx, ly, bl, s > 0, white); } }
+  let lx = .4, ly = 0; if (o.look) { const T = c.getTransform(), D = CAM.dev(o.look), X = D[0] - T.e, Y = D[1] - T.f, d = T.a * T.d - T.b * T.c, u = (X * T.d - Y * T.c) / d, v = (Y * T.a - X * T.b) / d, l = Math.hypot(u, v) || 1, z = clamp(l / 2.4); lx = u / l * z; ly = v / l * z; }
+  if (o.dog) { const h = headSpace({ ...hd, roll: 0, yaw: yw }), n = o.dog; for (const s of [-1, 1]) { const q = h.on(.12, s * .37, 1), vis = clamp((q[2] + .02) / .6); if (vis > .02) eye(c, (q[0] - h.cx) / h.R, (q[1] - h.cy) / h.R, .2 * n * Math.sqrt(vis), .225 * n, m, lx, ly, bl, s > 0, white); } }
+  else if (o.dot) { const r = o.dot; for (const [x, n] of o.one ? [[.34, 1]] : [[.62, 0], [.02, 1]]) eye(c, x, -.06, r * .86, r, m, lx, ly, bl, !!n, white); }
+  else if (o.ape) { const pt = (hd.pitch || 0) * DEG, cp = Math.cos(pt), sp = Math.sin(pt), Q = (f, u, s) => { const f2 = f * cp + u * sp, u2 = u * cp - f * sp; return [f2 * sn - s * cs, -u2, f2 * cs + s * sn]; }; for (const s of [-1, 1]) { const q = Q(.84, .1, s * .36), vis = clamp((q[2] + .02) / .7); if (vis > .02) eye(c, q[0], q[1], .235 * Math.sqrt(vis), .25, m, lx, ly, bl, s > 0, white); } }
   else { const y = .15 + sl * .34; if (!m.kohl) eye(c, T3([.335, .455, .6], yw), y, yw > 78 ? 0 : T3([.19, .125, .0], yw), .215, m, lx, ly, bl, false, white); eye(c, m.kohl ? .3 : T3([-.335, .05, .4], yw), y, T3([.19, .178, .115], yw), .215, m, lx, ly, bl, true, white); }
   if (o.mouth && (m.gape > .05 || Math.abs(m.smile) > .05)) mouth(c, o.ape ? [.8 * sn, .47, .3] : [T3([0, .335, .53], yw), .6 + sl * .3, T3([.2, .165, .1], yw)], m, white);
   c.restore();
@@ -42,5 +44,7 @@ function eyes(c, p, at, o) {
 // only when it matters: a gasp, a grin, a wobble
 function mouth(c, [x, y, w], m, white) { const g = m.gape, s = m.smile; c.lineCap = c.lineJoin = 'round'; if (g > .05) { const h = .24 * g, W = w * (s > 0 ? 1 : .62 + .1 * g); c.fillStyle = '#a8323a'; c.fill(s > .3 ? P.shape([[x - W, y - .05, 1], [x, y - .01], [x + W, y - .05, 1], [x + W * .6, y + h * .8], [x, y + h], [x - W * .6, y + h * .8]]) : G.ell(x, y + .02, W * .7, Math.max(.04, h * .62))); if (s > .3) { c.fillStyle = white; c.fill(P.shape([[x - W * .86, y - .035, 1], [x, y], [x + W * .86, y - .035, 1], [x + W * .7, y + .035], [x, y + .06], [x - W * .7, y + .035]])); } } else { c.strokeStyle = white; c.lineWidth = .05; c.stroke(P.line([[x - w * .7, y - s * .06], [x, y + s * .05], [x + w * .7, y - s * .06]])); } }
 /** Two lit squares on a screen for a face. */
-function led(c, p, at, { mood = 'calm', t = 0, a = 1, col = '#8ff4ff' } = {}) { const hd = p.head; c.save(); c.globalAlpha *= a; mount(c, p, at); c.translate(hd.c[0], hd.c[1]); c.rotate((hd.pitch || 0) * .8 * DEG); c.scale(hd.R, hd.R); c.lineCap = c.lineJoin = 'round'; c.fillStyle = c.strokeStyle = col; c.lineWidth = .13; c.shadowColor = col; c.shadowBlur = 12 * KS; const b = blink(t, 7); for (const x of [.08, .7]) { if (mood === 'joy') c.stroke(P.line([[x - .16, .02], [x, -.2], [x + .16, .02]], 1)); else if (mood === 'flat') c.stroke(P.line([[x - .16, -.08], [x + .16, -.08]], 1)); else { c.beginPath(); c.roundRect(x - .13, -.32 + .22 * b, .26, .46 * (1 - .9 * b), .08); c.fill(); } } c.restore(); }
-module.exports = { eyes, led, mount, blend, blink, full, MOOD, WHITE };
+function led(c, p, at, { mood = 'calm', t = 0, a = 1, col = '#8ff4ff' } = {}) { const hd = p.head; c.save(); c.globalAlpha *= a; mount(c, p, at); c.translate(hd.c[0], hd.c[1]); c.rotate((hd.pitch || 0) * .8 * DEG); c.scale(hd.R, hd.R); c.lineCap = c.lineJoin = 'round'; c.fillStyle = c.strokeStyle = col; c.lineWidth = .13; c.shadowColor = col; c.shadowBlur = 12 * G.S; const b = blink(t, 7); for (const x of [.08, .7]) { if (mood === 'joy') c.stroke(P.line([[x - .16, .02], [x, -.2], [x + .16, .02]], 1)); else if (mood === 'flat') c.stroke(P.line([[x - .16, -.08], [x + .16, -.08]], 1)); else { c.beginPath(); c.roundRect(x - .13, -.32 + .22 * b, .26, .46 * (1 - .9 * b), .08); c.fill(); } } c.restore(); }
+/** A head with nothing but a place and a size, for things that never had a skeleton. */
+const face = (x, y, R, yaw = 40) => ({ head: { c: [x, y], R, yaw, pitch: 0, roll: 0 }, dy: 0, squash: 1, hip: [0, 0] });
+module.exports = { eyes, face, led, mount, blend, blink, full, MOOD, WHITE };
